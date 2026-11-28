@@ -1,0 +1,77 @@
+{
+  "ct_emphysema_v1": {
+    "name": "ct_emphysema",
+    "version": "1",
+    "key": "ct_emphysema_v1",
+    "file": "ct_emphysema_v1.onnx",
+    "vram_mb": 1536,
+    "metadata": {
+      "name": "ct_emphysema",
+      "version": "1",
+      "modality": "ct",
+      "task": "emphysema subtype classification + severity regression",
+      "input": {
+        "shape": [
+          1,
+          224,
+          224
+        ],
+        "dtype": "float32",
+        "range": [
+          0.0,
+          1.0
+        ],
+        "window": "lung (-1000..-400 HU) normalised to [0, 1]",
+        "channels": 1
+      },
+      "outputs": {
+        "pattern_logits": [
+          "normal",
+          "centrilobular",
+          "paraseptal",
+          "panlobular"
+        ],
+        "severity": {
+          "range": [
+            0.0,
+            5.0
+          ],
+          "classes": 5
+        }
+      },
+      "output_names": [
+        "pattern_logits",
+        "severity"
+      ],
+      "input_names": [
+        "input"
+      ],
+      "vram_mb": 1536,
+      "training": {
+        "dataset": "Computed Tomography Emphysema Database (University of Copenhagen)",
+        "license": "research use, no redistribution",
+        "citation": "Sorensen L, Shaker SB, de Bruijne M. Quantitative Analysis of Pulmonary Emphysema using Local Binary Patterns. IEEE TMI 2010.",
+        "samples": 283,
+        "subjects": 39,
+        "best_metric": 0.7641909288968112,
+        "epochs_completed": 46,
+        "config_hash": "5d82a393cdd454c1",
+        "git_commit": "c0e5eb0e9a4ab7ee4ff8d0b00bf720b76b38e60e"
+      },
+      "limitations": [
+        "Trained on 39 subjects from a single centre with a GE scanner.",
+        "Slice-level labels: the model classifies the dominant pattern of the slice, not the extent of emphysema in the whole lung.",
+        "Not validated for contrast-enhanced or low-dose CT."
+      ],
+      "exported_at": "2026-11-28T17:51:41+00:00",
+      "format": "onnx"
+    },
+    "input_names": [
+      "input"
+    ],
+    "output_names": [
+      "pattern_logits",
+      "severity"
+    ]
+  }
+}

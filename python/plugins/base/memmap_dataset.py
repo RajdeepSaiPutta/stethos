@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
@@ -209,6 +210,11 @@ class MemmapWriter:
             for volume, label, meta in samples:
                 writer.add(volume, label=label, meta=meta)
         # index written on close
+
+    When the total number of elements is known up front (the usual case for
+    homogeneous corpora) pass ``total_elements`` so the file is allocated
+    exactly once and never copied on close. Otherwise the writer grows
+    geometrically and trims the file when it is closed.
     """
 
     def __init__(
@@ -217,6 +223,7 @@ class MemmapWriter:
         dtype: np.dtype | str = np.float16,
         mode: str = "w+",
         shape_hint: Optional[Tuple[int, ...]] = None,
+        total_elements: Optional[int] = None,
     ):
         self.data_path = Path(data_path)
         self.data_path.parent.mkdir(parents=True, exist_ok=True)
@@ -227,29 +234,49 @@ class MemmapWriter:
         self.entries: List[MemmapIndexEntry] = []
         self._offset = 0
         self._mm: Optional[np.memmap] = None
+        self._partial_path = self.data_path.with_suffix(self.data_path.suffix + ".partial")
+        self._grow_path = self.data_path.with_suffix(self.data_path.suffix + ".grow")
+        self._live_path = self._partial_path
         self._shape_hint = shape_hint
 
         if shape_hint is not None:
             self._mm = np.lib.format.open_memmap(
                 self.data_path, mode=mode, dtype=self.dtype, shape=shape_hint
             )
+        elif total_elements is not None:
+            self._mm = np.lib.format.open_memmap(
+                self._partial_path, mode="w+", dtype=self.dtype, shape=(int(total_elements),)
+            )
 
-    def _ensure_capacity(self, needed: int) -> None:
-        if self._mm is not None:
-            if self._offset + needed > self._mm.size:
-                raise ValueError("memmap is full - resize not supported while writing")
-            return
-        # Grow geometrically so a long stream never reallocates every sample.
-        capacity = max(needed, 1024)
-        tmp = self.data_path.with_suffix(".npy.tmp")
-        if tmp.exists():
-            tmp.unlink()
-        if self._mm is not None:
-            del self._mm
+    # -- internals ---------------------------------------------------------
+
+    def _allocate(self, capacity: int) -> None:
+        """Create a fresh partial memmap with ``capacity`` elements."""
+        self._partial_path.unlink(missing_ok=True)
+        self._grow_path.unlink(missing_ok=True)
         self._mm = np.lib.format.open_memmap(
-            tmp, mode="w+", dtype=self.dtype, shape=(capacity,)
+            self._partial_path, mode="w+", dtype=self.dtype, shape=(int(capacity),)
         )
-        self._tmp_path = tmp
+        self._live_path = self._partial_path
+
+    def _grow(self, needed: int) -> None:
+        """Grow the memmap, preserving the data already written."""
+        old = self._mm
+        capacity = max(needed, (old.size if old is not None else 0) * 2, 1024)
+        self._grow_path.unlink(missing_ok=True)
+        grown = np.lib.format.open_memmap(
+            self._grow_path, mode="w+", dtype=self.dtype, shape=(int(capacity),)
+        )
+        if old is not None and self._offset:
+            grown[: self._offset] = old[: self._offset]
+            del old
+        self._mm = grown
+        previous = self._live_path
+        self._live_path = self._grow_path
+        if previous != self._live_path:
+            previous.unlink(missing_ok=True)
+
+    # -- public API --------------------------------------------------------
 
     def add(
         self,
@@ -262,17 +289,9 @@ class MemmapWriter:
         arr = np.asarray(sample, dtype=self.dtype)
         flat = arr.reshape(-1)
         if self._mm is None:
-            self._ensure_capacity(flat.size)
+            self._allocate(flat.size)
         if self._offset + flat.size > self._mm.size:
-            # Grow: copy into a bigger memmap.
-            new_capacity = max((self._offset + flat.size) * 2, self._mm.size * 2)
-            old = self._mm
-            grown = np.lib.format.open_memmap(
-                self.data_path.with_suffix(".npy.grow"), mode="w+", dtype=self.dtype, shape=(new_capacity,)
-            )
-            grown[: self._offset] = old[: self._offset]
-            del old
-            self._mm = grown
+            self._grow(self._offset + flat.size)
 
         self._mm[self._offset : self._offset + flat.size] = flat
         entry = MemmapIndexEntry(
@@ -292,14 +311,27 @@ class MemmapWriter:
             raise RuntimeError("nothing was written")
         self._mm.flush()
         used = self._offset
-        final = np.lib.format.open_memmap(
-            self.data_path, mode="w+", dtype=self.dtype, shape=(used,)
-        )
-        final[:] = self._mm[:used]
-        final.flush()
-        del final
-        del self._mm
-        self._mm = None
+
+        if self._mm.size == used:
+            # Exact fit - just move the file into place.
+            del self._mm
+            self._mm = None
+            os.replace(self._live_path, self.data_path)
+        else:
+            # Trim the tail: rewrite into an exactly sized file.
+            final = np.lib.format.open_memmap(
+                self.data_path, mode="w+", dtype=self.dtype, shape=(used,)
+            )
+            final[:] = self._mm[:used]
+            final.flush()
+            del final
+            del self._mm
+            self._mm = None
+
+        for stale in (self._partial_path, self._grow_path):
+            if stale != self.data_path:
+                stale.unlink(missing_ok=True)
+
         self.index_path.write_text(
             json.dumps([e.to_dict() for e in self.entries], indent=1, default=str)
         )
@@ -314,6 +346,8 @@ class MemmapWriter:
                 self.close()
             except Exception:  # pragma: no cover - defensive
                 logger.exception("failed to close memmap writer")
+                for stale in (self._partial_path, self._grow_path):
+                    stale.unlink(missing_ok=True)
 
 
 def patient_wise_split(

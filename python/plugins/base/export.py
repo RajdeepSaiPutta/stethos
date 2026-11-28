@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -206,8 +207,9 @@ def export_onnx(
             input_names=list(input_names),
             output_names=list(output_names),
             dynamic_axes=dynamic_axes,
+            dynamo=False,
         )
-    tmp_path.replace(out_path)
+    _finalise_onnx(tmp_path, out_path)
 
     result = ExportResult(onnx_path=out_path, outputs=list(output_names))
 
@@ -233,6 +235,57 @@ def export_onnx(
         result.metadata_path = write_metadata(out_path, metadata)
 
     return result
+
+
+def _finalise_onnx(tmp_path: Path, out_path: Path) -> None:
+    """Move the exported model into place as a single, self-contained file.
+
+    Newer PyTorch exporters can split large models into an ``.onnx`` file plus
+    an external ``.onnx.data`` blob and reference the blob by absolute path.
+    Shipping such a model inside an installer would break as soon as the file
+    moves, so the weights are inlined into one file before the move.
+    """
+    data_file = tmp_path.with_suffix(tmp_path.suffix + ".data")
+    if data_file.exists():
+        try:
+            import onnx
+
+            model = onnx.load(str(tmp_path), load_external_data=True)
+            onnx.save(model, str(out_path))
+            tmp_path.unlink(missing_ok=True)
+            data_file.unlink(missing_ok=True)
+            logger.info("Inlined external weights into a single ONNX file")
+            return
+        except ImportError:
+            logger.warning("onnx is not installed - keeping the external data file")
+        # Fall back: keep the blob next to the final file and rewrite the
+        # absolute references so they point at the shipped location.
+        _rewrite_external_references(tmp_path, out_path, data_file)
+        os.replace(tmp_path, out_path)
+        final_data = out_path.with_suffix(out_path.suffix + ".data")
+        if final_data.exists():
+            final_data.unlink(missing_ok=True)
+        os.replace(data_file, final_data)
+        return
+
+    os.replace(tmp_path, out_path)
+
+
+def _rewrite_external_references(tmp_path: Path, out_path: Path, data_file: Path) -> None:
+    """Point external-data references at the final location of the blob."""
+    try:
+        import onnx
+
+        model = onnx.load(str(tmp_path), load_external_data=False)
+        final_data = out_path.with_suffix(out_path.suffix + ".data")
+        for tensor in model.graph.initializer:
+            if tensor.data_location == onnx.TensorProto.EXTERNAL:
+                for entry in tensor.external_data:
+                    if entry.key == "location":
+                        entry.value = final_data.name
+        onnx.save(model, str(tmp_path))
+    except Exception:  # pragma: no cover - defensive
+        logger.exception("could not rewrite external data references")
 
 
 def np_stack(value: Any):

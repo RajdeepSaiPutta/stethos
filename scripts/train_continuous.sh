@@ -24,6 +24,7 @@ LOG_DIR="${LOG_DIR:-logs}"
 RUN_DIR="${RUN_DIR:-runs}"
 DATA_DIR="${DATA_DIR:-data}"
 CONFIG="${CONFIG:-python/plugins/${MODEL}/config.yaml}"
+[[ "$CONFIG" != /* ]] && CONFIG="$REPO_ROOT/$CONFIG"
 
 mkdir -p "$LOG_DIR"
 

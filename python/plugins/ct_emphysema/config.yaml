@@ -1,0 +1,39 @@
+# Training configuration for the CT emphysema model.
+#
+# The corpus is small (115 expert-labelled slices + 168 patches from 39
+# subjects), so the schedule leans on heavy augmentation, a frozen backbone and
+# early stopping. The run is sized for a 12 GB card: batch 16 at 224x224 with
+# fp16 uses well under 4 GB.
+
+model_name: ct_emphysema
+epochs: 150
+batch_size: 16
+grad_accum: 2
+grad_checkpoint: false
+precision: fp16
+
+optimizer: adamw
+lr: 0.0003
+weight_decay: 0.0001
+scheduler: cosine_warmup
+warmup_epochs: 10
+min_lr: 0.00001
+
+early_stopping_patience: 30
+early_stopping_min_delta: 0.002
+
+checkpoint_every: 1
+val_every: 1
+max_trainable_params: 5000000
+
+seed: 42
+num_workers: 4
+pin_memory: true
+output_dir: runs
+resume: auto
+log_every: 10
+use_tensorboard: true
+device: auto
+
+metric: val_f1
+metric_mode: max

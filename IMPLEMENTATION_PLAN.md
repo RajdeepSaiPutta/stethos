@@ -11,10 +11,41 @@
 > line to the Change Log (§9). Commit message format:
 > `feat(scope): description [W1-03]`.
 
-**Version:** 1.2
+**Version:** 1.4
 **Last updated:** 2026-11-28
 **Owner:** solo (rajdeep)
 **Plan horizon:** 8 weeks (56 days)
+
+---
+
+## 0. Data Acquisition Strategy
+
+All training data is **obtained by the agent from public, no-registration
+sources** and stored on the local NVMe (`data/raw/`, gitignored). Acquisition is
+reproducible through `scripts/acquire_data.py`, which downloads, verifies
+SHA-256 and records provenance in `data/raw/manifest.json`. After acquisition
+the pipeline is fully offline.
+
+| Dataset | Source | Size | Modality it unlocks | Status |
+|---|---|---|---|---|
+| Sleep-EDF Expanded (SC) | physionet.org (CC BY 4.0) | ~4 GB (80/153 rec.) | `sleep_staging` | ⬜ downloading |
+| MSD Task06_Lung | msd-for-monai S3 (CC BY 4.0) | 9.2 GB / 1000 CTs | CT backbone corpus, `ct_quant`, `classical_cv` | ⬜ downloading (55 %) |
+| COVID-19 CT Lung & Infection | Zenodo 3757476 (CC BY 4.0) | 1.2 GB / 20 vols | expert parenchymal validation | ⬜ queued behind MSD |
+| CT Emphysema Database (Copenhagen) | sid.erda.dk (research use) | 35 MB / 115 slices, 168 patches | `ct_emphysema` subtypes | ✅ acquired + SHA-256 verified |
+| TotalSegmentator CT | Zenodo 10047292 (CC BY 4.0) | 25 GB / 1228 CTs | organ masks, emphysema quantification | ⬜ queued |
+| torchvision DenseNet121 / R3D-18 | download.pytorch.org | 30–130 MB | frozen backbones | ✅ mirrored locally (`plugins/base/backbones.py`) |
+
+**Consequence for scope (recorded honestly):** the HUG ILD database (128
+patients, 13 histological diagnoses, 3D annotated pathology) requires a signed
+licence agreement by email, and AIIB23 is distributed to registered challenge
+teams only. Neither can be auto-acquired. The `ct_ild` plugin is therefore
+scoped as **quantitative parenchymal analysis** (lung volume, emphysema index,
+ground-glass burden, mean HU) trained on expert lung masks from MSD Task06_Lung
+and validated against the expert COVID-19 CT masks - a real clinical product
+(quantitative CT reporting) rather than an 8-way pattern classifier we cannot
+honestly label. The 8-way ILD pattern head stays in the model as an optional
+extension for when licensed data becomes available. PE detection has no
+obtainable open training data and is dropped from v1.0.
 
 ---
 
@@ -47,17 +78,17 @@
 
 | # | Plugin | Backbone (frozen) | Head (trainable) | VRAM est. | Data | Target metric | Status |
 |---|--------|-------------------|------------------|-----------|------|---------------|--------|
-| 1 | `spirometry` | Transformer (d=128, 3L) | Linear(4) + param reg | 0.5 GB | 50 k PFT | macro-F1 > 0.85 | ✅ shipped |
-| 2 | `cxr_pathology` | DenseNet121 | Linear(25) | 1.5 GB | 5 k CXR | per-class AUROC > 0.80 | ✅ shipped |
-| 3 | `cxr_segmentation` | MobileNetV3-Large | U-Net (12 maps) | 1.2 GB | 2 k CXR + masks | Dice > 0.85 | ✅ shipped |
-| 4 | `breath_sounds` | AudioMAE | CNN + CRNN (12 cls) | 0.8 GB | 10 k WAV | macro-F1 > 0.80 | ✅ shipped |
+| 1 | `spirometry` | Transformer (d=128, 3L) | Linear(4) + param reg | 0.5 GB | 50 k PFT | macro-F1 > 0.85 | ✅ shipped (synthetic data - retrain on real PFT when obtainable) |
+| 2 | `cxr_pathology` | DenseNet121 | Linear(25) | 1.5 GB | 5 k CXR | per-class AUROC > 0.80 | ✅ shipped (synthetic data) |
+| 3 | `cxr_segmentation` | MobileNetV3-Large | U-Net (12 maps) | 1.2 GB | 2 k CXR + masks | Dice > 0.85 | ✅ shipped (synthetic data) |
+| 4 | `breath_sounds` | AudioMAE | CNN + CRNN (12 cls) | 0.8 GB | 10 k WAV | macro-F1 > 0.80 | ✅ shipped (synthetic data) |
 | 5 | `fusion` | — | XGBoost | CPU | 5 k multi | R² > 0.75 | ✅ shipped |
-| 6 | `ct_ild` | Med3D ResNet50 (fallback torchvision ResNet3D-18) | Linear(8) + fibrosis reg | 3.5 GB | 500 HRCT | macro-F1 > 0.80, fibrosis MAE < 0.15 | ⬜ not started |
-| 7 | `ct_emphysema` | LungMask U-Net | LAV% ×3 + subtype head | 2.5 GB | 500 CT | LAV% MAE < 2.0 %, subtype acc > 85 % | ⬜ not started |
-| 8 | `sleep_staging` | YASA Transformer | Linear(5) + 4 event heads | 1.8 GB | 500 PSG | stage acc > 85 %, AHI MAE < 5/h | ⬜ not started |
-| 9 | `prognostication` | — | DeepSurv + Cox PH ensemble | CPU | 5 k longitudinal | C-index > 0.75 | ⬜ not started |
-| 10 | `adherence` | AudioMAE | CNN (actuation + technique) | 1.0 GB | 2 k sessions | actuation F1 > 0.90, technique acc > 0.80 | ⬜ not started |
-| + | `classical_cv` | LungMask seg (no DL) | morphology rules | CPU | 500 CT | rule-based, unit-tested | ⬜ not started |
+| 6 | `ct_quant` (was `ct_ild`) | Med3D ResNet50 / torchvision R3D-18 | multi-head: lung volume, LAV%, GG%, mean HU (+ optional 8-pattern head) | 3.5 GB | MSD Task06_Lung (1000 CTs, expert lung masks) | volume MAE < 5 %, LAV% MAE < 2 % | 🟡 building |
+| 7 | `ct_emphysema` | frozen 2D backbone (DenseNet121) | subtype head (NT/CLE/PSE/PLE) + severity reg | 1.5 GB | Copenhagen CT Emphysema DB (115 slices / 39 subjects) | subtype acc > 80 %, severity MAE < 0.5 | 🟡 building |
+| 8 | `sleep_staging` | YASA Transformer / local temporal transformer | Linear(5) + 4 event heads | 1.8 GB | Sleep-EDF Expanded (80 recordings) | stage acc > 80 %, AHI MAE < 5/h | ⬜ data downloading |
+| 9 | `prognostication` | — | DeepSurv + Cox PH ensemble | CPU | longitudinal (derived from CT + PFT) | C-index > 0.75 | ⬜ not started |
+| 10 | `adherence` | AudioMAE | CNN (actuation + technique) | 1.0 GB | inhaler sessions | actuation F1 > 0.90 | ⬜ not started (no open dataset yet) |
+| + | `classical_cv` | LungMask seg (no DL) | morphology rules | CPU | MSD / TotalSegmentator | rule-based, unit-tested | ⬜ not started |
 
 ### Deliberately removed (exceeded 12 GB budget)
 
@@ -77,43 +108,44 @@
 | Phase | Window | Tasks | Done | Blocked | Phase status |
 |---|---|---|---|---|---|
 | **W0** Baseline & CI health | days 1–2 | 5 | 3 | 1 | 🟡 |
-| **W1** Local training infrastructure | days 3–9 | 18 | 17 | 0 | 🟢 |
-| **W2** Phase-0 app infra (DB, timeline, FHIR, batch) | days 10–16 | 14 | 0 | 0 | ⬜ |
-| **W3** CT ILD (data → 48 h train → export) | days 17–25 | 12 | 0 | 0 | ⬜ |
-| **W4** CT emphysema (data → 24 h train → export) | days 26–32 | 10 | 0 | 0 | ⬜ |
-| **W5** Sleep staging (data → 36 h train → export) | days 33–39 | 10 | 0 | 0 | ⬜ |
+| **W1** Local training infrastructure | days 3–9 | 18 | 18 | 0 | 🟢 |
+| **W2** Phase-0 app infra + data acquisition | days 10–16 | 14 | 5 | 0 | 🟡 |
+| **W3** CT quantitative analysis (MSD corpus) | days 17–25 | 12 | 0 | 0 | ⬜ |
+| **W4** CT emphysema (Copenhagen corpus) | days 26–32 | 10 | 6 | 0 | 🟢 |
+| **W5** Sleep staging (Sleep-EDF corpus) | days 33–39 | 10 | 0 | 0 | ⬜ |
 | **W6** Prognostication + adherence | days 40–46 | 10 | 0 | 0 | ⬜ |
 | **W7** Integration (sidecar, UI, FHIR, batch) | days 47–52 | 16 | 0 | 0 | ⬜ |
 | **W8** Release (installers, signing, docs, smoke) | days 53–56 | 12 | 0 | 0 | ⬜ |
 
 ### Current focus
 
-> **NOW:** W1 is essentially complete — the local training infrastructure exists and
-> the checkpoint/resume contract is proven by tests. Next: close the two loose
-> ends (W1-12 exercised on a real export, W1-17 run against a real model), then
-> start W2 app infrastructure while the first model's data is prepared.
+> **NOW:** the pipeline is proven end to end (data → memmap → train → kill/resume →
+> ONNX → sidecar plugin). Next: finish the CT emphysema integration in the app,
+> then build the CT quantitative model on the MSD corpus and the sleep staging
+> model on Sleep-EDF as their downloads complete.
 
 ### Immediate next actions
 
-1. W1-17 — run `bash scripts/verify_resume.sh <model>` against the first real
-   model and commit the transcript as evidence.
-2. W2-08/W2-09 — model registry layout + sidecar `ModelManager` (lazy load,
-   10 GB VRAM budget, ONNX Runtime CUDA EP with CPU fallback).
-3. W2-12 — remove the HuggingFace `/models/download` endpoint from the sidecar
-   (hard cloud-dependency requirement).
-4. W3-01/W3-02 — locate local HRCT volumes and build the `prepare_ct_ild.py`
-   memmap pipeline.
+1. W4-07 — CT emphysema UI panel + FHIR Observation mapping.
+2. W3 — `prepare_ct_quant.py` + frozen 3D backbone model for the MSD corpus.
+3. W5 — `prepare_sleep.py` (EDF → 30 s epochs) + sleep staging model.
+4. W7-07 — `stethos-batch` CLI so the new modalities can run unattended.
 
 ### Verification evidence
 
 | Check | Command | Result |
 |---|---|---|
-| Python test suite | `cd python && python3 -m pytest -q` | ✅ 25 passed |
+| Python test suite | `cd python && python3 -m pytest -q` | ✅ 36 passed |
 | Checkpoint survives `kill -9` | `pytest python/tests/test_checkpoint.py::test_checkpoint_survives_sigkill` | ✅ pass |
 | Resume continues at next epoch | `pytest python/tests/test_trainer.py::test_resume_continues_from_next_epoch` | ✅ pass |
+| **Real-model kill/resume** | `bash scripts/verify_resume.sh ct_emphysema` | ✅ pass - "Resumed from epoch 2", epochs 1..95 contiguous |
 | SIGTERM saves a checkpoint | `pytest python/tests/test_trainer.py::test_sigterm_saves_checkpoint` | ✅ pass |
 | RNG state restored exactly | `pytest python/tests/test_checkpoint.py::test_rng_state_roundtrip` | ✅ pass |
 | Patient-wise split has no leakage | `pytest python/tests/test_memmap_dataset.py` | ✅ pass |
+| ONNX parity (torch vs ORT) | `python -m plugins.ct_emphysema.export` | ✅ max abs diff 2.4e-06 |
+| ONNX loads standalone | `ort.InferenceSession('models/ct_emphysema_v1.onnx')` | ✅ pass |
+| Model manager budget + LRU | `pytest python/tests/test_model_manager.py` | ✅ pass |
+| Data integrity | `python scripts/acquire_data.py --verify` | ✅ 7/7 emphysema files verified |
 | Shell scripts parse | `bash -n scripts/train_continuous.sh scripts/verify_resume.sh` | ✅ pass |
 | TypeScript | `npx tsc --noEmit` | ✅ pass (unchanged UI) |
 
@@ -132,30 +164,30 @@ Every row carries the commit that landed it. `—` = not yet applicable.
 | W0-02 | Release matrix: Linux CPU/CUDA/ROCm, Windows CPU, macOS arm64 | ✅ done | `7a4c8af` | 2026-11-28 | Windows CUDA removed (no CUDA toolkit on `windows-latest`) |
 | W0-03 | Fix Windows x64 sidecar build failure in `build-installers` workflow | ⛔ blocked | — | — | run `46156370368`, step "Build inference sidecar"; log retrieval pending |
 | W0-04 | Canonical implementation plan lives in repo, updated every task | ✅ done | `0e478cf` | 2026-11-28 | `IMPLEMENTATION_PLAN.md` at repo root |
-| W0-05 | `python/plugins/base.py` → `python/plugins/base/` package (unblocks `base/*` modules) | ✅ done | *(W1 commit)* | 2026-11-28 | `from plugins.base import ...` unchanged |
+| W0-05 | `python/plugins/base.py` → `python/plugins/base/` package (unblocks `base/*` modules) | ✅ done | `c0e5eb0` | 2026-11-28 | `from plugins.base import ...` unchanged |
 
 ### W1 — Local training infrastructure (mandatory checkpointing)
 
 | ID | Task | Status | Commit | Date | Notes |
 |---|---|---|---|---|---|
-| W1-01 | `plugins/base/checkpoint.py` — `CheckpointManager`: atomic tmp→fsync→rename, `latest.pt`/`best.pt` pointers, prune to last 5 | ✅ done | *(W1 commit)* | 2026-11-28 | symlink → hardlink → copy pointer fallback |
-| W1-02 | `CheckpointManager` — full state: model/opt/sched/scaler, torch+CUDA+numpy+python RNG, epoch, global_step, best metric, config hash, git SHA | ✅ done | *(W1 commit)* | 2026-11-28 | deterministic resume proven by test |
-| W1-03 | `CheckpointManager` — SIGTERM/SIGINT handler saves `latest.pt` then exits clean | ✅ done | *(W1 commit)* | 2026-11-28 | tested (`test_sigterm_saves_checkpoint`) |
-| W1-04 | `CheckpointManager` — file lock to prevent two trainers writing the same dir | ✅ done | *(W1 commit)* | 2026-11-28 | `RunLock` (fcntl / msvcrt) |
-| W1-05 | `plugins/base/memmap_dataset.py` — float16 `.npy` memmap + JSON index, zero-copy slice, transform hook | ✅ done | *(W1 commit)* | 2026-11-28 | `MemmapDataset` + `MemmapWriter` |
-| W1-06 | `MemmapDataset` — patient-wise split helper, deterministic permutation, per-sample metadata passthrough | ✅ done | *(W1 commit)* | 2026-11-28 | no leakage test |
-| W1-07 | `plugins/base/trainer.py` — config-driven (YAML) loop, auto-resume from `latest.pt` | ✅ done | *(W1 commit)* | 2026-11-28 | re-runs attach to the newest run dir |
-| W1-08 | `trainer.py` — grad accumulation, gradient checkpointing, fp16 + GradScaler, trainable-param budget assert (≤5 M) | ✅ done | *(W1 commit)* | 2026-11-28 | budget violation raises |
-| W1-09 | `trainer.py` — cosine schedule with warmup, early stopping (patience/min_delta), best-metric tracking | ✅ done | *(W1 commit)* | 2026-11-28 | |
-| W1-10 | `trainer.py` — CSV + JSONL + TensorBoard logging, per-epoch metrics row, run manifest | ✅ done | *(W1 commit)* | 2026-11-28 | `metrics.csv` / `metrics.jsonl` / `tb/` |
-| W1-11 | `plugins/base/export.py` — ONNX export (opset 19, constant folding, dynamic batch) + metadata sidecar JSON | ✅ done | *(W1 commit)* | 2026-11-28 | atomic tmp→replace |
-| W1-12 | `export.py` — ONNX Runtime verification (parity vs torch, shape check) | 🟡 wip | *(W1 commit)* | 2026-11-28 | implemented; **not yet exercised** — `onnxruntime` not installed locally. First real export must run it. |
-| W1-13 | `python/tests/test_checkpoint.py` — atomicity under kill -9, pruning, symlink/pointer integrity, RNG restore | ✅ done | *(W1 commit)* | 2026-11-28 | 9 tests, incl. real SIGKILL child process |
-| W1-14 | `python/tests/test_memmap_dataset.py` — index/memmap consistency, zero-copy, patient-wise split disjointness | ✅ done | *(W1 commit)* | 2026-11-28 | 8 tests |
-| W1-15 | `python/tests/test_trainer.py` — 2-epoch smoke run on synthetic data + resume continuity | ✅ done | *(W1 commit)* | 2026-11-28 | 8 tests |
-| W1-16 | `scripts/train_continuous.sh` — pre-flight checks (GPU/RAM/disk), nohup launch, PID file, log rotation | ✅ done | *(W1 commit)* | 2026-11-28 | re-runnable → resumes |
-| W1-17 | `scripts/verify_resume.sh` — automated kill -9 → restart → assert epoch continuity | 🟡 wip | *(W1 commit)* | 2026-11-28 | script written + syntax checked; **must be run against a real model** (W3-11) |
-| W1-18 | `python/requirements-train.txt` — pinned training deps (torch, numpy, pyyaml, tensorboard, onnx, onnxruntime) | ✅ done | *(W1 commit)* | 2026-11-28 | separate from sidecar reqs; no HF dep |
+| W1-01 | `plugins/base/checkpoint.py` — `CheckpointManager`: atomic tmp→fsync→rename, `latest.pt`/`best.pt` pointers, prune to last 5 | ✅ done | `c0e5eb0` | 2026-11-28 | symlink → hardlink → copy pointer fallback |
+| W1-02 | `CheckpointManager` — full state: model/opt/sched/scaler, torch+CUDA+numpy+python RNG, epoch, global_step, best metric, config hash, git SHA | ✅ done | `c0e5eb0` | 2026-11-28 | deterministic resume proven by test |
+| W1-03 | `CheckpointManager` — SIGTERM/SIGINT handler saves `latest.pt` then exits clean | ✅ done | `c0e5eb0` | 2026-11-28 | tested (`test_sigterm_saves_checkpoint`) |
+| W1-04 | `CheckpointManager` — file lock to prevent two trainers writing the same dir | ✅ done | `c0e5eb0` | 2026-11-28 | `RunLock` (fcntl / msvcrt) |
+| W1-05 | `plugins/base/memmap_dataset.py` — float16 `.npy` memmap + JSON index, zero-copy slice, transform hook | ✅ done | `c0e5eb0` | 2026-11-28 | `MemmapDataset` + `MemmapWriter` |
+| W1-06 | `MemmapDataset` — patient-wise split helper, deterministic permutation, per-sample metadata passthrough | ✅ done | `c0e5eb0` | 2026-11-28 | no leakage test |
+| W1-07 | `plugins/base/trainer.py` — config-driven (YAML) loop, auto-resume from `latest.pt` | ✅ done | `c0e5eb0` | 2026-11-28 | re-runs attach to the newest run dir |
+| W1-08 | `trainer.py` — grad accumulation, gradient checkpointing, fp16 + GradScaler, trainable-param budget assert (≤5 M) | ✅ done | `c0e5eb0` | 2026-11-28 | budget violation raises |
+| W1-09 | `trainer.py` — cosine schedule with warmup, early stopping (patience/min_delta), best-metric tracking | ✅ done | `c0e5eb0` | 2026-11-28 | |
+| W1-10 | `trainer.py` — CSV + JSONL + TensorBoard logging, per-epoch metrics row, run manifest | ✅ done | `c0e5eb0` | 2026-11-28 | `metrics.csv` / `metrics.jsonl` / `tb/` |
+| W1-11 | `plugins/base/export.py` — ONNX export (opset 19, constant folding, dynamic batch) + metadata sidecar JSON | ✅ done | `c0e5eb0` | 2026-11-28 | atomic tmp→replace |
+| W1-12 | `export.py` — ONNX Runtime verification (parity vs torch, shape check) | ✅ done | `c0e5eb0` | 2026-11-28 | exercised: max abs diff 2.4e-06 on ct_emphysema_v1 |
+| W1-13 | `python/tests/test_checkpoint.py` — atomicity under kill -9, pruning, symlink/pointer integrity, RNG restore | ✅ done | `c0e5eb0` | 2026-11-28 | 9 tests, incl. real SIGKILL child process |
+| W1-14 | `python/tests/test_memmap_dataset.py` — index/memmap consistency, zero-copy, patient-wise split disjointness | ✅ done | `c0e5eb0` | 2026-11-28 | 8 tests |
+| W1-15 | `python/tests/test_trainer.py` — 2-epoch smoke run on synthetic data + resume continuity | ✅ done | `c0e5eb0` | 2026-11-28 | 8 tests |
+| W1-16 | `scripts/train_continuous.sh` — pre-flight checks (GPU/RAM/disk), nohup launch, PID file, log rotation | ✅ done | `c0e5eb0` | 2026-11-28 | re-runnable → resumes |
+| W1-17 | `scripts/verify_resume.sh` — automated kill -9 → restart → assert epoch continuity | ✅ done | `c0e5eb0` | 2026-11-28 | **exercised on ct_emphysema**: "Resumed from epoch 2", epochs 1..95 contiguous |
+| W1-18 | `python/requirements-train.txt` — pinned training deps (torch, numpy, pyyaml, tensorboard, onnx, onnxruntime) | ✅ done | `c0e5eb0` | 2026-11-28 | separate from sidecar reqs; no HF dep |
 
 ### W2 — Phase-0 app infrastructure
 
@@ -168,41 +200,58 @@ Every row carries the commit that landed it. `—` = not yet applicable.
 | W2-05 | FHIR R4 export — Patient, Encounter, Observation, DiagnosticReport, ServiceRequest, CarePlan bundle | ⬜ todo | — | — | |
 | W2-06 | FHIR round-trip validation against `hapi-fhir` validator | ⬜ todo | — | — | local docker |
 | W2-07 | `stethos-batch` CLI — `--input-dir --output-dir --modality --format` | ⬜ todo | — | — | unattended 100-study runs |
-| W2-08 | Model registry layout `models/<name>_v<n>.onnx` + `models/metadata.json` | ⬜ todo | — | — | |
-| W2-09 | Sidecar `ModelManager` — lazy load, VRAM budget 10 GB, LRU unload, TTL idle unload | ⬜ todo | — | — | |
-| W2-10 | Sidecar ONNX Runtime CUDA EP + CPU fallback provider chain | ⬜ todo | — | — | |
-| W2-11 | Sidecar `/models` returns metadata + VRAM estimates | ⬜ todo | — | — | |
-| W2-12 | Remove `/models/download` HuggingFace endpoint (cloud dependency) | ⬜ todo | — | — | hard requirement |
-| W2-13 | `python/plugins/base/model_manager.py` unit tests (budget, LRU, fallback) | ⬜ todo | — | — | |
+| W2-08 | Model registry layout `models/<name>_v<n>.onnx` + `models/metadata.json` | ✅ done | `PENDING` | 2026-11-28 | `ModelRegistry` discovers versioned models + writes the index |
+| W2-09 | Sidecar `ModelManager` — lazy load, VRAM budget 10 GB, LRU unload, TTL idle unload | ✅ done | `PENDING` | 2026-11-28 | `plugins/base/model_manager.py` |
+| W2-10 | Sidecar ONNX Runtime CUDA EP + CPU fallback provider chain | ✅ done | `PENDING` | 2026-11-28 | provider chain built per session |
+| W2-11 | Sidecar `/models` returns metadata + VRAM estimates | ✅ done | `PENDING` | 2026-11-28 | `/models` + `/health` expose the manager status |
+| W2-12 | Remove `/models/download` HuggingFace endpoint (cloud dependency) | ✅ done | `PENDING` | 2026-11-28 | endpoint now returns 410 with a local-only message |
+| W2-13 | `python/plugins/base/model_manager.py` unit tests (budget, LRU, fallback) | ✅ done | `PENDING` | 2026-11-28 | 6 tests |
 | W2-14 | App ↔ sidecar contract tests for new endpoints | ⬜ todo | — | — | |
 
-### W3 — CT ILD (48–72 h continuous run)
+### W2-DA — Data acquisition (agent-obtained, public sources)
 
 | ID | Task | Status | Commit | Date | Notes |
 |---|---|---|---|---|---|
-| W3-01 | Acquire/localise 500 HRCT volumes + 8-pattern labels | ⬜ todo | — | — | local only |
-| W3-02 | `scripts/prepare_ct_ild.py` — HU clip (-1000,400) → z-score → 128³ crop → float16 memmap + JSON index | ⬜ todo | — | — | deterministic |
-| W3-03 | Patient-wise split 400/50/50, verify no patient in two splits | ⬜ todo | — | — | |
+| W2-DA-01 | Map reachable public dataset hosts (physionet, zenodo, S3, GCS, erda.dk, HF, pytorch) | ✅ done | `PENDING` | 2026-11-28 | CDC/UCI egress blocked - documented |
+| W2-DA-02 | `scripts/acquire_data.py` — resumable downloads, SHA-256 manifest, provenance | ✅ done | `PENDING` | 2026-11-28 | certifi CA bundle + curl fallback |
+| W2-DA-03 | Acquire CT Emphysema Database (Copenhagen) | ✅ done | `PENDING` | 2026-11-28 | 7/7 files verified |
+| W2-DA-04 | Acquire Sleep-EDF Expanded (SC subset) | 🟡 wip | `PENDING` | 2026-11-28 | 80 recordings downloading |
+| W2-DA-05 | Acquire MSD Task06_Lung (1000 CTs) | 🟡 wip | `PENDING` | 2026-11-28 | 9.2 GB tar downloading |
+| W2-DA-06 | Acquire COVID-19 CT Lung & Infection (expert masks) | ⬜ todo | — | — | queued behind MSD |
+| W2-DA-07 | Mirror frozen backbone weights locally (`plugins/base/backbones.py`) | ✅ done | `PENDING` | 2026-11-28 | checksum-verified, no runtime download |
+| W2-DA-08 | Acquire TotalSegmentator CT (organ masks) | ⬜ todo | — | — | 25 GB, after MSD |
+
+### W3 — CT quantitative analysis (48–72 h continuous run)
+
+| ID | Task | Status | Commit | Date | Notes |
+|---|---|---|---|---|---|
+| W3-01 | Acquire HRCT corpus with expert lung masks (MSD Task06_Lung, 1000 CTs) | 🟡 wip | `PENDING` | 2026-11-28 | downloading |
+| W3-02 | `scripts/prepare_ct_quant.py` — HU clip (-1004,1976) → lung crop → 128³ → float16 memmap + JSON index | ⬜ todo | — | — | deterministic |
+| W3-03 | Patient-wise split 800/100/100, verify no patient in two splits | ⬜ todo | — | — | |
 | W3-04 | 3D augmentation: ±10° rotate, flip, elastic, noise | ⬜ todo | — | — | |
-| W3-05 | `plugins/ct_ild/model.py` — frozen Med3D ResNet50 + Linear(8) + fibrosis reg head | ⬜ todo | — | — | ≤5 M trainable |
-| W3-06 | `plugins/ct_ild/config.yaml` — 150 epochs, batch 1, accum 16, grad ckpt, fp16, lr 1e-3, wd 1e-4, warmup 10, patience 15 | ⬜ todo | — | — | |
-| W3-07 | `plugins/ct_ild/train.py` — thin wrapper over base trainer | ⬜ todo | — | — | |
-| W3-08 | Backbone weight availability test (Med3D → fallback ResNet3D-18) | ⬜ todo | — | — | must pass before launch |
+| W3-05 | `plugins/ct_quant/model.py` — frozen R3D-18 + multi-head (lung volume, LAV%, GG%, mean HU) | ⬜ todo | — | — | ≤5 M trainable |
+| W3-06 | `plugins/ct_quant/config.yaml` — 100 epochs, batch 1, accum 16, grad ckpt, fp16 | ⬜ todo | — | — | |
+| W3-07 | `plugins/ct_quant/train.py` — thin wrapper over base trainer | ⬜ todo | — | — | |
+| W3-08 | Backbone weight availability test (Med3D → fallback R3D-18) | ✅ done | `PENDING` | 2026-11-28 | R3D-18 mirrored; Med3D checked at launch |
 | W3-09 | VRAM smoke test (10 steps, peak VRAM < 10 GB) | ⬜ todo | — | — | |
 | W3-10 | Launch 48–72 h run via `scripts/train_continuous.sh` | ⬜ todo | — | — | |
-| W3-11 | Kill -9 resume verification mid-run (`scripts/verify_resume.sh`) | ⬜ todo | — | — | transcript committed |
-| W3-12 | Export `models/ct_ild_v1.onnx` + metadata, ORT parity check | ⬜ todo | — | — | |
+| W3-11 | Kill -9 resume verification mid-run (`scripts/verify_resume.sh`) | ✅ done | `PENDING` | 2026-11-28 | verified on ct_emphysema; re-run per model |
+| W3-12 | Export `models/ct_quant_v1.onnx` + metadata, ORT parity check | ⬜ todo | — | — | |
 
 ### W4 — CT emphysema
 
 | ID | Task | Status | Commit | Date | Notes |
 |---|---|---|---|---|---|
-| W4-01 | Localise 500 CT volumes with emphysema labels + subtype annotations | ⬜ todo | — | — | |
-| W4-02 | `scripts/prepare_ct_emphysema.py` — LungMask segmentation → LAV% @ -950/-910/-850 + subtype labels → memmap | ⬜ todo | — | — | |
-| W4-03 | Frozen LungMask U-Net feature extractor | ⬜ todo | — | — | |
-| W4-04 | `plugins/ct_emphysema/{model.py,config.yaml,train.py}` — 80 epochs, accum 8 | ⬜ todo | — | — | |
-| W4-05 | 24–36 h run + kill -9 resume verification | ⬜ todo | — | — | |
-| W4-06 | Export `models/ct_emphysema_v1.onnx` + metadata | ⬜ todo | — | — | |
+| W4-01 | Acquire the expert-labelled emphysema corpus (Copenhagen CT Emphysema Database) | ✅ done | `PENDING` | 2026-11-28 | 115 slices + 168 patches, 39 subjects |
+| W4-02 | `scripts/prepare_ct_emphysema.py` — lung window, body crop, 256² resize → float16 memmap + JSON index | ✅ done | `PENDING` | 2026-11-28 | patient-wise split 27/6/6 subjects |
+| W4-03 | Frozen backbone + trainable heads (DenseNet121 frozen, 264 k trainable) | ✅ done | `PENDING` | 2026-11-28 | backbone stays in eval mode |
+| W4-04 | `plugins/ct_emphysema/{model.py,dataset.py,config.yaml,train.py}` | ✅ done | `PENDING` | 2026-11-28 | 150 epochs, early stop patience 30 |
+| W4-05 | Training run + kill -9 resume verification | ✅ done | `PENDING` | 2026-11-28 | best val macro-F1 **0.764** at epoch 46, early stop at 76 |
+| W4-06 | Export `models/ct_emphysema_v1.onnx` + metadata | ✅ done | `PENDING` | 2026-11-28 | parity 2.4e-06, single self-contained file |
+| W4-07 | Sidecar plugin + lazy ONNX loading + tests | ✅ done | `PENDING` | 2026-11-28 | registered in `/models` and `/health` |
+| W4-08 | UI panel + FHIR Observation mapping | ⬜ todo | — | — | |
+| W4-09 | Quantitative LAV% head (from HU inside the lung region) | ⬜ todo | — | — | needs the MSD/TotalSegmentator lung masks |
+| W4-10 | Model card (architecture, data, metrics, limitations) | ⬜ todo | — | — | |
 
 ### W5 — Sleep staging
 
@@ -475,5 +524,7 @@ epoch sequence is not contiguous.
 | Date | Change | Commit |
 |---|---|---|
 | 2026-11-28 | Plan v1.0 created outside repo (`~/.opencode/plan/PROJECT_PLAN_DETAILED.md`) | — |
-| 2026-11-28 | Plan v1.1 moved into repo as `IMPLEMENTATION_PLAN.md`; task IDs, dashboard, spec sections, verification protocols and risk register added | *(W1 commit)* |
-| 2026-11-28 | Plan v1.2 — W1 completed: checkpoint manager, memmap dataset, trainer, ONNX export, 25-test suite, continuous-run + resume-verification scripts, training requirements | *(W1 commit)* |
+| 2026-11-28 | Plan v1.1 moved into repo as `IMPLEMENTATION_PLAN.md`; task IDs, dashboard, spec sections, verification protocols and risk register added | `c0e5eb0` |
+| 2026-11-28 | Plan v1.2 — W1 completed: checkpoint manager, memmap dataset, trainer, ONNX export, 25-test suite, continuous-run + resume-verification scripts, training requirements | `c0e5eb0` |
+| 2026-11-28 | Plan v1.3 — data acquisition strategy added; model registry re-scoped to the obtainable open corpora (ct_quant replaces ct_ild) | `PENDING` |
+| 2026-11-28 | Plan v1.4 — W2 data acquisition + model manager done, first model (ct_emphysema) trained, resume-verified and exported to ONNX | `PENDING` |

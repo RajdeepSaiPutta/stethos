@@ -18,6 +18,7 @@ import json
 
 # Import plugins
 from plugins.base import registry, InferenceInput, InferenceOutput, FusionInput, FusionOutput
+from plugins.base.model_manager import ModelManager
 from plugins.breath import register_breath_plugin
 from plugins.cxr import register_cxr_plugin
 from plugins.spirometry import register_spirometry_plugin
@@ -26,6 +27,7 @@ from plugins.trajectory import create_longitudinal_plugin
 from plugins.radiomics import create_3d_cxr_plugin
 from plugins.fhir_export import export_fhir_from_stethos
 from plugins.uncertainty import create_breath_uq, create_cxr_uq, create_spirometry_uq
+from plugins.ct_emphysema.plugin import register_ct_emphysema_plugin
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -110,21 +112,38 @@ register_fusion_plugin(str(MODEL_DIR / "fusion.pt") if (MODEL_DIR / "fusion.pt")
 longitudinal_plugin = create_longitudinal_plugin(str(MODEL_DIR / "spirometry_trajectory.pt") if (MODEL_DIR / "spirometry_trajectory.pt").exists() else None)
 cxr_3d_plugin = create_3d_cxr_plugin(str(MODEL_DIR / "cxr_3d_segmenter.pt") if (MODEL_DIR / "cxr_3d_segmenter.pt").exists() else None)
 
+# Lazy ONNX model manager: models load on first use and the GPU stays inside
+# a 10 GB budget (see plugins/base/model_manager.py).
+MODEL_MANAGER = ModelManager(MODEL_DIR, vram_budget_gb=10.0, idle_ttl_seconds=300.0)
+
+# CT emphysema (ONNX) - registered only when the model is installed.
+if MODEL_MANAGER.registry.get("ct_emphysema_v1") is not None:
+    register_ct_emphysema_plugin(model_key="ct_emphysema_v1", model_manager=MODEL_MANAGER)
+else:
+    logger.info("ct_emphysema_v1 not installed - plugin not registered")
+
 # Register uncertainty quantifiers
 breath_uq = create_breath_uq()
 cxr_uq = create_cxr_uq()
 spirometry_uq = create_spirometry_uq()
 
-# Load models on startup
+# Load models on startup. Plugins marked as lazy (ONNX backed) stay unloaded
+# until their first request so the GPU is not filled at boot.
 @app.on_event("startup")
 async def load_models():
     for name in list(registry._plugins):
+        plugin = registry.get(name)
+        if getattr(plugin, "lazy", False):
+            logger.info("plugin %s stays lazy until first use", name)
+            continue
         registry.load(name, DEVICE)
+
 
 @app.on_event("shutdown")
 async def unload_models():
     for name in registry._plugins:
         registry.unload(name)
+    MODEL_MANAGER.unload_all()
 
 # Request/Response models
 class InferenceRequest(BaseModel):
@@ -158,7 +177,10 @@ async def health_check():
         "gpu_name": torch.cuda.get_device_name(0) if torch.cuda.is_available() else None,
         "gpu_memory_total_mb": torch.cuda.get_device_properties(0).total_memory / (1024**2) if torch.cuda.is_available() else 0,
         "loaded_plugins": [name for name, loaded in registry._loaded.items() if loaded],
-        "available_plugins": [p.name for p in registry.list_plugins()]
+        "available_plugins": [p.name for p in registry.list_plugins()],
+        "onnx_models_loaded": MODEL_MANAGER.loaded,
+        "estimated_vram_mb": round(MODEL_MANAGER.estimated_vram_mb, 1),
+        "vram_budget_mb": round(MODEL_MANAGER.vram_budget_bytes / (1024**2), 1),
     }
 
 
@@ -200,7 +222,8 @@ async def list_models():
                 "loaded": registry.is_loaded(p.name)
             }
             for p in registry.list_plugins()
-        ]
+        ],
+        "onnx_models": MODEL_MANAGER.status(),
     }
 
 # Single modality inference
@@ -303,32 +326,18 @@ async def export_report(request: ExportRequest):
         raise HTTPException(status_code=500, detail=str(e))
 
 # Download model
+# NOTE: model downloads are intentionally disabled. Stethos is a local-only
+# product: every model ships inside the installer and the sidecar never talks
+# to a model hub. There is no endpoint that can reach the network.
 @app.post("/models/download")
 async def download_model(request: ModelDownloadRequest):
-    model_name = request.model
-    # Map model names to Hugging Face repos or URLs
-    model_sources = {
-        "breath_cnn": "rajdeepp11/respiratory-breath-cnn",
-        "cxr_classifier": "rajdeepp11/respiratory-cxr-classifier",
-        "cxr_segmenter": "rajdeepp11/respiratory-cxr-segmenter",
-        "spirometry": "rajdeepp11/respiratory-spirometry",
-        "fusion": "rajdeepp11/respiratory-fusion",
-    }
-
-    if model_name not in model_sources:
-        raise HTTPException(status_code=404, detail=f"Unknown model: {model_name}")
-
-    try:
-        from huggingface_hub import hf_hub_download
-        repo_id = model_sources[model_name]
-        local_path = hf_hub_download(repo_id=repo_id, filename=f"{model_name}.pt", local_dir=MODEL_DIR)
-        # Reload the plugin
-        plugin = registry.get(model_name.replace("_", "-"))  # adjust naming
-        if plugin:
-            plugin.load_model(DEVICE)
-        return {"message": f"Downloaded {model_name} to {local_path}"}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Download failed: {str(e)}")
+    raise HTTPException(
+        status_code=410,
+        detail=(
+            "Model downloads are disabled: Stethos is fully local. Every model "
+            "ships with the installer. Use /models to list what is installed."
+        ),
+    )
 
 
 # Longitudinal trajectory prediction

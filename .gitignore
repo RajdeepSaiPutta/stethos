@@ -12,6 +12,9 @@ src-tauri/gen/
 
 # heavy artifacts — regenerable or bundled
 data/
+runs/
+logs/
+.firecrawl/
 python/dist/
 python/data/
 python/models_test/
