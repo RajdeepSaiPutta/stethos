@@ -1,0 +1,8 @@
+# ROCm build of the inference sidecar (Linux only).
+#
+#   python -m pip install -r requirements-sidecar-rocm.txt
+#
+# `onnxruntime-rocm` runs the ONNX graphs on an AMD GPU through the ROCm
+# execution provider; the CPU provider stays available as a fallback.
+-r requirements-sidecar-base.txt
+onnxruntime-rocm

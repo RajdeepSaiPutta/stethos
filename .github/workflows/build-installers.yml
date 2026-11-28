@@ -91,7 +91,11 @@ jobs:
         run: npm ci
 
       # ---- inference sidecar -----------------------------------------------
+      # `shell: bash` keeps the same script working on the Windows runner,
+      # where the default shell would be PowerShell and could not parse the
+      # POSIX conditionals below.
       - name: Build inference sidecar
+        shell: bash
         working-directory: python
         env:
           CUDA_BUILD: ${{ matrix.cuda }}
@@ -101,14 +105,17 @@ jobs:
           if [ "${{ matrix.cuda }}" = "true" ]; then
             echo "Installing CUDA torch..."
             python -m pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu121
+            REQ="requirements-sidecar-cuda.txt"
           elif [ "${{ matrix.rocm }}" = "true" ]; then
             echo "Installing ROCm torch..."
             python -m pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/rocm6.1
+            REQ="requirements-sidecar-rocm.txt"
           else
             echo "Installing CPU torch..."
             python -m pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cpu
+            REQ="requirements-sidecar.txt"
           fi
-          python -m pip install -r requirements-sidecar.txt
+          python -m pip install -r "$REQ"
           python -m PyInstaller --clean -y sidecar.spec
 
       # ---- desktop shell -----------------------------------------------------

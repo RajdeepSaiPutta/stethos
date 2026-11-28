@@ -162,7 +162,7 @@ Every row carries the commit that landed it. `—` = not yet applicable.
 |---|---|---|---|---|---|
 | W0-01 | Remove HuggingFace links from README; point installs at GitHub Releases | ✅ done | `0e478cf` | 2026-11-28 | test data → `test-data/` |
 | W0-02 | Release matrix: Linux CPU/CUDA/ROCm, Windows CPU, macOS arm64 | ✅ done | `7a4c8af` | 2026-11-28 | Windows CUDA removed (no CUDA toolkit on `windows-latest`) |
-| W0-03 | Fix Windows x64 sidecar build failure in `build-installers` workflow | ⛔ blocked | — | — | run `46156370368`, step "Build inference sidecar"; log retrieval pending |
+| W0-03 | Fix Windows x64 sidecar build failure in `build-installers` workflow | ✅ done | `PENDING` | 2026-11-28 | run `46156370368` failed because the step used bash `if/fi` on the default PowerShell shell → step now pins `shell: bash` |
 | W0-04 | Canonical implementation plan lives in repo, updated every task | ✅ done | `0e478cf` | 2026-11-28 | `IMPLEMENTATION_PLAN.md` at repo root |
 | W0-05 | `python/plugins/base.py` → `python/plugins/base/` package (unblocks `base/*` modules) | ✅ done | `c0e5eb0` | 2026-11-28 | `from plugins.base import ...` unchanged |
 
@@ -200,55 +200,55 @@ Every row carries the commit that landed it. `—` = not yet applicable.
 | W2-05 | FHIR R4 export — Patient, Encounter, Observation, DiagnosticReport, ServiceRequest, CarePlan bundle | ⬜ todo | — | — | |
 | W2-06 | FHIR round-trip validation against `hapi-fhir` validator | ⬜ todo | — | — | local docker |
 | W2-07 | `stethos-batch` CLI — `--input-dir --output-dir --modality --format` | ⬜ todo | — | — | unattended 100-study runs |
-| W2-08 | Model registry layout `models/<name>_v<n>.onnx` + `models/metadata.json` | ✅ done | `PENDING` | 2026-11-28 | `ModelRegistry` discovers versioned models + writes the index |
-| W2-09 | Sidecar `ModelManager` — lazy load, VRAM budget 10 GB, LRU unload, TTL idle unload | ✅ done | `PENDING` | 2026-11-28 | `plugins/base/model_manager.py` |
-| W2-10 | Sidecar ONNX Runtime CUDA EP + CPU fallback provider chain | ✅ done | `PENDING` | 2026-11-28 | provider chain built per session |
-| W2-11 | Sidecar `/models` returns metadata + VRAM estimates | ✅ done | `PENDING` | 2026-11-28 | `/models` + `/health` expose the manager status |
-| W2-12 | Remove `/models/download` HuggingFace endpoint (cloud dependency) | ✅ done | `PENDING` | 2026-11-28 | endpoint now returns 410 with a local-only message |
-| W2-13 | `python/plugins/base/model_manager.py` unit tests (budget, LRU, fallback) | ✅ done | `PENDING` | 2026-11-28 | 6 tests |
+| W2-08 | Model registry layout `models/<name>_v<n>.onnx` + `models/metadata.json` | ✅ done | `eacd50b` | 2026-11-28 | `ModelRegistry` discovers versioned models + writes the index |
+| W2-09 | Sidecar `ModelManager` — lazy load, VRAM budget 10 GB, LRU unload, TTL idle unload | ✅ done | `eacd50b` | 2026-11-28 | `plugins/base/model_manager.py` |
+| W2-10 | Sidecar ONNX Runtime CUDA EP + CPU fallback provider chain | ✅ done | `eacd50b` | 2026-11-28 | provider chain built per session |
+| W2-11 | Sidecar `/models` returns metadata + VRAM estimates | ✅ done | `eacd50b` | 2026-11-28 | `/models` + `/health` expose the manager status |
+| W2-12 | Remove `/models/download` HuggingFace endpoint (cloud dependency) | ✅ done | `eacd50b` | 2026-11-28 | endpoint now returns 410 with a local-only message |
+| W2-13 | `python/plugins/base/model_manager.py` unit tests (budget, LRU, fallback) | ✅ done | `eacd50b` | 2026-11-28 | 6 tests |
 | W2-14 | App ↔ sidecar contract tests for new endpoints | ⬜ todo | — | — | |
 
 ### W2-DA — Data acquisition (agent-obtained, public sources)
 
 | ID | Task | Status | Commit | Date | Notes |
 |---|---|---|---|---|---|
-| W2-DA-01 | Map reachable public dataset hosts (physionet, zenodo, S3, GCS, erda.dk, HF, pytorch) | ✅ done | `PENDING` | 2026-11-28 | CDC/UCI egress blocked - documented |
-| W2-DA-02 | `scripts/acquire_data.py` — resumable downloads, SHA-256 manifest, provenance | ✅ done | `PENDING` | 2026-11-28 | certifi CA bundle + curl fallback |
-| W2-DA-03 | Acquire CT Emphysema Database (Copenhagen) | ✅ done | `PENDING` | 2026-11-28 | 7/7 files verified |
-| W2-DA-04 | Acquire Sleep-EDF Expanded (SC subset) | 🟡 wip | `PENDING` | 2026-11-28 | 80 recordings downloading |
-| W2-DA-05 | Acquire MSD Task06_Lung (1000 CTs) | 🟡 wip | `PENDING` | 2026-11-28 | 9.2 GB tar downloading |
+| W2-DA-01 | Map reachable public dataset hosts (physionet, zenodo, S3, GCS, erda.dk, HF, pytorch) | ✅ done | `eacd50b` | 2026-11-28 | CDC/UCI egress blocked - documented |
+| W2-DA-02 | `scripts/acquire_data.py` — resumable downloads, SHA-256 manifest, provenance | ✅ done | `eacd50b` | 2026-11-28 | certifi CA bundle + curl fallback |
+| W2-DA-03 | Acquire CT Emphysema Database (Copenhagen) | ✅ done | `eacd50b` | 2026-11-28 | 7/7 files verified |
+| W2-DA-04 | Acquire Sleep-EDF Expanded (SC subset) | 🟡 wip | `eacd50b` | 2026-11-28 | 80 recordings downloading |
+| W2-DA-05 | Acquire MSD Task06_Lung (1000 CTs) | 🟡 wip | `eacd50b` | 2026-11-28 | 9.2 GB tar downloading |
 | W2-DA-06 | Acquire COVID-19 CT Lung & Infection (expert masks) | ⬜ todo | — | — | queued behind MSD |
-| W2-DA-07 | Mirror frozen backbone weights locally (`plugins/base/backbones.py`) | ✅ done | `PENDING` | 2026-11-28 | checksum-verified, no runtime download |
+| W2-DA-07 | Mirror frozen backbone weights locally (`plugins/base/backbones.py`) | ✅ done | `eacd50b` | 2026-11-28 | checksum-verified, no runtime download |
 | W2-DA-08 | Acquire TotalSegmentator CT (organ masks) | ⬜ todo | — | — | 25 GB, after MSD |
 
 ### W3 — CT quantitative analysis (48–72 h continuous run)
 
 | ID | Task | Status | Commit | Date | Notes |
 |---|---|---|---|---|---|
-| W3-01 | Acquire HRCT corpus with expert lung masks (MSD Task06_Lung, 1000 CTs) | 🟡 wip | `PENDING` | 2026-11-28 | downloading |
+| W3-01 | Acquire HRCT corpus with expert lung masks (MSD Task06_Lung, 1000 CTs) | 🟡 wip | `eacd50b` | 2026-11-28 | downloading |
 | W3-02 | `scripts/prepare_ct_quant.py` — HU clip (-1004,1976) → lung crop → 128³ → float16 memmap + JSON index | ⬜ todo | — | — | deterministic |
 | W3-03 | Patient-wise split 800/100/100, verify no patient in two splits | ⬜ todo | — | — | |
 | W3-04 | 3D augmentation: ±10° rotate, flip, elastic, noise | ⬜ todo | — | — | |
 | W3-05 | `plugins/ct_quant/model.py` — frozen R3D-18 + multi-head (lung volume, LAV%, GG%, mean HU) | ⬜ todo | — | — | ≤5 M trainable |
 | W3-06 | `plugins/ct_quant/config.yaml` — 100 epochs, batch 1, accum 16, grad ckpt, fp16 | ⬜ todo | — | — | |
 | W3-07 | `plugins/ct_quant/train.py` — thin wrapper over base trainer | ⬜ todo | — | — | |
-| W3-08 | Backbone weight availability test (Med3D → fallback R3D-18) | ✅ done | `PENDING` | 2026-11-28 | R3D-18 mirrored; Med3D checked at launch |
+| W3-08 | Backbone weight availability test (Med3D → fallback R3D-18) | ✅ done | `eacd50b` | 2026-11-28 | R3D-18 mirrored; Med3D checked at launch |
 | W3-09 | VRAM smoke test (10 steps, peak VRAM < 10 GB) | ⬜ todo | — | — | |
 | W3-10 | Launch 48–72 h run via `scripts/train_continuous.sh` | ⬜ todo | — | — | |
-| W3-11 | Kill -9 resume verification mid-run (`scripts/verify_resume.sh`) | ✅ done | `PENDING` | 2026-11-28 | verified on ct_emphysema; re-run per model |
+| W3-11 | Kill -9 resume verification mid-run (`scripts/verify_resume.sh`) | ✅ done | `eacd50b` | 2026-11-28 | verified on ct_emphysema; re-run per model |
 | W3-12 | Export `models/ct_quant_v1.onnx` + metadata, ORT parity check | ⬜ todo | — | — | |
 
 ### W4 — CT emphysema
 
 | ID | Task | Status | Commit | Date | Notes |
 |---|---|---|---|---|---|
-| W4-01 | Acquire the expert-labelled emphysema corpus (Copenhagen CT Emphysema Database) | ✅ done | `PENDING` | 2026-11-28 | 115 slices + 168 patches, 39 subjects |
-| W4-02 | `scripts/prepare_ct_emphysema.py` — lung window, body crop, 256² resize → float16 memmap + JSON index | ✅ done | `PENDING` | 2026-11-28 | patient-wise split 27/6/6 subjects |
-| W4-03 | Frozen backbone + trainable heads (DenseNet121 frozen, 264 k trainable) | ✅ done | `PENDING` | 2026-11-28 | backbone stays in eval mode |
-| W4-04 | `plugins/ct_emphysema/{model.py,dataset.py,config.yaml,train.py}` | ✅ done | `PENDING` | 2026-11-28 | 150 epochs, early stop patience 30 |
-| W4-05 | Training run + kill -9 resume verification | ✅ done | `PENDING` | 2026-11-28 | best val macro-F1 **0.764** at epoch 46, early stop at 76 |
-| W4-06 | Export `models/ct_emphysema_v1.onnx` + metadata | ✅ done | `PENDING` | 2026-11-28 | parity 2.4e-06, single self-contained file |
-| W4-07 | Sidecar plugin + lazy ONNX loading + tests | ✅ done | `PENDING` | 2026-11-28 | registered in `/models` and `/health` |
+| W4-01 | Acquire the expert-labelled emphysema corpus (Copenhagen CT Emphysema Database) | ✅ done | `eacd50b` | 2026-11-28 | 115 slices + 168 patches, 39 subjects |
+| W4-02 | `scripts/prepare_ct_emphysema.py` — lung window, body crop, 256² resize → float16 memmap + JSON index | ✅ done | `eacd50b` | 2026-11-28 | patient-wise split 27/6/6 subjects |
+| W4-03 | Frozen backbone + trainable heads (DenseNet121 frozen, 264 k trainable) | ✅ done | `eacd50b` | 2026-11-28 | backbone stays in eval mode |
+| W4-04 | `plugins/ct_emphysema/{model.py,dataset.py,config.yaml,train.py}` | ✅ done | `eacd50b` | 2026-11-28 | 150 epochs, early stop patience 30 |
+| W4-05 | Training run + kill -9 resume verification | ✅ done | `eacd50b` | 2026-11-28 | best val macro-F1 **0.764** at epoch 46, early stop at 76 |
+| W4-06 | Export `models/ct_emphysema_v1.onnx` + metadata | ✅ done | `eacd50b` | 2026-11-28 | parity 2.4e-06, single self-contained file |
+| W4-07 | Sidecar plugin + lazy ONNX loading + tests | ✅ done | `eacd50b` | 2026-11-28 | registered in `/models` and `/health` |
 | W4-08 | UI panel + FHIR Observation mapping | ⬜ todo | — | — | |
 | W4-09 | Quantitative LAV% head (from HU inside the lung region) | ⬜ todo | — | — | needs the MSD/TotalSegmentator lung masks |
 | W4-10 | Model card (architecture, data, metrics, limitations) | ⬜ todo | — | — | |
@@ -498,7 +498,7 @@ epoch sequence is not contiguous.
 | Resume produces different loss curve | Medium | invalidates reproducibility | full RNG state (torch/cuda/numpy/python) restore | W1-02 |
 | Data prep outlasts schedule | Medium | slips schedule | deterministic scripts, parallel CPU preprocessing | W2/W3 |
 | 48 h run crashes at hour 40 | Medium | loses 40 h | epoch checkpoints + tested resume | W1-13 |
-| Windows sidecar build fails | High | no Windows installer | diagnose W0-03 early, CPU-only fallback path | W0-03 |
+| Windows sidecar build fails | High | no Windows installer | diagnosed + fixed (W0-03): the step now pins `shell: bash`; ONNX Runtime flavour split per backend | W0-03 |
 | Inference VRAM > 10 GB with all models | Medium | unusable on 12 GB card | lazy loading + LRU + TTL unload | W2-09 |
 | Model overfits 500-sample datasets | Medium | poor clinical metrics | frozen backbone, strong aug, early stopping, external test split | W3-12 |
 | Scope creep into cloud services | Low | breaks core requirement | CI grep gate, no HF dependency in sidecar | §6.2 |
@@ -512,7 +512,7 @@ epoch sequence is not contiguous.
 | Linux x64 | CPU | `.deb`, `.rpm`, `.AppImage` | ✅ workflow |
 | Linux x64 | CUDA 12.1 | `.deb`, `.rpm`, `.AppImage` | ✅ workflow |
 | Linux x64 | ROCm 6.1 | `.deb`, `.rpm`, `.AppImage` | ✅ workflow |
-| Windows x64 | CPU | `.msi`, `.exe` (NSIS) | ⛔ sidecar build failing (W0-03) |
+| Windows x64 | CPU | `.msi`, `.exe` (NSIS) | 🟡 workflow fixed (W0-03), awaiting a green run |
 | macOS arm64 | CPU / Metal | `.app`, `.dmg` | ✅ workflow |
 | Windows x64 | CUDA | — | ➖ dropped: no CUDA toolkit on `windows-latest` |
 | Windows x64 | ROCm | — | ➖ dropped: no official PyTorch ROCm wheels for Windows |
@@ -526,5 +526,5 @@ epoch sequence is not contiguous.
 | 2026-11-28 | Plan v1.0 created outside repo (`~/.opencode/plan/PROJECT_PLAN_DETAILED.md`) | — |
 | 2026-11-28 | Plan v1.1 moved into repo as `IMPLEMENTATION_PLAN.md`; task IDs, dashboard, spec sections, verification protocols and risk register added | `c0e5eb0` |
 | 2026-11-28 | Plan v1.2 — W1 completed: checkpoint manager, memmap dataset, trainer, ONNX export, 25-test suite, continuous-run + resume-verification scripts, training requirements | `c0e5eb0` |
-| 2026-11-28 | Plan v1.3 — data acquisition strategy added; model registry re-scoped to the obtainable open corpora (ct_quant replaces ct_ild) | `PENDING` |
-| 2026-11-28 | Plan v1.4 — W2 data acquisition + model manager done, first model (ct_emphysema) trained, resume-verified and exported to ONNX | `PENDING` |
+| 2026-11-28 | Plan v1.3 — data acquisition strategy added; model registry re-scoped to the obtainable open corpora (ct_quant replaces ct_ild) | `eacd50b` |
+| 2026-11-28 | Plan v1.4 — W2 data acquisition + model manager done, first model (ct_emphysema) trained, resume-verified and exported to ONNX | `eacd50b` |

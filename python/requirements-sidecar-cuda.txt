@@ -1,0 +1,9 @@
+# CUDA build of the inference sidecar (Linux only).
+#
+#   python -m pip install -r requirements-sidecar-cuda.txt
+#
+# `onnxruntime-gpu` replaces the CPU wheel: the ONNX Runtime CUDA execution
+# provider needs the CUDA 12 runtime libraries that ship with the CUDA torch
+# wheel. The sidecar falls back to the CPU provider when no GPU is present.
+-r requirements-sidecar-base.txt
+onnxruntime-gpu

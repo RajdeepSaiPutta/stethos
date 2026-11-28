@@ -70,19 +70,23 @@ function buildSidecar(triple) {
     // Install torch (CPU, CUDA, or ROCm depending on flag)
     let torchIndexUrl = 'https://download.pytorch.org/whl/cpu'
     let torchVariant = 'CPU'
+    let requirements = 'requirements-sidecar.txt'
     if (withCuda) {
       torchIndexUrl = 'https://download.pytorch.org/whl/cu121'
       torchVariant = 'CUDA'
+      requirements = 'requirements-sidecar-cuda.txt'
     } else if (withRocm) {
       torchIndexUrl = 'https://download.pytorch.org/whl/rocm6.1'
       torchVariant = 'ROCm'
+      requirements = 'requirements-sidecar-rocm.txt'
     }
     console.log(`Installing torch (${torchVariant})...`)
     run(python, ['-m', 'pip', 'install', '--upgrade', 'pip'], PYTHON_DIR)
     run(python, ['-m', 'pip', 'install', 'torch', 'torchvision', 'torchaudio', '--index-url', torchIndexUrl], PYTHON_DIR)
     
-    // Install remaining requirements
-    run(python, ['-m', 'pip', 'install', '-r', 'requirements-sidecar.txt'], PYTHON_DIR)
+    // Install remaining requirements (the ONNX Runtime flavour matches the
+    // GPU backend: CPU, CUDA or ROCm execution provider).
+    run(python, ['-m', 'pip', 'install', '-r', requirements], PYTHON_DIR)
     
     run(python, ['-m', 'PyInstaller', '--clean', '-y', 'sidecar.spec'], PYTHON_DIR)
   }

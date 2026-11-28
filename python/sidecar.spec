@@ -65,6 +65,10 @@ hiddenimports = [
     "pandas",
     "packaging",
     "python_multipart",
+    "onnxruntime",
+    "onnxruntime.capi._pybind_state",
+    "onnxruntime.capi.onnxruntime_pybind11_state",
+    "tifffile",
 ]
 
 datas = [
