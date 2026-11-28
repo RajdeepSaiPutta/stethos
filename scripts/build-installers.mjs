@@ -95,25 +95,15 @@ function buildSidecar(triple) {
   }
   mkdirSync(BIN_DIR, { recursive: true })
   
-  // Copy with platform-specific triple (for reference)
+  // Tauri resolves `externalBin: ["binaries/stethos-sidecar"]` to
+  // `binaries/stethos-sidecar-<target-triple>`. That is the only copy that
+  // is needed - the sidecar is 3.4 GB in the CUDA build, so every duplicate
+  // costs real disk on the CI runner.
   const tripleTarget = join(BIN_DIR, `stethos-sidecar-${triple}${PLATFORM === 'windows' ? '.exe' : ''}`)
   copyFileSync(built, tripleTarget)
   console.log(`sidecar -> ${tripleTarget} (${(statSync(tripleTarget).size / 1e6).toFixed(0)} MB)`)
-  
-  // ALSO copy generic name that Tauri expects in tauri.conf.json / tauri.bundle.conf.json
-  const genericTarget = join(BIN_DIR, `stethos-sidecar${PLATFORM === 'windows' ? '.exe' : ''}`)
-  copyFileSync(built, genericTarget)
-  console.log(`sidecar -> ${genericTarget} (${(statSync(genericTarget).size / 1e6).toFixed(0)} MB)`)
-  
-  // On Windows, Tauri's tauri_build checks for the resource without .exe extension
-  // Create a copy without .exe so the resource check passes
-  if (PLATFORM === 'windows') {
-    const genericNoExe = join(BIN_DIR, 'stethos-sidecar')
-    copyFileSync(built, genericNoExe)
-    console.log(`sidecar -> ${genericNoExe} (${(statSync(genericNoExe).size / 1e6).toFixed(0)} MB)`)
-  }
-  
-  return genericTarget
+
+  return tripleTarget
 }
 
 function sha256(file) {

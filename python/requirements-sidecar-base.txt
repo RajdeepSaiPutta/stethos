@@ -36,3 +36,4 @@ pandas
 packaging
 pyinstaller
 tifffile
+pyedflib

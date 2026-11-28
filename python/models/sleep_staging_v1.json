@@ -1,0 +1,53 @@
+{
+  "name": "sleep_staging",
+  "version": "1",
+  "modality": "psg",
+  "task": "AASM five-stage sleep staging from a 30 s PSG epoch",
+  "input": {
+    "shape": [
+      3,
+      3000
+    ],
+    "dtype": "float32",
+    "channels": [
+      "EEG Fpz-Cz",
+      "EEG Pz-Oz",
+      "EOG horizontal"
+    ],
+    "sample_rate_hz": 100,
+    "epoch_seconds": 30,
+    "normalisation": "per-recording per-channel z-score, clipped to +/-5 sigma"
+  },
+  "outputs": {
+    "stage_logits": [
+      "W",
+      "N1",
+      "N2",
+      "N3",
+      "REM"
+    ]
+  },
+  "output_names": [
+    "stage_logits"
+  ],
+  "input_names": [
+    "input"
+  ],
+  "vram_mb": 512,
+  "training": {
+    "dataset": "Sleep-EDF Expanded (Sleep Cassette), PhysioNet",
+    "license": "CC BY 4.0",
+    "citation": "Kemp B, Ahonen K, et al. Sleep-EDF Expanded. PhysioNet (2018). https://physionet.org/content/sleep-edfx/1.0.0/",
+    "best_metric": 0.7915090091852717,
+    "epochs_completed": 16,
+    "config_hash": "06f724eb16e110cb",
+    "git_commit": "3fa9a20297f97dd9849e149ed77b59d160ee3939"
+  },
+  "limitations": [
+    "Trained on the Sleep Cassette subset (40 subjects, 80 nights) of Sleep-EDF, which is older equipment and a healthy volunteer cohort.",
+    "Classifies a single 30 s epoch; a full-night hypnogram needs the model to be run over every epoch.",
+    "The corpus carries no respiratory-event annotations, so AHI is not derivable from it and is not reported."
+  ],
+  "exported_at": "2026-11-28T18:39:15+00:00",
+  "format": "onnx"
+}

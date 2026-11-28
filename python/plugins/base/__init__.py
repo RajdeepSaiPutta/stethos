@@ -31,8 +31,13 @@ class ModalityMetadata:
 
 class InferenceInput(BaseModel):
     """Standardized input for any modality inference."""
+
     modality: str
     data_path: str
+    #: Optional in-memory payload (a numpy array, a decoded waveform, ...).
+    #: Plugins that accept a file path ignore it; plugins that work on
+    #: arrays use it instead of ``data_path``.
+    data: Optional[Any] = None
     options: Dict[str, Any] = Field(default_factory=dict)
     patient_id: Optional[str] = None
     study_id: Optional[str] = None

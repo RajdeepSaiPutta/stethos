@@ -95,9 +95,11 @@ DATASETS: Dict[str, DatasetSpec] = {
     "msd_lung": DatasetSpec(
         name="msd_lung",
         description=(
-            "Medical Segmentation Decathlon Task06_Lung: 1000 chest CT volumes "
-            "(NIfTI) with lung and tumour segmentations. The backbone corpus "
-            "for the CT models and the classical CV pipeline."
+            "Medical Segmentation Decathlon Task06_Lung: 63 labelled chest CT "
+            "volumes (NIfTI, HU values) with tumour masks plus 32 unlabelled "
+            "test volumes. The corpus for the classical CV pipeline and for "
+            "tumour-aware CT validation. Note: this release carries tumour "
+            "masks only - lung masks come from TotalSegmentator."
         ),
         modality="ct_ild,ct_emphysema,classical_cv",
         license="CC BY 4.0 (Medical Segmentation Decathlon)",
@@ -182,10 +184,30 @@ DATASETS: Dict[str, DatasetSpec] = {
             "104 Anatomical Structures in CT Images. Radiol AI 2023."
         ),
         urls=[
-            "https://zenodo.org/api/records/10047292/files/TotalSegmentator.zip/content",
+            "https://zenodo.org/api/records/10047292/files/Totalsegmentator_dataset_v201.zip/content",
         ],
         extract=True,
-        approx_gb=25.0,
+        approx_gb=23.6,
+    ),
+    "totalsegmentator_small": DatasetSpec(
+        name="totalsegmentator_small",
+        description=(
+            "Small subset of the TotalSegmentator CT dataset: 102 subjects "
+            "with the same expert organ masks. Used first so the CT "
+            "quantitative pipeline can be built and validated before the "
+            "full 1228-subject archive finishes downloading."
+        ),
+        modality="ct_emphysema,classical_cv",
+        license="CC BY 4.0",
+        citation=(
+            "Wasserthal J, et al. TotalSegmentator: Robust Segmentation of "
+            "104 Anatomical Structures in CT Images. Radiol AI 2023."
+        ),
+        urls=[
+            "https://zenodo.org/api/records/10047263/files/Totalsegmentator_dataset_small_v201.zip/content",
+        ],
+        extract=True,
+        approx_gb=3.3,
     ),
     "backbones": DatasetSpec(
         name="backbones",

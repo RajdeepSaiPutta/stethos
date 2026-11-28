@@ -70,16 +70,10 @@ jobs:
           sudo apt-get install -y \
             libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
             librsvg2-dev patchelf rpm
-          # Install CUDA toolkit for CUDA builds
-          if [ "${{ matrix.cuda }}" = "true" ]; then
-            wget https://developer.download.nvidia.com/compute/cuda/repos/ubuntu2204/x86_64/cuda-ubuntu2204.pin
-            sudo mv cuda-ubuntu2204.pin /etc/apt/preferences.d/cuda-repository-pin-600
-            wget https://developer.download.nvidia.com/compute/cuda/12.1.0/local_installers/cuda-repo-ubuntu2204-12-1-local_12.1.0-530.30.02-1_amd64.deb
-            sudo dpkg -i cuda-repo-ubuntu2204-12-1-local_12.1.0-530.30.02-1_amd64.deb
-            sudo cp /var/cuda-repo-ubuntu2204-12-1-local/cuda-*-keyring.gpg /usr/share/keyrings/
-            sudo apt-get update
-            sudo apt-get -y install cuda-toolkit-12-1
-          fi
+          # NOTE: the CUDA toolkit is deliberately NOT installed. The
+          # cu121 PyTorch wheel ships its own CUDA runtime libraries
+          # (the `nvidia` site-packages directory, bundled by sidecar.spec),
+          # so the 7 GB toolkit would only eat the runner's disk.
           # Install ROCm for ROCm builds. The repo serves one suite per
           # Ubuntu release - the generic "ubuntu" alias points at focal
           # (20.04) and breaks the versioned dependencies, so the codename
@@ -134,6 +128,24 @@ jobs:
           fi
           python -m pip install -r "$REQ"
           python -m PyInstaller --clean -y sidecar.spec
+
+      # The runner has ~14 GB of free disk. The CUDA sidecar alone is 3.4 GB
+      # and the AppImage bundling stages a second copy, so everything that is
+      # no longer needed has to go before the installers are built.
+      - name: Reclaim build space
+        shell: bash
+        run: |
+          python -m pip cache purge || true
+          rm -rf ~/.cache/pip || true
+          rm -rf /var/cache/apt/archives/*.deb || true
+          sudo apt-get clean || true
+          # The CUDA runtime libraries were copied into the PyInstaller
+          # bundle already - the site-packages copies are dead weight.
+          SITE="$(python -c 'import site; print(site.getsitepackages()[0])' 2>/dev/null || true)"
+          if [ -n "$SITE" ]; then
+            rm -rf "$SITE/nvidia" "$SITE/triton" "$SITE/functorch" || true
+          fi
+          df -h / | tail -1
 
       # ---- desktop shell -----------------------------------------------------
       - name: Build installers

@@ -69,6 +69,7 @@ hiddenimports = [
     "onnxruntime.capi._pybind_state",
     "onnxruntime.capi.onnxruntime_pybind11_state",
     "tifffile",
+    "pyedflib",
 ]
 
 datas = [

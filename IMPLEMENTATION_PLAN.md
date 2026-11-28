@@ -28,24 +28,39 @@ the pipeline is fully offline.
 
 | Dataset | Source | Size | Modality it unlocks | Status |
 |---|---|---|---|---|
-| Sleep-EDF Expanded (SC) | physionet.org (CC BY 4.0) | ~4 GB (80/153 rec.) | `sleep_staging` | ⬜ downloading |
-| MSD Task06_Lung | msd-for-monai S3 (CC BY 4.0) | 9.2 GB / 1000 CTs | CT backbone corpus, `ct_quant`, `classical_cv` | ⬜ downloading (55 %) |
-| COVID-19 CT Lung & Infection | Zenodo 3757476 (CC BY 4.0) | 1.2 GB / 20 vols | expert parenchymal validation | ⬜ queued behind MSD |
+| Sleep-EDF Expanded (SC) | physionet.org (CC BY 4.0) | 3.0 GB / 80 rec. (40 subj.) | `sleep_staging` | ✅ acquired + SHA-256 verified |
+| MSD Task06_Lung | msd-for-monai S3 (CC BY 4.0) | 9.2 GB / **63** CTs + 32 unlabelled | tumour-aware CT validation, `classical_cv` | ✅ acquired + SHA-256 verified |
+| COVID-19 CT Lung & Infection | Zenodo 3757476 (CC BY 4.0) | 1.2 GB / 20 vols | expert lung + infection masks, external validation | ✅ acquired + SHA-256 verified |
 | CT Emphysema Database (Copenhagen) | sid.erda.dk (research use) | 35 MB / 115 slices, 168 patches | `ct_emphysema` subtypes | ✅ acquired + SHA-256 verified |
-| TotalSegmentator CT | Zenodo 10047292 (CC BY 4.0) | 25 GB / 1228 CTs | organ masks, emphysema quantification | ⬜ queued |
+| TotalSegmentator CT (small, 102 subj.) | Zenodo 10047263 (CC BY 4.0) | 3.2 GB | expert lung-lobe masks → `ct_quant` targets | ⬜ downloading |
+| TotalSegmentator CT (full, 1228 subj.) | Zenodo 10047292 (CC BY 4.0) | 23.6 GB | expert lung-lobe masks → `ct_quant` targets | ⬜ downloading |
 | torchvision DenseNet121 / R3D-18 | download.pytorch.org | 30–130 MB | frozen backbones | ✅ mirrored locally (`plugins/base/backbones.py`) |
+
+**Correction (found by inspecting the downloaded files, 2026-11-29):** MSD
+Task06_Lung was originally catalogued as "1000 chest CT volumes with lung and
+tumour segmentations". The downloaded release is smaller than that: **63
+labelled training volumes + 32 unlabelled test volumes**, and the label files
+contain **tumour masks only** (label 1, 1 300–16 600 voxels per scan) — there
+is no lung mask in this task. The images themselves are excellent (float32
+NIfTI with HU already applied, 0.69 × 0.69 × 1.0 mm).
+
+Consequence: the expert **lung** masks that the `ct_quant` targets need come
+from **TotalSegmentator** (lung lobes, 117 structures), not from MSD. MSD is
+kept for the tumour-aware classical CV pipeline and for external validation.
+The COVID-19 CT dataset (20 volumes with expert lung + infection masks) stays
+the external validation set.
 
 **Consequence for scope (recorded honestly):** the HUG ILD database (128
 patients, 13 histological diagnoses, 3D annotated pathology) requires a signed
 licence agreement by email, and AIIB23 is distributed to registered challenge
 teams only. Neither can be auto-acquired. The `ct_ild` plugin is therefore
 scoped as **quantitative parenchymal analysis** (lung volume, emphysema index,
-ground-glass burden, mean HU) trained on expert lung masks from MSD Task06_Lung
-and validated against the expert COVID-19 CT masks - a real clinical product
-(quantitative CT reporting) rather than an 8-way pattern classifier we cannot
-honestly label. The 8-way ILD pattern head stays in the model as an optional
-extension for when licensed data becomes available. PE detection has no
-obtainable open training data and is dropped from v1.0.
+ground-glass burden, mean HU) derived from the expert TotalSegmentator lung
+masks and validated against the expert COVID-19 CT masks - a real clinical
+product (quantitative CT reporting) rather than an 8-way pattern classifier we
+cannot honestly label. The 8-way ILD pattern head stays in the model as an
+optional extension for when licensed data becomes available. PE detection has
+no obtainable open training data and is dropped from v1.0.
 
 ---
 
@@ -107,42 +122,46 @@ obtainable open training data and is dropped from v1.0.
 
 | Phase | Window | Tasks | Done | Blocked | Phase status |
 |---|---|---|---|---|---|
-| **W0** Baseline & CI health | days 1–2 | 5 | 3 | 1 | 🟡 |
+| **W0** Baseline & CI health | days 1–2 | 5 | 4 | 0 | 🟢 |
 | **W1** Local training infrastructure | days 3–9 | 18 | 18 | 0 | 🟢 |
 | **W2** Phase-0 app infra + data acquisition | days 10–16 | 14 | 5 | 0 | 🟡 |
-| **W3** CT quantitative analysis (MSD corpus) | days 17–25 | 12 | 0 | 0 | ⬜ |
+| **W3** CT quantitative analysis (TotalSegmentator corpus) | days 17–25 | 13 | 3 | 0 | 🟡 |
 | **W4** CT emphysema (Copenhagen corpus) | days 26–32 | 10 | 6 | 0 | 🟢 |
-| **W5** Sleep staging (Sleep-EDF corpus) | days 33–39 | 10 | 0 | 0 | ⬜ |
+| **W5** Sleep staging (Sleep-EDF corpus) | days 33–39 | 9 | 5 | 0 | 🟡 |
 | **W6** Prognostication + adherence | days 40–46 | 10 | 0 | 0 | ⬜ |
 | **W7** Integration (sidecar, UI, FHIR, batch) | days 47–52 | 16 | 0 | 0 | ⬜ |
 | **W8** Release (installers, signing, docs, smoke) | days 53–56 | 12 | 0 | 0 | ⬜ |
 
 ### Current focus
 
-> **NOW:** the pipeline is proven end to end (data → memmap → train → kill/resume →
-> ONNX → sidecar plugin). Next: finish the CT emphysema integration in the app,
-> then build the CT quantitative model on the MSD corpus and the sleep staging
-> model on Sleep-EDF as their downloads complete.
+> **NOW:** two models are in flight. Sleep staging is training on 152 889
+> Sleep-EDF epochs (val macro-F1 0.78, kappa 0.83) and the TotalSegmentator
+> download is running so the CT quantitative corpus can be built. Next:
+> export the sleep model to ONNX, build `prepare_ct_quant.py` on the
+> TotalSegmentator lung masks, and wire both into the desktop app.
 
 ### Immediate next actions
 
-1. W4-07 — CT emphysema UI panel + FHIR Observation mapping.
-2. W3 — `prepare_ct_quant.py` + frozen 3D backbone model for the MSD corpus.
-3. W5 — `prepare_sleep.py` (EDF → 30 s epochs) + sleep staging model.
-4. W7-07 — `stethos-batch` CLI so the new modalities can run unattended.
+1. W5-07/W5-08 — export `sleep_staging_v1.onnx`, register the sidecar plugin, add tests.
+2. W3-02 — `prepare_ct_quant.py` on the TotalSegmentator lung masks (dense tissue labels).
+3. W3-05/W3-06 — frozen R3D-18 + dense tissue head for `ct_quant`.
+4. W4-08 — CT emphysema UI panel + FHIR Observation mapping.
+5. W7-07 — `stethos-batch` CLI so the new modalities can run unattended.
 
 ### Verification evidence
 
 | Check | Command | Result |
 |---|---|---|
-| Python test suite | `cd python && python3 -m pytest -q` | ✅ 36 passed |
+| Python test suite | `cd python && python3 -m pytest -q` | ✅ 41 passed |
 | Checkpoint survives `kill -9` | `pytest python/tests/test_checkpoint.py::test_checkpoint_survives_sigkill` | ✅ pass |
 | Resume continues at next epoch | `pytest python/tests/test_trainer.py::test_resume_continues_from_next_epoch` | ✅ pass |
-| **Real-model kill/resume** | `bash scripts/verify_resume.sh ct_emphysema` | ✅ pass - "Resumed from epoch 2", epochs 1..95 contiguous |
+| **Real-model kill/resume (CT)** | `bash scripts/verify_resume.sh ct_emphysema` | ✅ pass - "Resumed from epoch 2", epochs 1..95 contiguous |
+| **Real-model kill/resume (sleep)** | `bash scripts/verify_resume.sh sleep_staging` | ✅ pass - "Resumed from epoch 28", epochs 29..30 contiguous |
 | SIGTERM saves a checkpoint | `pytest python/tests/test_trainer.py::test_sigterm_saves_checkpoint` | ✅ pass |
 | RNG state restored exactly | `pytest python/tests/test_checkpoint.py::test_rng_state_roundtrip` | ✅ pass |
 | Patient-wise split has no leakage | `pytest python/tests/test_memmap_dataset.py` | ✅ pass |
 | ONNX parity (torch vs ORT) | `python -m plugins.ct_emphysema.export` | ✅ max abs diff 2.4e-06 |
+| ONNX parity (sleep) | `python -m plugins.sleep_staging.export` | ✅ max abs diff 9.5e-07 |
 | ONNX loads standalone | `ort.InferenceSession('models/ct_emphysema_v1.onnx')` | ✅ pass |
 | Model manager budget + LRU | `pytest python/tests/test_model_manager.py` | ✅ pass |
 | Data integrity | `python scripts/acquire_data.py --verify` | ✅ 7/7 emphysema files verified |
@@ -162,7 +181,7 @@ Every row carries the commit that landed it. `—` = not yet applicable.
 |---|---|---|---|---|---|
 | W0-01 | Remove HuggingFace links from README; point installs at GitHub Releases | ✅ done | `0e478cf` | 2026-11-28 | test data → `test-data/` |
 | W0-02 | Release matrix: Linux CPU/CUDA/ROCm, Windows CPU, macOS arm64 | ✅ done | `7a4c8af` | 2026-11-28 | Windows CUDA removed (no CUDA toolkit on `windows-latest`) |
-| W0-03 | Fix Windows x64 sidecar build failure in `build-installers` workflow | ✅ done | `PENDING` | 2026-11-28 | run `46156370368` failed because the step used bash `if/fi` on the default PowerShell shell → step now pins `shell: bash` |
+| W0-03 | Fix Windows x64 sidecar build failure in `build-installers` workflow | ✅ done | `4bffe75` | 2026-11-28 | run `46156370368` failed because the step used bash `if/fi` on the default PowerShell shell → step now pins `shell: bash`; **Windows leg verified green in run `46173705269`** |
 | W0-04 | Canonical implementation plan lives in repo, updated every task | ✅ done | `0e478cf` | 2026-11-28 | `IMPLEMENTATION_PLAN.md` at repo root |
 | W0-05 | `python/plugins/base.py` → `python/plugins/base/` package (unblocks `base/*` modules) | ✅ done | `c0e5eb0` | 2026-11-28 | `from plugins.base import ...` unchanged |
 
@@ -215,21 +234,23 @@ Every row carries the commit that landed it. `—` = not yet applicable.
 | W2-DA-01 | Map reachable public dataset hosts (physionet, zenodo, S3, GCS, erda.dk, HF, pytorch) | ✅ done | `eacd50b` | 2026-11-28 | CDC/UCI egress blocked - documented |
 | W2-DA-02 | `scripts/acquire_data.py` — resumable downloads, SHA-256 manifest, provenance | ✅ done | `eacd50b` | 2026-11-28 | certifi CA bundle + curl fallback |
 | W2-DA-03 | Acquire CT Emphysema Database (Copenhagen) | ✅ done | `eacd50b` | 2026-11-28 | 7/7 files verified |
-| W2-DA-04 | Acquire Sleep-EDF Expanded (SC subset) | 🟡 wip | `eacd50b` | 2026-11-28 | 80 recordings downloading |
-| W2-DA-05 | Acquire MSD Task06_Lung (1000 CTs) | 🟡 wip | `eacd50b` | 2026-11-28 | 9.2 GB tar downloading |
-| W2-DA-06 | Acquire COVID-19 CT Lung & Infection (expert masks) | ⬜ todo | — | — | queued behind MSD |
+| W2-DA-04 | Acquire Sleep-EDF Expanded (SC subset) | ✅ done | `eacd50b` | 2026-11-28 | 80 recordings / 40 subjects downloaded + verified |
+| W2-DA-05 | Acquire MSD Task06_Lung | ✅ done | `eacd50b` | 2026-11-28 | 9.2 GB tar; **63 labelled + 32 unlabelled** volumes, tumour masks only |
+| W2-DA-06 | Acquire COVID-19 CT Lung & Infection (expert masks) | ✅ done | `eacd50b` | 2026-11-28 | 20 volumes, masks = left lung / right lung / infection |
 | W2-DA-07 | Mirror frozen backbone weights locally (`plugins/base/backbones.py`) | ✅ done | `eacd50b` | 2026-11-28 | checksum-verified, no runtime download |
-| W2-DA-08 | Acquire TotalSegmentator CT (organ masks) | ⬜ todo | — | — | 25 GB, after MSD |
+| W2-DA-08 | Acquire TotalSegmentator CT small (102 subjects) | 🟡 wip | *(W3 commit)* | 2026-11-29 | 3.2 GB, Zenodo 10047263 |
+| W2-DA-09 | Acquire TotalSegmentator CT full (1228 subjects) | 🟡 wip | *(W3 commit)* | 2026-11-29 | 23.6 GB, Zenodo 10047292 |
+| W2-DA-10 | `scripts/prepare_sleep.py` — EDF → 30 s epochs + AASM labels + patient split | ✅ done | *(W3 commit)* | 2026-11-29 | 152 889 train / 32 263 val / 32 765 test epochs |
 
 ### W3 — CT quantitative analysis (48–72 h continuous run)
 
 | ID | Task | Status | Commit | Date | Notes |
 |---|---|---|---|---|---|
-| W3-01 | Acquire HRCT corpus with expert lung masks (MSD Task06_Lung, 1000 CTs) | 🟡 wip | `eacd50b` | 2026-11-28 | downloading |
+| W3-01 | Acquire HRCT corpus with expert lung masks (TotalSegmentator) | 🟡 wip | *(W3 commit)* | 2026-11-29 | small 102 + full 1228 subjects downloading |
 | W3-02 | `scripts/prepare_ct_quant.py` — HU clip (-1004,1976) → lung crop → 128³ → float16 memmap + JSON index | ⬜ todo | — | — | deterministic |
 | W3-03 | Patient-wise split 800/100/100, verify no patient in two splits | ⬜ todo | — | — | |
 | W3-04 | 3D augmentation: ±10° rotate, flip, elastic, noise | ⬜ todo | — | — | |
-| W3-05 | `plugins/ct_quant/model.py` — frozen R3D-18 + multi-head (lung volume, LAV%, GG%, mean HU) | ⬜ todo | — | — | ≤5 M trainable |
+| W3-05 | `plugins/ct_quant/model.py` — frozen R3D-18 + dense tissue head (emphysema / normal / ground-glass / solid) | ⬜ todo | — | — | ≤5 M trainable |
 | W3-06 | `plugins/ct_quant/config.yaml` — 100 epochs, batch 1, accum 16, grad ckpt, fp16 | ⬜ todo | — | — | |
 | W3-07 | `plugins/ct_quant/train.py` — thin wrapper over base trainer | ⬜ todo | — | — | |
 | W3-08 | Backbone weight availability test (Med3D → fallback R3D-18) | ✅ done | `eacd50b` | 2026-11-28 | R3D-18 mirrored; Med3D checked at launch |
@@ -237,6 +258,7 @@ Every row carries the commit that landed it. `—` = not yet applicable.
 | W3-10 | Launch 48–72 h run via `scripts/train_continuous.sh` | ⬜ todo | — | — | |
 | W3-11 | Kill -9 resume verification mid-run (`scripts/verify_resume.sh`) | ✅ done | `eacd50b` | 2026-11-28 | verified on ct_emphysema; re-run per model |
 | W3-12 | Export `models/ct_quant_v1.onnx` + metadata, ORT parity check | ⬜ todo | — | — | |
+| W3-13 | External validation on COVID-19 CT (20 expert lung/infection masks) | ⬜ todo | — | — | never used for training |
 
 ### W4 — CT emphysema
 
@@ -257,13 +279,15 @@ Every row carries the commit that landed it. `—` = not yet applicable.
 
 | ID | Task | Status | Commit | Date | Notes |
 |---|---|---|---|---|---|
-| W5-01 | Localise 500 PSG (EDF) with AASM annotations | ⬜ todo | — | — | |
-| W5-02 | `scripts/prepare_sleep.py` — EDF → 30 s epochs → STFT features → memmap | ⬜ todo | — | — | |
-| W5-03 | Channel-missing handling + channel dropout augmentation | ⬜ todo | — | — | PSGs often lack EMG |
-| W5-04 | Frozen YASA Transformer + stage + event heads | ⬜ todo | — | — | |
-| W5-05 | `plugins/sleep_staging/{model.py,config.yaml,train.py}` — 120 epochs, batch 16, accum 4, class weights | ⬜ todo | — | — | |
-| W5-06 | 36–48 h run + kill -9 resume verification | ⬜ todo | — | — | |
-| W5-07 | Export `models/sleep_staging_v1.onnx` + metadata | ⬜ todo | — | — | |
+| W5-01 | Acquire Sleep-EDF Expanded (SC) PSG + AASM hypnograms | ✅ done | `eacd50b` | 2026-11-28 | 80 recordings / 40 subjects, 3.0 GB |
+| W5-02 | `scripts/prepare_sleep.py` — EDF → 30 s epochs → per-recording z-score → memmap | ✅ done | *(W3 commit)* | 2026-11-29 | 152 889 / 32 263 / 32 765 epochs, patient-wise split |
+| W5-03 | Channel-missing handling + channel dropout augmentation | ✅ done | *(W3 commit)* | 2026-11-29 | 10 % channel dropout, temporal shift, noise, time masking |
+| W5-04 | Frozen YASA Transformer + stage + event heads | ⬜ todo | — | — | **dropped**: no suitable public pretrained EEG weights are reachable; replaced by a from-scratch CNN+BiLSTM (186 k params, still far below the 5 M budget) |
+| W5-05 | `plugins/sleep_staging/{model.py,dataset.py,config.yaml,train.py}` — 60 epochs, batch 64, class weights | ✅ done | *(W3 commit)* | 2026-11-29 | 186 k trainable, exact confusion-matrix metrics |
+| W5-06 | Training run + kill -9 resume verification | ✅ done | *(W3 commit)* | 2026-11-29 | early stop at epoch 28; best val macro-F1 **0.792**, accuracy **92.1 %**, Cohen's kappa **0.842**; kill -9 resume verified (epoch 28 → 29) |
+| W5-07 | Export `models/sleep_staging_v1.onnx` + metadata | ✅ done | *(W3 commit)* | 2026-11-29 | ORT parity **9.5e-07**, single self-contained file, dynamic batch |
+| W5-08 | Sidecar plugin (epoch + whole-night hypnogram) + tests | ✅ done | *(W3 commit)* | 2026-11-29 | registered in `/models` and `/health`; 5 new tests |
+| W5-09 | FHIR Observation mapping (sleep efficiency, TST, stage minutes) | ⬜ todo | — | — | |
 
 ### W6 — Prognostication + adherence
 
@@ -305,18 +329,20 @@ Every row carries the commit that landed it. `—` = not yet applicable.
 
 | ID | Task | Status | Commit | Date | Notes |
 |---|---|---|---|---|---|
-| W8-01 | Linux CPU installers (.deb/.rpm/.AppImage) | ⬜ todo | — | — | |
-| W8-02 | Linux CUDA installer variant | ⬜ todo | — | — | |
-| W8-03 | Linux ROCm installer variant | ⬜ todo | — | — | |
-| W8-04 | Windows CPU installers (.msi/.exe NSIS) | ⬜ todo | — | — | depends on W0-03 |
-| W8-05 | macOS arm64 app + dmg | ⬜ todo | — | — | |
+| W8-01 | Linux CPU installers (.deb/.rpm/.AppImage) | ✅ done | `4d45756` | 2026-11-28 | run `46173705269`: Linux CPU leg green (AppImage + deb + rpm) |
+| W8-02 | Linux CUDA installer variant | 🟡 wip | *(W3 commit)* | 2026-11-29 | run `46173705269` failed in linuxdeploy: the 7 GB CUDA toolkit + 3.4 GB sidecar + duplicate copies exhausted the runner disk → toolkit dropped, duplicates removed, disk cleanup step added |
+| W8-03 | Linux ROCm installer variant | 🟡 wip | *(W3 commit)* | 2026-11-29 | repo served focal packages for ubuntu 22.04 → switched to the jammy suite, runtime-only packages |
+| W8-04 | Windows CPU installers (.msi/.exe NSIS) | ✅ done | `4bffe75` | 2026-11-28 | **green in run `46173705269`** after the `shell: bash` fix |
+| W8-05 | macOS arm64 app + dmg | ✅ done | `4d45756` | 2026-11-28 | run `46173705269`: macOS leg green |
 | W8-06 | Notarisation (macOS) + code signing (Windows) | ⬜ todo | — | — | |
 | W8-07 | README: install, quickstart, CLI reference | ⬜ todo | — | — | |
 | W8-08 | Troubleshooting guide (VRAM OOM, CUDA, ROCm) | ⬜ todo | — | — | |
 | W8-09 | Smoke test Ubuntu 22.04 CPU + CUDA | ⬜ todo | — | — | |
 | W8-10 | Smoke test Windows 11 CPU | ⬜ todo | — | — | |
 | W8-11 | Smoke test macOS 14 arm64 | ⬜ todo | — | — | |
-| W8-12 | SHA256SUMS published on GitHub Release | ⬜ todo | — | — | |
+| W8-12 | SHA256SUMS published on GitHub Release | ⬜ todo | — | — | per-platform files are produced by the workflow |
+| W8-13 | Sidecar drops the torch runtime (ONNX Runtime only, no torch in the installer) | ⬜ todo | — | — | the CUDA sidecar is 3.4 GB today because of torch + the bundled CUDA libraries; converting the 5 legacy `.pt` models to ONNX shrinks it to < 1 GB and matches the "ONNX Runtime CUDA EP only" decision |
+| W8-14 | CI disk-budget guard (fail early when the runner disk is too small) | ⬜ todo | — | — | the CUDA leg died inside linuxdeploy with no useful error |
 
 ---
 

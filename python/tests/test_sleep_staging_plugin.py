@@ -1,0 +1,109 @@
+"""End-to-end tests for the sleep staging sidecar plugin.
+
+These run against the exported ONNX model when it is installed and are
+skipped otherwise, so the suite stays green on a fresh clone.
+"""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO_ROOT / "python"))
+
+from plugins.base.model_manager import ModelManager  # noqa: E402
+from plugins.sleep_staging.plugin import (  # noqa: E402
+    EPOCH_SAMPLES,
+    STAGE_NAMES,
+    SleepStagingPlugin,
+    read_edf_epochs,
+    register_sleep_staging_plugin,
+    summarise,
+)
+
+MODEL_DIR = REPO_ROOT / "python" / "models"
+ONNX_PATH = MODEL_DIR / "sleep_staging_v1.onnx"
+EDF_PATH = REPO_ROOT / "data" / "raw" / "sleep_edfx" / "SC4001E0-PSG.edf"
+
+requires_model = pytest.mark.skipif(
+    not ONNX_PATH.exists(), reason="sleep_staging_v1.onnx is not installed"
+)
+requires_data = pytest.mark.skipif(
+    not EDF_PATH.exists(), reason="the Sleep-EDF corpus has not been acquired"
+)
+
+
+def test_summary_math():
+    stages = ["W", "N1", "N2", "N3", "REM"] * 2
+    summary = summarise(stages)
+    assert summary["epochs"] == 10
+    assert summary["total_sleep_time_minutes"] == pytest.approx(8 * 0.5)
+    assert summary["sleep_efficiency_percent"] == pytest.approx(80.0)
+    assert summary["stage_minutes"]["W"] == pytest.approx(2 * 0.5)
+
+
+def test_read_edf_epochs_shape():
+    if not EDF_PATH.exists():
+        pytest.skip("the Sleep-EDF corpus has not been acquired")
+    epochs = read_edf_epochs(str(EDF_PATH))
+    assert epochs.ndim == 3
+    assert epochs.shape[1] == 3
+    assert epochs.shape[2] == EPOCH_SAMPLES
+    assert np.isfinite(epochs).all()
+    # Per-recording z-score: the standard deviation is in a sane range.
+    assert 0.2 < float(epochs.std()) < 5.0
+
+
+@requires_model
+def test_plugin_classifies_a_single_epoch():
+    from plugins.base import InferenceInput
+
+    manager = ModelManager(MODEL_DIR)
+    plugin = SleepStagingPlugin(model_key="sleep_staging_v1", model_manager=manager)
+    plugin.load_model()
+
+    epoch = np.zeros((3, EPOCH_SAMPLES), dtype=np.float32)
+    prepared = plugin.preprocess(
+        InferenceInput(modality="sleep_staging", data_path="memory", data=epoch)
+    )
+    raw = plugin.infer(prepared, {})
+    result = plugin.postprocess(raw, {})
+    assert result.success, result.error
+    assert result.results["stage"] in STAGE_NAMES
+    assert 0.0 <= result.results["confidence"] <= 1.0
+    assert sum(result.results["probabilities"].values()) == pytest.approx(1.0, abs=1e-4)
+
+
+@requires_model
+@requires_data
+def test_plugin_scores_a_whole_night():
+    from plugins.base import InferenceInput
+
+    manager = ModelManager(MODEL_DIR)
+    plugin = SleepStagingPlugin(model_key="sleep_staging_v1", model_manager=manager)
+    plugin.load_model()
+
+    output = plugin.run_inference(
+        InferenceInput(modality="sleep_staging", data_path=str(EDF_PATH))
+    )
+    assert output.success, output.error
+    stages = output.results["stages"]
+    assert len(stages) > 100
+    assert set(stages) <= set(STAGE_NAMES)
+    summary = output.results["summary"]
+    assert summary["epochs"] == len(stages)
+    assert 0.0 <= summary["sleep_efficiency_percent"] <= 100.0
+
+
+@requires_model
+def test_plugin_is_registered():
+    from plugins.base import registry
+
+    plugin = register_sleep_staging_plugin(model_key="sleep_staging_v1")
+    assert plugin is not None
+    assert registry.get("sleep_staging") is plugin
+    assert plugin.metadata.name == "sleep_staging"

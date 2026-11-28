@@ -79,9 +79,6 @@
         ],
         "installMode": "currentUser"
       }
-    },
-    "resources": [
-      "binaries/stethos-sidecar"
-    ]
+    }
   }
 }

@@ -28,6 +28,7 @@ from plugins.radiomics import create_3d_cxr_plugin
 from plugins.fhir_export import export_fhir_from_stethos
 from plugins.uncertainty import create_breath_uq, create_cxr_uq, create_spirometry_uq
 from plugins.ct_emphysema.plugin import register_ct_emphysema_plugin
+from plugins.sleep_staging.plugin import register_sleep_staging_plugin
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -116,11 +117,16 @@ cxr_3d_plugin = create_3d_cxr_plugin(str(MODEL_DIR / "cxr_3d_segmenter.pt") if (
 # a 10 GB budget (see plugins/base/model_manager.py).
 MODEL_MANAGER = ModelManager(MODEL_DIR, vram_budget_gb=10.0, idle_ttl_seconds=300.0)
 
-# CT emphysema (ONNX) - registered only when the model is installed.
+# CT emphysema / sleep staging (ONNX) - registered only when installed.
 if MODEL_MANAGER.registry.get("ct_emphysema_v1") is not None:
     register_ct_emphysema_plugin(model_key="ct_emphysema_v1", model_manager=MODEL_MANAGER)
 else:
     logger.info("ct_emphysema_v1 not installed - plugin not registered")
+
+if MODEL_MANAGER.registry.get("sleep_staging_v1") is not None:
+    register_sleep_staging_plugin(model_key="sleep_staging_v1", model_manager=MODEL_MANAGER)
+else:
+    logger.info("sleep_staging_v1 not installed - plugin not registered")
 
 # Register uncertainty quantifiers
 breath_uq = create_breath_uq()
