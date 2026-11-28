@@ -4,6 +4,9 @@ on:
   push:
     tags:
       - "v*"
+  # Manual trigger: build the installers without publishing a release, which
+  # is how the Windows/macOS legs are validated before the first tag.
+  workflow_dispatch:
 
 permissions:
   contents: write
