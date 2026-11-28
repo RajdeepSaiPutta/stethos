@@ -80,15 +80,29 @@ jobs:
             sudo apt-get update
             sudo apt-get -y install cuda-toolkit-12-1
           fi
-          # Install ROCm for ROCm builds
+          # Install ROCm for ROCm builds. The repo serves one suite per
+          # Ubuntu release - the generic "ubuntu" alias points at focal
+          # (20.04) and breaks the versioned dependencies, so the codename
+          # has to match the runner (jammy on ubuntu-22.04).
           if [ "${{ matrix.rocm }}" = "true" ]; then
             sudo apt-get update && sudo apt-get install -y wget gnupg2
             wget -qO - https://repo.radeon.com/rocm/rocm.gpg.key | sudo gpg --dearmor -o /usr/share/keyrings/rocm.gpg
-            echo "deb [arch=amd64 signed-by=/usr/share/keyrings/rocm.gpg] https://repo.radeon.com/rocm/apt/6.1 ubuntu main" | sudo tee /etc/apt/sources.list.d/rocm.list
+            echo "deb [arch=amd64 signed-by=/usr/share/keyrings/rocm.gpg] https://repo.radeon.com/rocm/apt/6.1 jammy main" | sudo tee /etc/apt/sources.list.d/rocm.list
             sudo apt-get update
-            sudo apt-get install -y rocm-dev rocm-libs hipblas hipsparse rccl rocfft rocm-smi rocminfo
-            echo 'export PATH=/opt/rocm-6.1.0/bin:$PATH' >> $GITHUB_ENV
-            echo 'export HIP_PATH=/opt/rocm-6.1.0' >> $GITHUB_ENV
+            # Runtime only: the PyTorch ROCm wheel and onnxruntime-rocm link
+            # against these. `rocm-dev` is not needed - it only adds the HIP
+            # compiler toolchain, which would add gigabytes to the build.
+            sudo apt-get install -y --no-install-recommends \
+              hip-runtime-amd hsa-rocr rocm-core rocm-smi-lib rocm-utils \
+              comgr rocm-device-libs \
+              rocblas rocsparse rocsolver rocrand rocfft \
+              hipblas hipsparse hipfft rccl
+            ROCM_DIR="$(ls -d /opt/rocm-* 2>/dev/null | head -1 || true)"
+            if [ -n "$ROCM_DIR" ]; then
+              echo "export PATH=${ROCM_DIR}/bin:$PATH" >> $GITHUB_ENV
+              echo "export HIP_PATH=${ROCM_DIR}" >> $GITHUB_ENV
+              echo "export LD_LIBRARY_PATH=${ROCM_DIR}/lib:$LD_LIBRARY_PATH" >> $GITHUB_ENV
+            fi
           fi
       - name: Install npm dependencies
         run: npm ci

@@ -1,0 +1,42 @@
+# Training configuration for the sleep staging model.
+#
+# Sleep-EDF (Sleep Cassette) yields roughly 140k labelled 30 s epochs from 80
+# recordings. The corpus is dominated by Wake epochs, so the loss uses
+# inverse-frequency class weights (computed from the training histogram) and
+# the tracked metric is the validation macro F1.
+#
+# The model has ~185 k trainable parameters, so a batch of 64 epochs at
+# 100 Hz x 3 channels uses well under 4 GB.
+
+model_name: sleep_staging
+epochs: 60
+batch_size: 64
+grad_accum: 1
+grad_checkpoint: false
+precision: fp16
+
+optimizer: adamw
+lr: 0.001
+weight_decay: 0.0001
+scheduler: cosine_warmup
+warmup_epochs: 5
+min_lr: 0.00001
+
+early_stopping_patience: 12
+early_stopping_min_delta: 0.002
+
+checkpoint_every: 1
+val_every: 1
+max_trainable_params: 5000000
+
+seed: 42
+num_workers: 4
+pin_memory: true
+output_dir: runs
+resume: auto
+log_every: 100
+use_tensorboard: true
+device: auto
+
+metric: val_macro_f1
+metric_mode: max

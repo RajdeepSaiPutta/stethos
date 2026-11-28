@@ -113,6 +113,26 @@ try:
 except Exception:  # pragma: no cover - build-time convenience only
     pass
 
+# Same idea for ROCm: the AMD runtime lives under /opt/rocm-<version>/lib.
+# The PyTorch ROCm wheel and onnxruntime-rocm link against these shared
+# objects, so they have to travel with the sidecar.
+try:
+    import torch
+
+    if getattr(getattr(torch, "version", None), "hip", None):
+        import glob
+
+        for rocm_root in sorted(glob.glob("/opt/rocm-*")):
+            lib_dir = Path(rocm_root) / "lib"
+            if not lib_dir.is_dir():
+                continue
+            for so in sorted(lib_dir.glob("*.so*")):
+                if so.is_symlink() or not so.is_file():
+                    continue
+                binaries.append((str(so), "rocm/lib"))
+except Exception:  # pragma: no cover - build-time convenience only
+    pass
+
 a = Analysis(
     [str(HERE / "api" / "main.py")],
     pathex=[str(HERE)],
