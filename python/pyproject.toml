@@ -20,3 +20,8 @@ include = ["inference*", "models*", "plugins*", "api*"]
 [tool.ruff]
 line-length = 100
 target-version = "py310"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-ra"
