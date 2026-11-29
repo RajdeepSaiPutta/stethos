@@ -66,6 +66,19 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
 
+      # The macOS runners come with a lot of caches (Xcode derived data,
+      # Homebrew, the simulator runtimes) that nothing here needs. They
+      # are cleared before the disk budget is measured, because a runner
+      # that reports 7 GB free would fail the build for no reason at all.
+      - name: Clear the caches the build does not need
+        if: matrix.platform == 'macos'
+        shell: bash
+        run: |
+          rm -rf ~/Library/Developer/Xcode/DerivedData || true
+          rm -rf ~/Library/Caches/Homebrew || true
+          rm -rf ~/Library/Developer/CoreSimulator/Caches || true
+          df -h / | tail -1
+
       # The runner has ~14 GB of free disk. The AppImage bundling stages a
       # second copy of the sidecar, so a build that starts with less than
       # this fails inside linuxdeploy with no useful error. The check

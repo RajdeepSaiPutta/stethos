@@ -117,6 +117,30 @@ def metrics_table(metrics: Dict[str, Any]) -> List[str]:
         ("volume_validation_lav_error_mean", "volume-level LAV % error (mean)"),
         ("volume_validation_gg_error_mean", "volume-level GG % error (mean)"),
         ("volume_validation_mean_hu_error_mean", "volume-level mean-HU error (mean)"),
+        ("external_validation_cohort", "external validation cohort"),
+        ("external_validation_scored", "external volumes scored"),
+        ("external_validation_skipped", "external volumes that carry no attenuation"),
+        ("external_validation_skipped_reason", "why the other external volumes were skipped"),
+        ("external_validation_lung_dice_mean", "external lung Dice (mean)"),
+        ("external_validation_lung_dice_median", "external lung Dice (median)"),
+        ("external_validation_lung_dice_min", "external lung Dice (worst)"),
+        ("external_validation_lung_dice_max", "external lung Dice (best)"),
+        (
+            "external_validation_lung_volume_error_ml_mean",
+            "external lung volume error, mL (mean)",
+        ),
+        (
+            "external_validation_false_positive_ml_mean",
+            "external false positive, mL (mean)",
+        ),
+        (
+            "external_validation_false_negative_ml_mean",
+            "external false negative, mL (mean)",
+        ),
+        (
+            "external_validation_infection_dice_mean",
+            "external dense-parenchyma vs expert infection Dice (mean)",
+        ),
         ("test_macro_f1", "held-out test macro-F1"),
         ("test_accuracy", "held-out test accuracy"),
         ("test_cohen_kappa", "held-out test Cohen's kappa"),
@@ -209,6 +233,20 @@ def main() -> int:
                     f"- at full resolution on {card['metrics'].get('volume_validation_scans', '?')} "
                     f"held-out scans: lung Dice {float(volume):.3f} on average"
                 )
+            external = (card.get("metrics") or {}).get("external_validation_lung_dice_mean")
+            if external is not None:
+                metrics = card["metrics"]
+                lines.append(
+                    f"- externally, on {metrics.get('external_validation_scored', '?')} volumes of "
+                    f"{metrics.get('external_validation_cohort', 'another cohort')}: lung Dice "
+                    f"{float(external):.3f} on average"
+                )
+                skipped = metrics.get("external_validation_skipped")
+                if skipped:
+                    lines.append(
+                        f"- {skipped} of the external volumes carry no attenuation and could not "
+                        "be scored at all"
+                    )
         else:
             lines.append(
                 f"- **no** — {escape(card.get('validation_reason') or 'the model was not validated on measured patient data')}"

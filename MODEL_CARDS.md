@@ -180,6 +180,8 @@ _Generated on 2026-11-29 from `python/models/`._
 
 - yes — TotalSegmentator v2.0.1, patient-wise split
 - at full resolution on 12 held-out scans: lung Dice 0.968 on average
+- externally, on 10 volumes of COVID-19-CT-Seg (Zenodo 3757476), 10 of the 20 volumes carry Hounsfield units: lung Dice 0.932 on average
+- 10 of the external volumes carry no attenuation and could not be scored at all
 
 **Measured performance.**
 
@@ -198,6 +200,18 @@ _Generated on 2026-11-29 from `python/models/`._
 | volume-level LAV % error (mean) | 0.4080 |
 | volume-level GG % error (mean) | 0.5800 |
 | volume-level mean-HU error (mean) | -6.3580 |
+| external validation cohort | COVID-19-CT-Seg (Zenodo 3757476), 10 of the 20 volumes carry Hounsfield units |
+| external volumes scored | 10 |
+| external volumes that carry no attenuation | 10 |
+| why the other external volumes were skipped | the benchmark stores the other 10 volumes as 8-bit windowed images (values 0-255); the attenuation is not in the files, so no quantitative measurement can be made from them |
+| external lung Dice (mean) | 0.9320 |
+| external lung Dice (median) | 0.9500 |
+| external lung Dice (worst) | 0.8290 |
+| external lung Dice (best) | 0.9720 |
+| external lung volume error, mL (mean) | 266.5500 |
+| external false positive, mL (mean) | 347.9000 |
+| external false negative, mL (mean) | 81.3400 |
+| external dense-parenchyma vs expert infection Dice (mean) | 0.3150 |
 | epochs completed | 39 |
 | licence | CC BY 4.0 |
 | training data | TotalSegmentator v2.0.1 (Zenodo record 10047263 / 10047292) |
@@ -208,6 +222,8 @@ _Generated on 2026-11-29 from `python/models/`._
 - Tissue labels are derived from HU bands inside the expert lung mask, not from an expert reading of the parenchyma - the model learns the quantitative CT conventions, not a radiologist's pattern judgement.
 - Single-centre public CT cohort; not validated on contrast-enhanced, low-dose or reconstruction-kernel-different scanners.
 - The lung mask is cleaned after the network: it is intersected with the patient envelope and small components are dropped. A scan with an unusual anatomy (a pneumothorax, a chest drain, a large pleural effusion) can lose lung that the envelope does not contain.
+- On the external COVID-19 cohort the **lung segmentation holds** (Dice 0.932) but the **tissue quantification does not**: the dense parenchyma the model reports (723 ml on average) is 2.6 times the volume of the expert infection mask (283 ml). The model was never trained to tell infection from the surrounding ground glass, and on a COVID patient the two overlap. Do not read the ground-glass percentage of a COVID patient as the extent of the infection.
+- The external validation covers only the 10 of the 20 COVID volumes that carry Hounsfield units; the other 10 are 8-bit windowed images and cannot be measured at all.
 - Reports a voxel-level estimate; every result has to be reviewed against the original images before it enters a clinical report.
 
 ## `cxr_classifier_v1`

@@ -58,6 +58,27 @@ GROUND_GLASS_HU = -250.0
 SOLID_HU = -250.0
 
 
+def _looks_like_hounsfield(volume: np.ndarray) -> bool:
+    """Does this volume carry Hounsfield units?
+
+    A CT that was written as an 8-bit windowed image holds values between
+    0 and 255; the attenuation is gone and cannot be recovered.  The
+    same is true of a volume that was normalised to the range 0…1.
+    Such a file has to be refused with a clear reason: the model would
+    otherwise answer "there is no lung" for a chest full of lung, and a
+    reader would believe it.
+    """
+    if volume.size == 0:
+        return False
+    lowest = float(np.min(volume))
+    highest = float(np.max(volume))
+    if lowest >= 0.0 and highest <= 255.0:
+        # Air is around -1000 HU; a volume that never goes below zero
+        # is not in Hounsfield units.
+        return False
+    return True
+
+
 def _load_volume(path: str) -> Tuple[np.ndarray, Tuple[float, float, float]]:
     """Load a CT volume as float32 HU plus its voxel spacing in mm."""
     suffix = Path(path).suffix.lower()
@@ -67,9 +88,24 @@ def _load_volume(path: str) -> Tuple[np.ndarray, Tuple[float, float, float]]:
         image = nib.load(path)
         volume = np.asanyarray(image.dataobj).astype(np.float32)
         spacing = tuple(float(z) for z in image.header.get_zooms()[:3])
+        if not _looks_like_hounsfield(volume):
+            raise ValueError(
+                "this file does not carry Hounsfield units - it holds values "
+                f"between {float(np.min(volume)):.0f} and "
+                f"{float(np.max(volume)):.0f}, which is what an 8-bit "
+                "windowed image looks like. The attenuation is not in the "
+                "file, so no quantitative measurement can be made from it."
+            )
         return volume, spacing
     if suffix == ".npy":
         volume = np.load(path).astype(np.float32)
+        if not _looks_like_hounsfield(volume):
+            raise ValueError(
+                "this file does not carry Hounsfield units - it holds values "
+                f"between {float(np.min(volume)):.0f} and "
+                f"{float(np.max(volume)):.0f}. The attenuation is not in the "
+                "file, so no quantitative measurement can be made from it."
+            )
         return volume, (1.0, 1.0, 1.0)
     raise ValueError(f"unsupported CT volume format: {suffix}")
 

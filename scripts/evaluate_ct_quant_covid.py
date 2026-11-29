@@ -25,6 +25,8 @@ import numpy as np
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "python"))
 
+from plugins.ct_quant.plugin import _looks_like_hounsfield  # noqa: E402
+
 logger = logging.getLogger("ct_quant_covid")
 
 COVID_ROOT = REPO_ROOT / "data/raw/covid_ct"
@@ -65,6 +67,25 @@ def evaluate_case(plugin, case: Path) -> Optional[Dict[str, object]]:
     expert_infection = reference == 3
     if not expert_lung.any():
         return None
+
+    # Half of this benchmark is stored as an **8-bit windowed image**: the
+    # values run from 0 to 255 and the attenuation is not in the file any
+    # more.  A quantitative measurement cannot be made from such a volume,
+    # and scoring it would say more about the benchmark than about the
+    # model.  The case is therefore skipped, with the reason.
+    image = nib.load(str(case))
+    raw = np.asanyarray(image.dataobj)
+    if not _looks_like_hounsfield(raw):
+        return {
+            "case": case.name,
+            "skipped": True,
+            "reason": (
+                "the benchmark stores this volume as an 8-bit windowed image "
+                f"(values {float(raw.min()):.0f}…{float(raw.max()):.0f}); the "
+                "attenuation is not in the file"
+            ),
+            "success": False,
+        }
 
     started = time.time()
     preprocessed = plugin.preprocess(_input_for(case))
@@ -121,10 +142,19 @@ def evaluate_case(plugin, case: Path) -> Optional[Dict[str, object]]:
 
 
 def aggregate(rows: List[Dict[str, object]]) -> Dict[str, object]:
+    """The numbers over the cases that could be scored.
+
+    The cases the benchmark stores as 8-bit windowed images are left out
+    - they cannot be measured - and they are counted separately, so the
+    report never hides them.
+    """
+    scored = [row for row in rows if not row.get("skipped")]
+    skipped = [row for row in rows if row.get("skipped")]
+
     def stats(key: str) -> Dict[str, float]:
         values = [
             float(row[key])
-            for row in rows
+            for row in scored
             if row.get(key) is not None and np.isfinite(float(row[key]))
         ]
         if not values:
@@ -138,7 +168,10 @@ def aggregate(rows: List[Dict[str, object]]) -> Dict[str, object]:
 
     return {
         "cases": len(rows),
-        "failed": sum(1 for row in rows if not row.get("success")),
+        "scored": len(scored),
+        "skipped": len(skipped),
+        "skipped_cases": [row["case"] for row in skipped],
+        "failed": sum(1 for row in scored if not row.get("success")),
         "lung_dice": stats("lung_dice"),
         "lung_volume_error_ml": stats("lung_volume_error_ml"),
         "false_positive_ml": stats("false_positive_ml"),
@@ -174,6 +207,9 @@ def main() -> int:
         if row is None:
             continue
         rows.append(row)
+        if row.get("skipped"):
+            logger.info("%d/%d %s: skipped - %s", number, len(cases), case.name, row["reason"])
+            continue
         logger.info(
             "%d/%d %s: lung dice %.3f | %0.0f ml vs %0.0f ml | infection %.0f ml vs %.0f ml",
             number,

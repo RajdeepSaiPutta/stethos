@@ -22,6 +22,7 @@ from plugins.ct_quant.plugin import (  # noqa: E402
     CTQuantPlugin,
     _emphysema_grade,
     _ground_glass_grade,
+    _looks_like_hounsfield,
     _minimum_shape,
     _window_starts,
     register_ct_quant_plugin,
@@ -190,6 +191,43 @@ def test_severity_grades():
     assert _ground_glass_grade(1.0) == "none"
     assert _ground_glass_grade(10.0) == "mild"
     assert _ground_glass_grade(40.0) == "moderate"
+
+
+def test_a_volume_without_hounsfield_units_is_recognised():
+    """A CT written as an 8-bit windowed image is not a CT any more.
+
+    Half of the COVID-19-CT-Seg benchmark is stored that way, and the
+    model would otherwise answer "there is no lung" for a chest full of
+    lung - a finding a reader would believe.
+    """
+    windowed = np.arange(256, dtype=np.float32).reshape(16, 16, 1)
+    assert _looks_like_hounsfield(windowed) is False
+
+    normalised = np.linspace(0.0, 1.0, 512, dtype=np.float32)
+    assert _looks_like_hounsfield(normalised) is False
+
+    # A real CT has air at about -1000 HU.
+    ct = np.array([-1000.0, -800.0, 40.0, 1200.0], dtype=np.float32)
+    assert _looks_like_hounsfield(ct) is True
+
+    # An empty volume is not a CT either.
+    assert _looks_like_hounsfield(np.zeros(0, dtype=np.float32)) is False
+
+
+def test_the_plugin_refuses_a_volume_without_hounsfield_units(tmp_path):
+    """The error has to say why, not just fail."""
+    from plugins.base import InferenceInput
+    from plugins.base.model_manager import ModelManager
+
+    path = tmp_path / "windowed.npy"
+    np.save(path, np.arange(256, dtype=np.float32).reshape(16, 16, 1))
+
+    plugin = CTQuantPlugin(model_key="ct_quant_v2", model_manager=ModelManager(MODEL_DIR))
+    output = plugin.run_inference(
+        InferenceInput(modality="ct_quant", data_path=str(path))
+    )
+    assert output.success is False
+    assert "Hounsfield" in (output.error or "")
 
 
 def test_model_predicts_mask_attenuation_and_tissue():
