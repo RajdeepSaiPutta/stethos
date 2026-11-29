@@ -43,6 +43,7 @@ from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
+from scipy import ndimage
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 PYTHON_ROOT = REPO_ROOT / "python"
@@ -95,6 +96,26 @@ PATCH_MM = 96.0
 TARGET_SPACING = 1.0  # mm, isotropic
 #: The dense head predicts at 1 mm through-plane and 2 mm in-plane.
 OUTPUT_SIZE = (96, 48, 48)
+
+#: A negative patch counts as "lung like" when at least this share of its
+#: voxels has the attenuation of lung (-950 .. -300 HU) while there is no
+#: lung in it at all.  It is the hardest negative there is: a patch that
+#: looks like lung and is not - the wall of the stomach, the edge of the
+#: body, the rim of a gas bubble.
+MIXED_FRACTION = 0.10
+
+#: The kinds of negative the corpus records.  The trainer reports the
+#: false-positive rate of every kind on its own, because the kinds fail
+#: differently and one average hides the difference.
+#:
+#: There is no fourth kind for "gas inside the body": a 96 mm cube cut
+#: around a bubble of bowel gas always holds the wall of the bowel with
+#: it, and that wall has the attenuation of lung - so the patch is a
+#: ``lung_like`` patch, which is exactly the hard negative it is meant to
+#: be.  The pool it was cut from is recorded next to the kind, so the
+#: corpus can still tell a patch of bowel gas from a patch of the rim of
+#: the body.
+NEGATIVE_KINDS = ("tissue", "lung_like", "air")
 
 
 def label_factors(patch_size: int) -> Tuple[int, int, int]:
@@ -395,6 +416,72 @@ def choose_centres(lung: np.ndarray, count: int, seed: int) -> np.ndarray:
     return np.stack(np.unravel_index(chosen, lung.shape), axis=1)
 
 
+def split_gas(hu: np.ndarray, lung: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
+    """The gas inside the body and the gas around the patient.
+
+    The gas outside the patient is one connected component that reaches
+    the edge of the scan; every other gas pocket - the bowel, the
+    stomach, a cavity - is enclosed by the body.  The gas inside the
+    body is the hard negative: the model must not call the stomach a
+    lung, and a patch of bowel gas looks more like the air around the
+    patient than it looks like a lung.
+    """
+    gas = (hu < -950.0) & (~lung)
+    if not gas.any():
+        empty = np.zeros(hu.shape, dtype=bool)
+        return empty, empty
+    labels, count = ndimage.label(gas)
+    if count == 0:
+        empty = np.zeros(hu.shape, dtype=bool)
+        return empty, gas
+    border = np.unique(
+        np.concatenate(
+            [
+                labels[0, :, :].ravel(),
+                labels[-1, :, :].ravel(),
+                labels[:, 0, :].ravel(),
+                labels[:, -1, :].ravel(),
+                labels[:, :, 0].ravel(),
+                labels[:, :, -1].ravel(),
+            ]
+        )
+    )
+    outside = np.zeros(hu.shape, dtype=bool)
+    for component in border:
+        if component:
+            outside |= labels == component
+    return gas & ~outside, outside
+
+
+def classify_negative_patch(window: np.ndarray) -> str:
+    """The kind of a negative patch, by **its own** content.
+
+    The kind is a property of the patch, not of the voxel the patch was
+    cut around.  A cube of soft tissue that holds a rim of lung-like
+    attenuation is a harder negative than a cube of pure tissue, and
+    only the patch itself says so.
+
+    ``tissue``
+        the patch is mostly soft tissue (HU > -300): the mediastinum,
+        the abdominal organs, the chest wall.
+    ``lung_like``
+        the patch holds a real share of the lung band (-950 .. -300 HU)
+        without any lung in it: it looks like lung and is not.  This is
+        where the bowel gas ends up - a 96 mm cube cut around a bubble
+        of gas always holds the wall of the bowel with it, and that wall
+        has the attenuation of lung.
+    ``air``
+        the patch is mostly gas: the space around the patient.
+    """
+    f_tissue = float((window > -300.0).mean())
+    f_lung = float(((window >= -950.0) & (window <= -300.0)).mean())
+    if f_tissue >= 0.5:
+        return "tissue"
+    if f_lung >= MIXED_FRACTION:
+        return "lung_like"
+    return "air"
+
+
 def choose_negative_centres(
     hu: np.ndarray,
     lung: np.ndarray,
@@ -402,63 +489,101 @@ def choose_negative_centres(
     seed: int,
     spacing: Tuple[float, float, float],
     patch_mm: float = PATCH_MM,
-    mix: Tuple[int, int, int] = (2, 1, 1),
+    mix: Tuple[int, int, int, int] = (1, 1, 1, 1),
+    inside_gas: Optional[np.ndarray] = None,
 ) -> List[Tuple[np.ndarray, str]]:
     """Pick centres for the patches that contain **no** lung.
 
-    The sliding window of the inference covers the **whole** volume, so the
-    model has to see every kind of "no lung" there is. The negative
-    patches are therefore sampled from three kinds of place, in the
-    proportion ``mix``:
+    The sliding window of the inference covers the **whole** volume, so
+    the model has to see every kind of "no lung" there is.  The negative
+    patches are therefore sampled from four pools, in the proportion
+    ``mix``:
 
-    ``tissue`` (HU > -300)
-        the mediastinum, the abdominal organs, the chest wall - the soft
-        tissue that surrounds the lung.
-    ``lung-like`` (-950 <= HU <= -300)
-        bowel gas, stomach contents and the partial-volume edges between
-        an organ and the air around it. This is the attenuation of lung
-        in a place where there is no lung - the hardest negative there
-        is, and the one that keeps a stomach from being counted as a
-        lung.
-    ``air`` (HU < -950)
-        the space around the patient. The first corpus left it out on
-        purpose ("a patch of pure air is not what the sliding window
-        sees"), and that was wrong: the sliding window *does* see it, and
-        a model that has never seen a patch of pure air calls the air
-        around the patient lung - 12 litres of it on a whole-body scan.
+    ``soft``
+        the soft tissue of the body (HU > -300): the mediastinum, the
+        abdominal organs, the chest wall.
+    ``mixed``
+        the places whose cube holds a real share of the lung band
+        (-950 .. -300 HU) outside the lung: the wall of the stomach,
+        the edge of the body, the rim of a gas bubble.  This is the
+        attenuation of lung in a place where there is no lung - the
+        hardest negative there is, and the one that keeps a stomach from
+        being counted as a lung.
+    ``gas``
+        the gas **inside** the body: the bowel and the stomach.
+    ``air``
+        the gas **outside** the body: the space around the patient.  The
+        first corpus left it out on purpose ("a patch of pure air is not
+        what the sliding window sees"), and that was wrong: the sliding
+        window *does* see it, and a model that has never seen a patch of
+        pure air calls the air around the patient lung - 12 litres of it
+        on a whole-body scan.
 
     A candidate is only used when its cube holds no lung at all.
 
-    Every centre comes back with the kind it was taken from, so the
-    corpus records **what** the negative was.  Without that label the
-    false-positive rate cannot be told apart per kind, and the whole
-    point of the mix would be lost.
+    The candidates are handed out **round robin**, so that the first
+    patches of a volume are already a mix.  The previous version built
+    the list pool by pool and then took its first ``count`` entries, so
+    every negative of every volume was a tissue patch - the mix existed
+    on paper and not in the data.
+
+    Every centre comes back with the pool it was taken from.  The kind
+    of the patch is decided afterwards, by its own content
+    (``classify_negative_patch``), because that is what the model has
+    to get right.
     """
     native = [max(1, int(round(patch_mm / float(s)))) for s in spacing]
     half = [n // 2 for n in native]
     outside = ~lung
-
-    kinds = {
-        "tissue": outside & (hu > -300.0),
-        "lung_like": outside & (hu >= -950.0) & (hu <= -300.0),
-        "air": outside & (hu < -950.0),
-    }
-    wanted = {"tissue": mix[0], "lung_like": mix[1], "air": mix[2]}
-    total = sum(wanted.values()) or 1
-    quota = {name: max(0, int(round(count * number / total))) for name, number in wanted.items()}
-
-    rng = np.random.default_rng(seed)
     shape = np.array(hu.shape)
 
+    if inside_gas is None:
+        inside_gas, outside_gas = split_gas(hu, lung)
+    else:
+        outside_gas = (hu < -950.0) & (~lung) & (~inside_gas)
+
+    # The share of the cube around every voxel that has the attenuation
+    # of lung.  A patch that holds a tenth of that is the one that looks
+    # like lung and is not.
+    band = outside & (hu >= -950.0) & (hu <= -300.0)
+    mixed = (
+        ndimage.uniform_filter(
+            band.astype(np.float32), size=tuple(native), mode="nearest"
+        )
+        >= MIXED_FRACTION
+    )
+
+    pools = {
+        "soft": outside & (hu > -300.0),
+        "mixed": outside & mixed,
+        "gas": inside_gas,
+        "air": outside_gas,
+    }
+    wanted = {"soft": mix[0], "mixed": mix[1], "gas": mix[2], "air": mix[3]}
+    names = ("soft", "mixed", "gas", "air")
+
+    rng = np.random.default_rng(seed)
+
     def _pick(mask: np.ndarray, how_many: int) -> List[np.ndarray]:
-        """Up to ``how_many`` candidate centres of the given kind."""
+        """Up to ``how_many`` candidate centres of the given pool."""
         if how_many <= 0 or not mask.any():
             return []
         flat = np.flatnonzero(mask.reshape(-1))
-        order = rng.permutation(flat.size)
+        # Random candidates, not a permutation of the whole mask: a
+        # permutation of ten million indices is slow, and the test below
+        # throws most of them away anyway.
+        tries = min(flat.size, max(how_many * 200, 4096))
+        picks = rng.integers(0, flat.size, size=tries)
         found: List[np.ndarray] = []
-        for index in order:
-            coordinate = np.unravel_index(int(index), mask.shape)
+        seen = set()
+        for index in picks:
+            index = int(index)
+            if index in seen:
+                continue
+            seen.add(index)
+            # ``index`` points into the list of the candidate voxels, so
+            # the coordinate is that entry, not the index itself.
+            coordinate = np.unravel_index(int(flat[index]), mask.shape)
             low = np.array(coordinate) - np.array(half)
             high = low + np.array(native)
             if (low < 0).any() or (high > shape).any():
@@ -472,34 +597,49 @@ def choose_negative_centres(
                 break
         return found
 
-    # One pool per kind, so that a deficit of one kind can be handed to
-    # the others without one kind swallowing all of it.
-    pools = {
-        name: _pick(kinds[name], count)
-        for name in ("tissue", "lung_like", "air")
-    }
+    candidates = {name: _pick(pools[name], count) for name in names}
+    index = {name: 0 for name in names}
+    used = set()
+
+    def _take(name: str) -> Optional[np.ndarray]:
+        """The next free candidate of a pool."""
+        while index[name] < len(candidates[name]):
+            centre = candidates[name][index[name]]
+            index[name] += 1
+            key = tuple(int(v) for v in centre)
+            if key in used:
+                continue
+            used.add(key)
+            return centre
+        return None
 
     chosen: List[Tuple[np.ndarray, str]] = []
-    taken = {name: 0 for name in pools}
-    for name in ("tissue", "lung_like", "air"):
-        how_many = min(quota[name], len(pools[name]))
-        chosen.extend((centre, name) for centre in pools[name][:how_many])
-        taken[name] = how_many
-
-    # The kinds that could not deliver hand their quota to the others -
-    # round robin, so that a volume without bowel gas does not end up
-    # with nothing but air.
-    missing = count - len(chosen)
-    while missing > 0:
+    # First the quotas, round robin.
+    while len(chosen) < count:
         progressed = False
-        for name in ("tissue", "lung_like", "air"):
-            if missing <= 0:
+        for name in names:
+            if len(chosen) >= count:
                 break
-            if taken[name] >= len(pools[name]):
+            if index[name] >= wanted[name]:
                 continue
-            chosen.append((pools[name][taken[name]], name))
-            taken[name] += 1
-            missing -= 1
+            centre = _take(name)
+            if centre is None:
+                continue
+            chosen.append((centre, name))
+            progressed = True
+        if not progressed:
+            break
+    # Then the rest, round robin over whatever is left - a volume
+    # without bowel gas must not end up with nothing but tissue.
+    while len(chosen) < count:
+        progressed = False
+        for name in names:
+            if len(chosen) >= count:
+                break
+            centre = _take(name)
+            if centre is None:
+                continue
+            chosen.append((centre, name))
             progressed = True
         if not progressed:
             break
@@ -530,11 +670,13 @@ def main() -> int:
     )
     parser.add_argument(
         "--negative-mix",
-        default="2,1,1",
+        default="1,1,1,1",
         help=(
-            "how the negative patches are spread over the three kinds of "
-            "'no lung': soft tissue, lung-like attenuation (bowel gas, "
-            "partial-volume edges) and plain air around the patient."
+            "how the negative patches are spread over the four pools of "
+            "'no lung': soft tissue, mixed (a cube that holds lung-like "
+            "attenuation), gas inside the body and the air around the "
+            "patient.  The quotas are handed out round robin, so a pool "
+            "that cannot deliver hands its share to the others."
         ),
     )
     parser.add_argument("--patch-size", type=int, default=int(PATCH_MM))
@@ -614,6 +756,7 @@ def main() -> int:
     # is only worth anything if it lands, so the summary says what it
     # actually produced.
     negative_kinds: Dict[str, int] = {}
+    negative_pools: Dict[str, int] = {}
     reference_metrics = []
     failures = 0
     processed_subjects = []
@@ -685,8 +828,13 @@ def main() -> int:
         negatives = 0
         if args.negative_patches_per_volume > 0:
             mix = tuple(int(part) for part in str(args.negative_mix).split(","))
-            if len(mix) != 3:
-                raise SystemExit("--negative-mix needs three numbers")
+            if len(mix) != 4:
+                raise SystemExit(
+                    "--negative-mix needs four numbers: soft, mixed, gas, air"
+                )
+            # The gas inside the body and the gas around the patient: the
+            # two of them fail differently, and only one of them is hard.
+            inside_gas, _outside_gas = split_gas(hu, lung)
             negative_centres = choose_negative_centres(
                 hu,
                 lung,
@@ -695,8 +843,9 @@ def main() -> int:
                 spacing,
                 float(args.patch_size),
                 mix=mix,
+                inside_gas=inside_gas,
             )
-            for index, (centre, negative_kind) in enumerate(negative_centres):
+            for index, (centre, pool) in enumerate(negative_centres):
                 if negatives >= args.negative_patches_per_volume:
                     break
                 extracted = extract_patch(
@@ -713,6 +862,12 @@ def main() -> int:
                 if mask.any():
                     continue
                 window = np.clip(window, HU_MIN, HU_MAX)
+                # The kind of the patch, by its own content - not by the
+                # voxel it was cut around.  A cube of soft tissue that
+                # holds a rim of lung-like attenuation is a harder
+                # negative than a cube of pure tissue, and only the patch
+                # itself says so.
+                negative_kind = classify_negative_patch(window)
                 writer.add(
                     window.astype(np.float16),
                     label=0,
@@ -721,9 +876,13 @@ def main() -> int:
                         "subject": subject.subject,
                         "patch": 1000 + index,
                         "kind": "negative",
-                        # Which kind of "no lung" this patch is: soft
-                        # tissue, lung-like attenuation or plain air.
+                        # Which kind of "no lung" this patch is, by its
+                        # own content: soft tissue, lung-like
+                        # attenuation, gas inside the body or the air
+                        # around the patient.
                         "negative_kind": negative_kind,
+                        # The pool it was cut from, for the record.
+                        "negative_pool": pool,
                         **subject.metadata,
                     },
                 )
@@ -735,6 +894,7 @@ def main() -> int:
                 )
                 negatives += 1
                 negative_kinds[negative_kind] = negative_kinds.get(negative_kind, 0) + 1
+                negative_pools[pool] = negative_pools.get(pool, 0) + 1
 
         counts[split] += written
         negative_counts[split] += negatives
@@ -780,10 +940,12 @@ def main() -> int:
         "negative_patches_per_volume": args.negative_patches_per_volume,
         "negative_mix": str(args.negative_mix),
         "negative_kinds": {
-            "tissue": negative_kinds.get("tissue", 0),
-            "lung_like": negative_kinds.get("lung_like", 0),
-            "air": negative_kinds.get("air", 0),
+            name: negative_kinds.get(name, 0) for name in NEGATIVE_KINDS
         },
+        "negative_pools": {
+            name: negative_pools.get(name, 0) for name in ("soft", "mixed", "gas", "air")
+        },
+        "mixed_fraction": MIXED_FRACTION,
         "splits": {
             name: {
                 "samples": counts[name],

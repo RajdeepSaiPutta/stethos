@@ -152,3 +152,145 @@ def test_the_validation_reports_the_false_positive_rate_per_kind(tmp_path):
     # A kind that was not in the validation set is left out, so a missing
     # number never looks like a perfect one.
     assert "negative_fp_rate_none" not in metrics
+
+
+# ---------------------------------------------------------------------------
+# the sampler of the corpus
+# ---------------------------------------------------------------------------
+
+
+def _phantom_volume(shape=(160, 160, 160)):
+    """A volume with a lung, tissue, a lung-like rim and air around it.
+
+    The lung sits far from the body, so a 64 mm cube around the tissue
+    holds no lung at all - which is what a negative patch needs.  The
+    body is a slab of soft tissue with a rim of lung-like attenuation
+    around it and a bubble of gas inside it.  It is the shape of the
+    thing the sampler has to find.
+    """
+    hu = np.full(shape, -1000.0, dtype=np.float32)  # the air around
+    lung = np.zeros(shape, dtype=bool)
+    hu[40:60, 40:60, 40:60] = -800.0  # the lung
+    lung[40:60, 40:60, 40:60] = True
+    hu[95:135, 30:70, 30:70] = -600.0  # the rim: lung-like attenuation
+    hu[105:125, 40:60, 40:60] = 40.0  # the soft tissue of the body
+    hu[110:118, 45:53, 45:53] = -1000.0  # a bubble of gas inside it
+    return hu, lung
+
+
+def test_the_sampler_mixes_the_pools_instead_of_taking_them_one_by_one():
+    """Every negative of a volume used to be a tissue patch.
+
+    The sampler built its list pool by pool - tissue, then lung-like,
+    then air - and then took the first entries of that list.  With a
+    quota of four per volume and a tissue pool that always had enough,
+    **every** negative of **every** volume was a tissue patch: the mix
+    existed on paper and not in the data.
+    """
+    from prepare_ct_quant import choose_negative_centres
+
+    hu, lung = _phantom_volume()
+    centres = choose_negative_centres(
+        hu,
+        lung,
+        count=8,
+        seed=3,
+        spacing=(1.0, 1.0, 1.0),
+        patch_mm=64.0,
+        mix=(1, 1, 1, 1),
+    )
+    pools = [pool for _centre, pool in centres]
+    assert len(centres) == 8
+    # The pools have to be interleaved, not appended one after the other.
+    assert len(set(pools)) > 1, f"only one pool was used: {pools}"
+    assert pools[:4] != sorted(pools[:4]), f"the pools are not mixed: {pools}"
+    # No centre twice.
+    assert len({tuple(int(v) for v in c) for c, _p in centres}) == len(centres)
+
+
+def test_the_sampler_cuts_the_patches_where_the_pool_says():
+    """The centre of a candidate has to be a voxel **of the pool**.
+
+    The sampler drew a random number and used it as a flat index into
+    the volume instead of into the list of the candidate voxels, so it
+    cut its patches at random places of the volume.  The gas pool came
+    back empty every time, and the other pools came back with patches
+    that had nothing to do with them.
+    """
+    from prepare_ct_quant import choose_negative_centres
+
+    hu, lung = _phantom_volume()
+    spacing = (1.0, 1.0, 1.0)
+    centres = choose_negative_centres(
+        hu,
+        lung,
+        count=8,
+        seed=3,
+        spacing=spacing,
+        patch_mm=64.0,
+        mix=(1, 1, 1, 1),
+    )
+    native = 64
+    half = native // 2
+    for centre, pool in centres:
+        c = np.asarray(centre)
+        low = c - half
+        high = low + native
+        assert (low >= 0).all() and (high <= np.array(hu.shape)).all()
+        cube = hu[
+            low[0] : high[0], low[1] : high[1], low[2] : high[2]
+        ]
+        if pool == "soft":
+            # The centre of a soft patch is soft tissue.
+            assert cube[half, half, half] > -300.0
+        elif pool == "air":
+            # The centre of an air patch is gas.
+            assert cube[half, half, half] < -950.0
+
+
+def test_the_kind_of_a_negative_is_decided_by_the_patch():
+    """The kind is a property of the patch, not of the centre voxel.
+
+    A cube of soft tissue that holds a rim of lung-like attenuation is
+    a harder negative than a cube of pure tissue, and only the patch
+    itself says so.
+    """
+    from prepare_ct_quant import classify_negative_patch
+
+    tissue = np.full((32, 32, 32), 40.0, dtype=np.float32)
+    assert classify_negative_patch(tissue) == "tissue"
+
+    air = np.full((32, 32, 32), -1000.0, dtype=np.float32)
+    assert classify_negative_patch(air) == "air"
+
+    # A patch that is mostly gas but holds a rim of lung-like
+    # attenuation is the hard one.
+    mixed = np.full((32, 32, 32), -1000.0, dtype=np.float32)
+    mixed[:6] = -700.0
+    assert classify_negative_patch(mixed) == "lung_like"
+
+    # A patch that is mostly soft tissue with a small rim stays tissue.
+    mostly = np.full((32, 32, 32), 40.0, dtype=np.float32)
+    mostly[:2] = -700.0
+    assert classify_negative_patch(mostly) == "tissue"
+
+
+def test_the_gas_inside_the_body_is_told_apart_from_the_air_around_it():
+    """The gas around the patient is easy; the gas in the bowel is not.
+
+    The gas outside the patient reaches the edge of the scan; every
+    other pocket of gas is enclosed by the body.
+    """
+    from prepare_ct_quant import split_gas
+
+    hu = np.full((64, 64, 64), -1000.0, dtype=np.float32)
+    lung = np.zeros(hu.shape, dtype=bool)
+    # A body: soft tissue with a bubble of gas inside it.
+    hu[16:48, 16:48, 16:48] = 40.0
+    hu[28:36, 28:36, 28:36] = -1000.0
+    inside, outside = split_gas(hu, lung)
+    assert inside.sum() == 8 * 8 * 8
+    assert inside[32, 32, 32]
+    assert not outside[32, 32, 32]
+    assert outside.sum() > inside.sum()
+

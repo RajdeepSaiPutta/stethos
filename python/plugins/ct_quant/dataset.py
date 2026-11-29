@@ -41,7 +41,8 @@ from plugins.base.memmap_dataset import MemmapDataset  # noqa: E402
 
 #: The kinds of "no lung" a negative patch can be.  The corpus records
 #: which one it is, so the validation can tell the false-positive rate of
-#: the bowel gas apart from the one of the air around the patient.
+#: a patch that looks like lung from the one of the air around the
+#: patient - the two fail differently and one average hides it.
 NEGATIVE_KINDS = ("none", "tissue", "lung_like", "air")
 NEGATIVE_KIND_CODE = {name: index for index, name in enumerate(NEGATIVE_KINDS)}
 
