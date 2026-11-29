@@ -49,6 +49,18 @@ export function ReportPanel({ patientContext, modalityResults, fusionResult, onE
       : `Sleep efficiency: ${modalityResults.sleep_staging?.results?.summary?.sleep_efficiency_percent?.toFixed(1) ?? '—'}% · ${modalityResults.sleep_staging?.results?.summary?.total_sleep_time_minutes?.toFixed(0) ?? '—'} min asleep`,
     adherence: `Doses: ${modalityResults.adherence?.results?.doses_taken ?? '—'}/${modalityResults.adherence?.results?.doses_detected ?? '—'} taken · ${modalityResults.adherence?.results?.adherence_status ?? '—'}${modalityResults.adherence?.results?.mean_peak_flow_lpm != null ? ` · ${modalityResults.adherence.results.mean_peak_flow_lpm.toFixed(0)} L/min` : ''}`,
     prognostication: `Risk: ${modalityResults.prognostication?.results?.risk_band ?? '—'} (score ${modalityResults.prognostication?.results?.risk_score?.toFixed(3) ?? '—'})${modalityResults.prognostication?.results?.survival_probability?.['1_year'] != null ? ` · 1-year survival ${Math.round(modalityResults.prognostication.results.survival_probability['1_year'] * 100)}%` : ''}`,
+    classical_cv: (() => {
+      const r = modalityResults.classical_cv?.results
+      if (!r) return 'Measurement: —'
+      if (r.analysis === 'nodule') {
+        const largest = r.nodules?.[0]?.diameter_mm
+        return `Measurement: ${r.nodule_count ?? 0} nodule${r.nodule_count === 1 ? '' : 's'}${largest != null ? ` · largest ${largest} mm` : ''}`
+      }
+      if (r.analysis === 'airway') {
+        return `Measurement: Pi10 ${r.pi10?.toFixed(2) ?? '—'} mm · wall thickness ${r.wall_thickness_mm?.toFixed(2) ?? '—'} mm`
+      }
+      return `Measurement: RV/LV ${r.rv_lv_ratio?.toFixed(2) ?? '—'}${r.rv_overloaded ? ' · right ventricle overloaded' : ''}`
+    })(),
   }
 
   return (

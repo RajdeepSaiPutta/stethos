@@ -88,6 +88,16 @@ class LOCAL_CODES:
     SLEEP_EFFICIENCY = "sleep-efficiency"
     SLEEP_STAGE_PERCENT = "sleep-stage-percent"
     SLEEP_STAGE_MINUTES = "sleep-stage-minutes"
+    ADHERENCE_DOSES_TAKEN = "adherence-doses-taken"
+    ADHERENCE_DOSES_DETECTED = "adherence-doses-detected"
+    ADHERENCE_PEAK_FLOW = "adherence-peak-flow-lpm"
+    PROGNOSTICATION_RISK_SCORE = "prognostication-risk-score"
+    PROGNOSTICATION_SURVIVAL = "prognostication-survival-probability"
+    CLASSICAL_NODULE_COUNT = "classical-nodule-count"
+    CLASSICAL_NODULE_DIAMETER = "classical-nodule-diameter-mm"
+    CLASSICAL_PI10 = "classical-airway-pi10-mm"
+    CLASSICAL_AIRWAY_WALL = "classical-airway-wall-thickness-mm"
+    CLASSICAL_RV_LV_RATIO = "classical-rv-lv-ratio"
 
 
 class SNOMED_CODES:
@@ -265,6 +275,12 @@ class FHIRBundleBuilder:
             obs_ids.extend(self._ct_quant_observations(result, issued))
         elif modality == "sleep_staging":
             obs_ids.extend(self._sleep_staging_observations(result, issued))
+        elif modality == "adherence":
+            obs_ids.extend(self._adherence_observations(result, issued))
+        elif modality == "prognostication":
+            obs_ids.extend(self._prognostication_observations(result, issued))
+        elif modality == "classical_cv":
+            obs_ids.extend(self._classical_cv_observations(result, issued))
 
         return obs_ids
 
@@ -586,6 +602,249 @@ class FHIRBundleBuilder:
 
         return obs_ids
 
+    # -- Inhaler adherence --------------------------------------------------
+
+    def _adherence_observations(
+        self, result: Dict[str, Any], issued: datetime
+    ) -> List[str]:
+        """The doses detected, the doses taken and the mean peak flow."""
+        r = result.get("results", {})
+        obs_ids = []
+        method = self._local("adherence-method", "DPI-Watch acoustic dose detection")
+
+        detected = r.get("doses_detected")
+        if detected is not None:
+            obs_ids.append(
+                self._add_observation(
+                    code=self._local(
+                        LOCAL_CODES.ADHERENCE_DOSES_DETECTED, "Inhaler doses detected"
+                    ),
+                    subject_id=self.patient_id,
+                    encounter_id=self.encounter_id,
+                    issued=issued,
+                    value_quantity=self._quantity(float(detected), "1", "1"),
+                    note="Doses detected by the acoustic detector in the recording.",
+                    method=method,
+                )
+            )
+
+        taken = r.get("doses_taken")
+        if taken is not None:
+            obs_ids.append(
+                self._add_observation(
+                    code=self._local(
+                        LOCAL_CODES.ADHERENCE_DOSES_TAKEN, "Inhaler doses taken"
+                    ),
+                    subject_id=self.patient_id,
+                    encounter_id=self.encounter_id,
+                    issued=issued,
+                    value_quantity=self._quantity(float(taken), "1", "1"),
+                    note="Doses classified as taken by the adherence model.",
+                    method=method,
+                )
+            )
+
+        peak_flow = r.get("mean_peak_flow_lpm")
+        if peak_flow is not None:
+            obs_ids.append(
+                self._add_observation(
+                    code=self._local(
+                        LOCAL_CODES.ADHERENCE_PEAK_FLOW, "Mean peak expiratory flow"
+                    ),
+                    subject_id=self.patient_id,
+                    encounter_id=self.encounter_id,
+                    issued=issued,
+                    value_quantity=self._quantity(float(peak_flow), "L/min", "L/min"),
+                    note=(
+                        "Mean peak expiratory flow of the recorded inhalations, "
+                        "in litres per minute."
+                    ),
+                    method=method,
+                )
+            )
+
+        return obs_ids
+
+    # -- Survival prognostication -------------------------------------------
+
+    def _prognostication_observations(
+        self, result: Dict[str, Any], issued: datetime
+    ) -> List[str]:
+        """The risk score and the survival probabilities."""
+        r = result.get("results", {})
+        obs_ids = []
+        method = self._local(
+            "prognostication-method", "DeepSurv / Cox proportional hazards (NSCLC)"
+        )
+
+        score = r.get("risk_score")
+        if score is not None:
+            obs_ids.append(
+                self._add_observation(
+                    code=self._local(
+                        LOCAL_CODES.PROGNOSTICATION_RISK_SCORE, "Survival risk score"
+                    ),
+                    subject_id=self.patient_id,
+                    encounter_id=self.encounter_id,
+                    issued=issued,
+                    value_quantity=self._quantity(float(score), "1", "1"),
+                    note=(
+                        "Higher means a higher hazard. The band "
+                        f"({r.get('risk_band', 'unknown')}) is a reporting aid, "
+                        "not a calibrated probability."
+                    ),
+                    method=method,
+                )
+            )
+
+        survival = r.get("survival_probability", {}) or {}
+        for horizon in ("1_year", "2_year", "5_year"):
+            probability = survival.get(horizon)
+            if probability is None:
+                continue
+            years = horizon.split("_")[0]
+            obs_ids.append(
+                self._add_observation(
+                    code=self._local(
+                        LOCAL_CODES.PROGNOSTICATION_SURVIVAL,
+                        f"Estimated {years}-year survival probability",
+                    ),
+                    subject_id=self.patient_id,
+                    encounter_id=self.encounter_id,
+                    issued=issued,
+                    value_quantity=self._quantity(
+                        100.0 * float(probability), "%", "%"
+                    ),
+                    note=(
+                        "Kaplan-Meier estimate of the survival probability at "
+                        f"{years} year(s) from the Cox model."
+                    ),
+                    method=method,
+                )
+            )
+
+        return obs_ids
+
+    # -- Classical CT measurements ------------------------------------------
+
+    def _classical_cv_observations(
+        self, result: Dict[str, Any], issued: datetime
+    ) -> List[str]:
+        """The rule-based CT measurements: nodules, airways, RV/LV ratio."""
+        r = result.get("results", {})
+        obs_ids = []
+        analysis = r.get("analysis")
+        method = self._loinc(
+            LOINC_CODES.CT_LUNG_PARENCHYMA, "CT Lung parenchyma WO contrast"
+        )
+
+        if analysis == "nodule":
+            count = r.get("nodule_count")
+            if count is not None:
+                obs_ids.append(
+                    self._add_observation(
+                        code=self._local(
+                            LOCAL_CODES.CLASSICAL_NODULE_COUNT, "Pulmonary nodule count"
+                        ),
+                        subject_id=self.patient_id,
+                        encounter_id=self.encounter_id,
+                        issued=issued,
+                        value_quantity=self._quantity(float(count), "1", "1"),
+                        note=(
+                            "Connected-component detection inside the lung with "
+                            "the Fleischner size criteria. Every finding has to "
+                            "be confirmed on the images."
+                        ),
+                        method=method,
+                    )
+                )
+
+            for nodule in (r.get("nodules") or [])[:5]:
+                diameter = nodule.get("diameter_mm")
+                if diameter is None:
+                    continue
+                obs_ids.append(
+                    self._add_observation(
+                        code=self._local(
+                            LOCAL_CODES.CLASSICAL_NODULE_DIAMETER,
+                            "Pulmonary nodule equivalent diameter",
+                        ),
+                        subject_id=self.patient_id,
+                        encounter_id=self.encounter_id,
+                        issued=issued,
+                        value_quantity=self._quantity(
+                            float(diameter), "mm", "mm"
+                        ),
+                        note=(
+                            f"Equivalent-sphere diameter of a detected nodule; "
+                            f"mean attenuation {nodule.get('mean_hu', '—')} HU, "
+                            f"volume {nodule.get('volume_ml', '—')} ml."
+                        ),
+                        method=method,
+                    )
+                )
+
+        elif analysis == "airway":
+            pi10 = r.get("pi10")
+            if pi10 is not None:
+                obs_ids.append(
+                    self._add_observation(
+                        code=self._local(
+                            LOCAL_CODES.CLASSICAL_PI10, "Airway Pi10"
+                        ),
+                        subject_id=self.patient_id,
+                        encounter_id=self.encounter_id,
+                        issued=issued,
+                        value_quantity=self._quantity(float(pi10), "mm", "mm"),
+                        note=(
+                            "Mean diameter of the airways with a diameter of "
+                            "3 to 10 mm."
+                        ),
+                        method=method,
+                    )
+                )
+
+            wall = r.get("wall_thickness_mm")
+            if wall is not None:
+                obs_ids.append(
+                    self._add_observation(
+                        code=self._local(
+                            LOCAL_CODES.CLASSICAL_AIRWAY_WALL,
+                            "Airway wall thickness",
+                        ),
+                        subject_id=self.patient_id,
+                        encounter_id=self.encounter_id,
+                        issued=issued,
+                        value_quantity=self._quantity(float(wall), "mm", "mm"),
+                        note="Mean thickness of the airway wall around the lumen.",
+                        method=method,
+                    )
+                )
+
+        elif analysis == "embolism":
+            ratio = r.get("rv_lv_ratio")
+            if ratio is not None:
+                obs_ids.append(
+                    self._add_observation(
+                        code=self._local(
+                            LOCAL_CODES.CLASSICAL_RV_LV_RATIO,
+                            "Right ventricle to left ventricle area ratio",
+                        ),
+                        subject_id=self.patient_id,
+                        encounter_id=self.encounter_id,
+                        issued=issued,
+                        value_quantity=self._quantity(float(ratio), "1", "1"),
+                        note=(
+                            "The RV/LV area ratio of a contrast CT. A ratio "
+                            "above 1 is the sign of a right-ventricular "
+                            "pressure overload; it does not localise an embolus."
+                        ),
+                        method=method,
+                    )
+                )
+
+        return obs_ids
+
     def _breath_observations(self, result: Dict[str, Any], issued: datetime) -> List[str]:
         obs_ids = []
         r = result.get("results", {})
@@ -842,6 +1101,51 @@ class FHIRBundleBuilder:
                 "Confirm against the full polysomnogram."
             )
 
+        elif modality == "adherence":
+            return (
+                f"Inhaler adherence: {r.get('doses_taken', 'N/A')} of "
+                f"{r.get('doses_detected', 'N/A')} detected doses taken "
+                f"({r.get('adherence_status', 'unknown')}). "
+                f"Mean peak flow {r.get('mean_peak_flow_lpm', 'N/A')} L/min."
+            )
+
+        elif modality == "prognostication":
+            survival = r.get("survival_probability", {}) or {}
+            one_year = survival.get("1_year")
+            return (
+                f"Survival prognosis: {r.get('risk_band', 'unknown')} risk "
+                f"(score {r.get('risk_score', 'N/A')})"
+                + (
+                    f", estimated 1-year survival {float(one_year):.0%}."
+                    if one_year is not None
+                    else "."
+                )
+                + " The estimate comes from a Cox model; it is not a "
+                "prediction of an individual outcome."
+            )
+
+        elif modality == "classical_cv":
+            analysis = r.get("analysis")
+            if analysis == "nodule":
+                largest = (r.get("nodules") or [{}])[0].get("diameter_mm")
+                return (
+                    f"CT measurement: {r.get('nodule_count', 0)} nodule(s) by "
+                    "connected-component detection"
+                    + (f", largest {largest} mm." if largest is not None else ".")
+                    + " Confirm every finding on the images."
+                )
+            if analysis == "airway":
+                return (
+                    f"CT measurement: Pi10 {r.get('pi10', 'N/A')} mm, airway wall "
+                    f"{r.get('wall_thickness_mm', 'N/A')} mm."
+                )
+            if analysis == "embolism":
+                return (
+                    f"CT measurement: RV/LV area ratio {r.get('rv_lv_ratio', 'N/A')} "
+                    f"(threshold {r.get('threshold', 1.0)})."
+                )
+            return "CT measurement complete."
+
         return "Analysis complete."
 
     def _build_conclusion_codes(self, modality: str, result: Dict[str, Any]) -> List[Dict]:
@@ -890,6 +1194,45 @@ class FHIRBundleBuilder:
                     "system": LOCAL_CODE_SYSTEM,
                     "code": LOCAL_CODES.SLEEP_EFFICIENCY,
                     "display": "Reduced sleep efficiency"
+                })
+
+        elif modality == "adherence":
+            status = r.get("adherence_status")
+            if status and status.lower() not in ("good", "normal", "high"):
+                codes.append({
+                    "system": LOCAL_CODE_SYSTEM,
+                    "code": LOCAL_CODES.ADHERENCE_DOSES_TAKEN,
+                    "display": f"Inhaler adherence: {status}"
+                })
+
+        elif modality == "prognostication":
+            band = r.get("risk_band")
+            if band and band.lower() in ("high", "very high"):
+                codes.append({
+                    "system": LOCAL_CODE_SYSTEM,
+                    "code": LOCAL_CODES.PROGNOSTICATION_RISK_SCORE,
+                    "display": f"Survival risk: {band}"
+                })
+
+        elif modality == "classical_cv":
+            analysis = r.get("analysis")
+            if analysis == "nodule" and (r.get("nodule_count") or 0) > 0:
+                codes.append({
+                    "system": LOCAL_CODE_SYSTEM,
+                    "code": LOCAL_CODES.CLASSICAL_NODULE_COUNT,
+                    "display": f"Pulmonary nodules detected: {r.get('nodule_count')}"
+                })
+            elif analysis == "airway" and r.get("bronchiectasis_criterion_met"):
+                codes.append({
+                    "system": LOCAL_CODE_SYSTEM,
+                    "code": LOCAL_CODES.CLASSICAL_AIRWAY_WALL,
+                    "display": "Bronchiectasis criterion met"
+                })
+            elif analysis == "embolism" and r.get("rv_overloaded"):
+                codes.append({
+                    "system": LOCAL_CODE_SYSTEM,
+                    "code": LOCAL_CODES.CLASSICAL_RV_LV_RATIO,
+                    "display": "Right-ventricular overload (RV/LV > 1)"
                 })
 
         return codes

@@ -12,6 +12,7 @@ export type StudyModality =
   | 'sleep_staging'
   | 'adherence'
   | 'prognostication'
+  | 'classical_cv'
 
 export interface StudyRecord {
   id: string
@@ -58,6 +59,15 @@ export function summarizeResult(modality: string, result: any): string {
       return `${r.adherence_status ?? '—'} · ${r.doses_taken ?? 0}/${r.doses_detected ?? 0} doses${r.mean_peak_flow_lpm != null ? ` · ${r.mean_peak_flow_lpm.toFixed(0)} L/min` : ''}`
     case 'prognostication':
       return `${r.risk_band ?? '—'} risk · score ${r.risk_score?.toFixed(3) ?? '—'}${r.survival_probability?.['1_year'] != null ? ` · 1 y ${Math.round(r.survival_probability['1_year'] * 100)}%` : ''}`
+    case 'classical_cv':
+      if (r.analysis === 'nodule') {
+        const largest = r.nodules?.[0]?.diameter_mm
+        return `${r.nodule_count ?? 0} nodule${r.nodule_count === 1 ? '' : 's'}${largest != null ? ` · largest ${largest} mm` : ''}`
+      }
+      if (r.analysis === 'airway') {
+        return `pi10 ${r.pi10?.toFixed(2) ?? '—'} mm · wall ${r.wall_thickness_mm?.toFixed(2) ?? '—'} mm`
+      }
+      return `rv/lv ${r.rv_lv_ratio?.toFixed(2) ?? '—'}${r.rv_overloaded ? ' · overloaded' : ''}`
     case 'fusion': {
       const risk = r.risk_level ?? r.fused_results?.risk_level ?? '—'
       const contrib = result.modality_contributions

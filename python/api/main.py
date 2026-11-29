@@ -32,6 +32,7 @@ from plugins.sleep_staging.plugin import register_sleep_staging_plugin
 from plugins.ct_quant.plugin import register_ct_quant_plugin
 from plugins.adherence.plugin import register_adherence_plugin
 from plugins.prognostication.plugin import register_prognostication_plugin
+from plugins.classical_cv.plugin import register_classical_cv_plugin
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -152,6 +153,11 @@ if MODEL_MANAGER.registry.get("prognostication_v1") is not None:
     )
 else:
     logger.info("prognostication_v1 not installed - plugin not registered")
+
+# The classical CV plugin has no weights, so it is always available: it is
+# the replacement for the three CT models that did not fit into 12 GB of
+# VRAM (nodules, airways and pulmonary embolism).
+register_classical_cv_plugin()
 
 # Register uncertainty quantifiers
 breath_uq = create_breath_uq()

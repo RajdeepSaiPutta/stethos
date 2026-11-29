@@ -5,7 +5,7 @@ import { open as openDialog, save as saveDialog } from '@tauri-apps/plugin-dialo
 import {
   Mic2, Image, Activity, FileText,
   Layers, Settings2, PanelLeftOpen, PanelLeftClose, History,
-  Users, LayoutDashboard, Scan, Boxes, Moon, Pill, TrendingUp,
+  Users, LayoutDashboard, Scan, Boxes, Moon, Pill, TrendingUp, Ruler,
 } from 'lucide-react'
 import { ModalityPanel } from './components/ModalityPanel'
 import { FusionPanel } from './components/FusionPanel'
@@ -58,6 +58,7 @@ type View =
   | 'sleep_staging'
   | 'adherence'
   | 'prognostication'
+  | 'classical_cv'
   | 'fusion'
   | 'history'
   | 'report'
@@ -73,6 +74,7 @@ const VIEW_TITLES: Record<View, string> = {
   sleep_staging: 'Sleep Staging',
   adherence: 'Inhaler Adherence',
   prognostication: 'Survival Prognosis',
+  classical_cv: 'CT Measurements',
   fusion: 'Fusion',
   history: 'History & Compare',
   report: 'Report',
@@ -85,7 +87,7 @@ const MODALITIES = [
   { id: 'spirometry', label: 'Spirometry', icon: Activity, hint: 'json · csv' },
 ] as const
 
-// The five clinical workstations. They are separate from the three original
+// The clinical workstations. They are separate from the three original
 // modalities because they are separate products: a CT volume, a whole night
 // of EEG and an inhaler recording are not variants of the same input.
 const CLINICAL_MODALITIES = [
@@ -94,9 +96,10 @@ const CLINICAL_MODALITIES = [
   { id: 'sleep_staging', label: 'Sleep Staging', icon: Moon, hint: 'edf · csv · npy' },
   { id: 'adherence', label: 'Inhaler Adherence', icon: Pill, hint: 'wav · mp3 · flac' },
   { id: 'prognostication', label: 'Survival Prognosis', icon: TrendingUp, hint: 'nii · dcm · zip' },
+  { id: 'classical_cv', label: 'CT Measurements', icon: Ruler, hint: 'nii · npy' },
 ] as const
 
-// The three modalities the fusion head was trained on. The five clinical
+// The three modalities the fusion head was trained on. The clinical
 // workstations are deliberately outside of it — mixing a CT volume into a
 // breath/x-ray/spirometry fusion would be a number without a model behind it.
 const FUSION_MODALITIES = ['breath', 'cxr', 'spirometry'] as const
@@ -247,6 +250,7 @@ export function App() {
           sleep_staging: true,
           adherence: true,
           prognostication: true,
+          classical_cv: true,
         })
         return true
       }
@@ -466,6 +470,7 @@ export function App() {
       sleep_staging: [{ name: 'EEG', extensions: ['edf', 'csv', 'npy'] }],
       adherence: [{ name: 'Audio', extensions: ['wav', 'mp3', 'flac', 'npy'] }],
       prognostication: [{ name: 'CT', extensions: ['nii', 'gz', 'npy', 'dcm', 'dicom', 'zip'] }],
+      classical_cv: [{ name: 'CT volume', extensions: ['nii', 'gz', 'npy', 'dcm', 'dicom'] }],
     }
     try {
       const file = await openDialog({ filters: filters[modality as keyof typeof filters], multiple: false })
@@ -826,6 +831,19 @@ export function App() {
             />
           )}
 
+          {view === 'classical_cv' && (
+            <ModalityPanel
+              modality="classical_cv"
+              icon={Ruler}
+              title="CT Measurements"
+              description="CT volume → nodules, airway tree or the RV/LV ratio. Rule-based, no model."
+              result={modalityResults.classical_cv}
+              patientContext={patientContext}
+              onRun={handleFileSelect}
+              isProcessing={isProcessing}
+            />
+          )}
+
           {view === 'fusion' && (
             <FusionPanel
               results={modalityResults}
@@ -1145,6 +1163,21 @@ function ModalityPreview({ modality, result }: { modality: string; result: Modal
             <span className="font-mono text-[var(--text-faint)]">
               {' '}· 1 y {Math.round(r.survival_probability['1_year'] * 100)}%
             </span>
+          )}
+        </span>
+      )
+    case 'classical_cv':
+      return (
+        <span>
+          <span className="font-mono">{r.analysis ?? '—'}</span>
+          {r.analysis === 'nodule' && (
+            <span className="font-mono text-[var(--text-faint)]"> · {r.nodule_count ?? 0} nodules</span>
+          )}
+          {r.analysis === 'airway' && r.pi10 != null && (
+            <span className="font-mono text-[var(--text-faint)]"> · pi10 {r.pi10.toFixed(2)}</span>
+          )}
+          {r.analysis === 'embolism' && r.rv_lv_ratio != null && (
+            <span className="font-mono text-[var(--text-faint)]"> · rv/lv {r.rv_lv_ratio.toFixed(2)}</span>
           )}
         </span>
       )

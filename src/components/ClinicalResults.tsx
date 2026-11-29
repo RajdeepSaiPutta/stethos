@@ -1,5 +1,6 @@
-// Result renderers for the five clinical workstations (CT emphysema, CT
-// quantification, sleep staging, inhaler adherence, survival prognosis).
+// Result renderers for the clinical workstations (CT emphysema, CT
+// quantification, sleep staging, inhaler adherence, survival prognosis and
+// the rule-based CT measurements).
 //
 // They are deliberately separate from the three original modalities: their
 // result shapes have nothing in common with a class probability vector, and
@@ -365,6 +366,104 @@ export function PrognosticationResult({ result }: { result: ModalityResult }) {
 }
 
 /* ------------------------------------------------------------------ */
+/* Classical CV — rule-based CT measurements                            */
+/* ------------------------------------------------------------------ */
+
+export function ClassicalCvResult({ result }: { result: ModalityResult }) {
+  const r = result.results || {}
+  const analysis = r.analysis ?? '—'
+
+  const headline =
+    analysis === 'nodule'
+      ? `${r.nodule_count ?? 0} nodule${r.nodule_count === 1 ? '' : 's'}`
+      : analysis === 'airway'
+        ? `Pi10 ${fmt(r.pi10, 2, ' mm')}`
+        : `RV/LV ${fmt(r.rv_lv_ratio, 2)}`
+
+  return (
+    <div className="space-y-4 animate-fade-in">
+      <Header
+        headline={headline}
+        badges={
+          <>
+            <span className="badge badge-info">{analysis}</span>
+            {analysis === 'embolism' && r.rv_overloaded === true && (
+              <span className="badge badge-danger">RV overloaded</span>
+            )}
+            {analysis === 'airway' && r.bronchiectasis_criterion_met && (
+              <span className="badge badge-warning">bronchiectasis criterion</span>
+            )}
+          </>
+        }
+        result={result}
+        modality="classical_cv"
+      />
+
+      {analysis === 'nodule' && (
+        <>
+          <StatGrid
+            items={[
+              { label: 'nodules', value: fmt(r.nodule_count, 0) },
+              {
+                label: 'largest',
+                value: fmt(r.nodules?.[0]?.diameter_mm, 1, ' mm'),
+                hint: 'equivalent sphere',
+              },
+              { label: 'attenuation', value: fmt(r.nodules?.[0]?.mean_hu, 0, ' HU') },
+              { label: 'volume', value: fmt(r.nodules?.[0]?.volume_ml, 1, ' ml') },
+            ]}
+          />
+          {Array.isArray(r.nodules) && r.nodules.length > 0 && (
+            <div className="space-y-2">
+              <p className="section-title">measurements</p>
+              <div className="inset-well p-2.5 space-y-1">
+                {r.nodules.map((nodule: any, index: number) => (
+                  <p key={index} className="mono text-[11px] text-[var(--text-muted)]">
+                    {nodule.diameter_mm} mm · {nodule.mean_hu} HU · {nodule.volume_ml} ml ·{' '}
+                    {nodule.classification} · border contact {(nodule.border_contact * 100).toFixed(0)}%
+                  </p>
+                ))}
+              </div>
+            </div>
+          )}
+        </>
+      )}
+
+      {analysis === 'airway' && (
+        <StatGrid
+          items={[
+            { label: 'Pi10', value: fmt(r.pi10, 2, ' mm'), hint: 'airways of 3–10 mm' },
+            { label: 'wall thickness', value: fmt(r.wall_thickness_mm, 2, ' mm') },
+            { label: 'largest lumen', value: fmt(r.largest_lumen_mm, 1, ' mm') },
+            { label: 'trachea', value: fmt(r.trachea_diameter_mm, 1, ' mm') },
+          ]}
+        />
+      )}
+
+      {analysis === 'embolism' && (
+        <>
+          <StatGrid
+            items={[
+              { label: 'RV/LV ratio', value: fmt(r.rv_lv_ratio, 3), hint: `threshold ${r.threshold ?? '—'}` },
+              { label: 'RV area', value: fmt(r.rv_area_cm2, 1, ' cm²') },
+              { label: 'LV area', value: fmt(r.lv_area_cm2, 1, ' cm²') },
+              { label: 'RV diameter', value: fmt(r.rv_diameter_mm, 1, ' mm') },
+            ]}
+          />
+          {r.reason && (
+            <div className="p-3 inset-well">
+              <p className="text-[12px] text-[var(--text-muted)]">{r.reason}</p>
+            </div>
+          )}
+        </>
+      )}
+
+      <Note text={r.clinical_note} />
+    </div>
+  )
+}
+
+/* ------------------------------------------------------------------ */
 /* Dispatch                                                             */
 /* ------------------------------------------------------------------ */
 
@@ -380,6 +479,8 @@ export function ClinicalResult({ modality, result }: { modality: string; result:
       return <AdherenceResult result={result} />
     case 'prognostication':
       return <PrognosticationResult result={result} />
+    case 'classical_cv':
+      return <ClassicalCvResult result={result} />
     default:
       return null
   }
@@ -391,4 +492,5 @@ export const CLINICAL_MODALITIES = [
   'sleep_staging',
   'adherence',
   'prognostication',
+  'classical_cv',
 ] as const

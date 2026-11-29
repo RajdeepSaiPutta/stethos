@@ -11,7 +11,7 @@
 > line to the Change Log (§9). Commit message format:
 > `feat(scope): description [W1-03]`.
 
-**Version:** 1.9
+**Version:** 1.10
 **Last updated:** 2026-11-29
 **Owner:** solo (rajdeep)
 **Plan horizon:** 8 weeks (56 days)
@@ -141,9 +141,9 @@ no obtainable open training data and is dropped from v1.0.
 | **W3** CT quantitative analysis (TotalSegmentator corpus) | days 17–25 | 13 | 11 | 0 | 🟢 |
 | **W4** CT emphysema (Copenhagen corpus) | days 26–32 | 10 | 6 | 0 | 🟢 |
 | **W5** Sleep staging (Sleep-EDF corpus) | days 33–39 | 9 | 5 | 0 | 🟢 |
-| **W6** Prognostication + adherence | days 40–46 | 10 | 8 | 0 | 🟢 |
-| **W7** Integration (sidecar, UI, FHIR, batch) | days 47–52 | 16 | 12 | 0 | 🟢 |
-| **W8** Release (installers, signing, docs, smoke) | days 53–56 | 16 | 5 | 0 | 🟡 |
+| **W6** Prognostication + adherence | days 40–46 | 10 | 10 | 0 | 🟢 |
+| **W7** Integration (sidecar, UI, FHIR, batch) | days 47–52 | 17 | 14 | 0 | 🟢 |
+| **W8** Release (installers, signing, docs, smoke) | days 53–56 | 17 | 9 | 0 | 🟡 |
 
 ### Current focus
 
@@ -162,12 +162,28 @@ no obtainable open training data and is dropped from v1.0.
 > studies, and `MODEL_CARDS.md` is generated from the shipped weights so a
 > card can never drift away from its model.
 >
+> The three CT findings that did not fit into 12 GB of VRAM — pulmonary
+> nodules, the airway tree and pulmonary embolism — are now **rule-based
+> analyses** behind their own plugin: connected components with the
+> Fleischner size criteria, a skeletonised tree with Pi10 and the wall
+> thickness, and the RV/LV area ratio of a contrast CT. They carry the
+> number they were derived from, so a reader can check them against the
+> images.
+>
+> **All five installer legs are green** — run `46235518286` passed for Linux
+> CPU, Linux CUDA, Linux ROCm, Windows CPU and macOS arm64. The ROCm leg
+> needed an apt preferences pin: Ubuntu jammy's own ROCm 5.x packages were
+> winning over AMD's 6.1 and breaking the strict version pins inside
+> `rocm-utils`.
+>
 > The CT quantitative model exposed a real defect during the volume-level
 > validation: the training corpus only contains lung-centred patches, so the
 > sliding-window inference hallucinates lung in body cavities and outside the
-> patient (up to 3.5× the expert lung volume on abdominal CTs). The corpus is
-> being rebuilt with **negative (non-lung) patches** and the inference is being
-> constrained to the patient body, which is the honest fix.
+> patient (up to 3.5× the expert lung volume on abdominal CTs). The corpus
+> has been rebuilt with **three negative (non-lung) patches per volume** and
+> the checkpoint is now selected on the `val_clinical_score` (0.5 × tissue
+> Dice + 0.5 × lung-mask Dice), so a false positive costs as much as a
+> wrong tissue label. The retrain is running.
 >
 > The survival cohort is documented as genuinely hard: the published C-index on
 > the TCIA NSCLC-Radiomics cohort is ≈0.63, so the plan's 0.75 target is
@@ -176,18 +192,23 @@ no obtainable open training data and is dropped from v1.0.
 
 ### Immediate next actions
 
-1. W3-13 — rebuild the CT quantitative corpus with negative patches, retrain,
-   and validate at volume level against the expert TotalSegmentator masks.
-2. W3-14 — external validation on the 20 COVID-19 CT volumes.
-3. W8-03 — the ROCm installer leg is running (run `46235518286`); record the result.
-4. W7-10/W7-13 — air-gapped end-to-end test and the accessibility pass.
-5. W6-09/W6-10 — the classical CV plugin (nodule / airway / PE rules).
+1. W3-13/W3-14 — the CT quantitative corpus was rebuilt with three negative
+   (non-lung) patches per volume (4376 train / 974 val / 938 test patches,
+   1064 of 1228 subjects survived the resampling). The retrain is running
+   with the new `val_clinical_score` selection metric; the volume-level
+   validation against the expert masks and the external validation on the
+   20 COVID-19 CT volumes come after it.
+2. W7-10/W7-13 — air-gapped end-to-end test and the accessibility pass.
+3. W8-12/W8-14 — the SHA256SUMS check of the merged release directory and
+   the CI disk-budget guard.
+4. W7-04/W7-05 — the two legacy deep models still have to be converted to
+   ONNX so the sidecar can drop torch.
 
 ### Verification evidence
 
 | Check | Command | Result |
 |---|---|---|
-| Python test suite | `cd python && python3 -m pytest -q` | ✅ 90 passed (adherence + ct_quant + prognostication + FHIR included) |
+| Python test suite | `cd python && python3 -m pytest -q` | ✅ 116 passed (adherence + ct_quant + prognostication + classical CV + FHIR included) |
 | Checkpoint survives `kill -9` | `pytest python/tests/test_checkpoint.py::test_checkpoint_survives_sigkill` | ✅ pass |
 | Resume continues at next epoch | `pytest python/tests/test_trainer.py::test_resume_continues_from_next_epoch` | ✅ pass |
 | **Real-model kill/resume (CT)** | `bash scripts/verify_resume.sh ct_emphysema` | ✅ pass - "Resumed from epoch 2", epochs 1..95 contiguous |
@@ -305,7 +326,7 @@ Every row carries the commit that landed it. `—` = not yet applicable.
 | W3-11 | Kill -9 resume verification mid-run (`scripts/verify_resume.sh`) | ✅ done | `eacd50b` | 2026-11-28 | verified on ct_emphysema; re-run per model |
 | W3-12 | Export `models/ct_quant_v1.onnx` + metadata, ORT parity check | ✅ done | *(W6 commit)* | 2026-11-29 | parity **4.4e-05**, three outputs (`mask_logits`, `hu_map`, `tissue_logits`), dynamic batch |
 | W3-13 | Volume-level validation against the expert TotalSegmentator lung masks | 🟡 wip | *(W6 commit)* | 2026-11-29 | the patch-level metrics are excellent, but the sliding-window inference over-segments (up to 3.5× the expert lung volume) because the corpus only contains lung-centred patches → W3-14 |
-| W3-14 | Rebuild the corpus with **negative (non-lung) patches** + body-constrained inference, retrain | 🟡 wip | *(W6 commit)* | 2026-11-29 | the honest fix for the hallucination: the network has to learn that a patch without lung has no lung |
+| W3-14 | Rebuild the corpus with **negative (non-lung) patches** + body-constrained inference, retrain | 🟡 wip | *(W6 commit)* | 2026-11-29 | the corpus was rebuilt: **3 negative patches per volume** sampled inside the body (not air), so 4376 train / 974 val / 938 test patches over 1064 subjects (164 subjects had no usable lung at 1 mm and were skipped honestly). The retrain runs with the new `val_clinical_score` selection metric (0.5 × tissue Dice + 0.5 × lung-mask Dice) — the tissue Dice alone cannot punish a model that paints the body as lung |
 | W3-15 | External validation on COVID-19 CT (20 expert lung/infection masks) | ⬜ todo | — | — | never used for training |
 
 ### W4 — CT emphysema
@@ -349,21 +370,21 @@ Every row carries the commit that landed it. `—` = not yet applicable.
 | W6-06 | `plugins/adherence/config.yaml` + `train.py` — 100 epochs, batch 8, accum 8 | ✅ done | *(W6 commit)* | 2026-11-29 | class-weighted CE, window jitter ±0.3 s, 4-seed sweep, `eval-checkpoint` mode for the held-out subject |
 | W6-07 | 12–16 h run + kill -9 resume verification | ✅ done | *(W6 commit)* | 2026-11-29 | events: seed 21 wins (val macro-F1 **0.917**, activation F1 0.800), test subject macro-F1 **1.000**; technique: val MAE **12.29 L/min**, R² 0.667, 59.1 % within 20 % |
 | W6-08 | Export `models/adherence_v1.onnx` + metadata | ✅ done | *(W6 commit)* | 2026-11-29 | parity 4.8e-07 (events) and 0.0 (technique); the device-gain calibration factor is exposed by the plugin |
-| W6-09 | Classical CV plugin: nodule / airway / PE rules | ⬜ todo | — | — | pure Python, no DL |
-| W6-10 | Classical CV unit tests on synthetic volumes | ⬜ todo | — | — | |
+| W6-09 | Classical CV plugin: nodule / airway / PE rules | ✅ done | *(W6 commit)* | 2026-11-29 | `plugins/classical_cv/` — three analyses behind one plugin (`analysis: nodule \| airway \| embolism`): connected-component nodule detection with the Fleischner size criteria, a skeletonised airway tree with Pi10 and the wall thickness, and the RV/LV area ratio of a contrast CT. Pure Python + scipy/skimage, no weights, no GPU, no download — it is always registered |
+| W6-10 | Classical CV unit tests on synthetic volumes | ✅ done | *(W6 commit)* | 2026-11-29 | 20 tests: a sphere of a known diameter is found with the right size, a lesion below 3 mm and above 30 mm is not reported, a pleural-based lesion is rejected, an airway cylinder is measured, a non-contrast CT says why it cannot answer, and every measurement is reproducible |
 
 ### W7 — Integration
 
 | ID | Task | Status | Commit | Date | Notes |
 |---|---|---|---|---|---|
-| W7-01 | Register all 10 plugins in sidecar registry | 🟡 wip | *(W6 commit)* | 2026-11-29 | 9/10 registered (breath, cxr, spirometry, fusion, ct_emphysema, sleep_staging, ct_quant, adherence, prognostication); classical CV is still to do |
+| W7-01 | Register all 10 plugins in sidecar registry | ✅ done | *(W6 commit)* | 2026-11-29 | **10/10 registered**: breath, cxr, spirometry, fusion, ct_emphysema, sleep_staging, ct_quant, adherence, prognostication and the classical CV plugin (which has no weights and is therefore always available) |
 | W7-02 | Sidecar lazy-loading under 10 GB VRAM | ✅ done | `eacd50b` | 2026-11-28 | `ModelManager` budget + LRU + TTL; the ONNX plugins set `lazy = True` |
 | W7-03 | UI panel: CT ILD (pattern, fibrosis, lobe distribution) | ✅ done | *(W7 commit)* | 2026-11-29 | rescoped to the CT quantitative panel (W7-04): the tissue head gives normal / emphysema / ground glass / solid with the lung volume |
 | W7-04 | UI panel: CT emphysema (LAV% ×3, subtypes, distribution) | ✅ done | *(W7 commit)* | 2026-11-29 | `src/components/ClinicalResults.tsx` → `CtEmphysemaResult`: the four patterns as probability bars, the severity on the 0–5 scale, the pattern of the dominant subtype; the LAV % of the whole volume comes from the CT quantitative panel |
 | W7-05 | UI panel: sleep (hypnogram, AHI/ODI, event timeline) | ✅ done | *(W7 commit)* | 2026-11-29 | `SleepStagingResult`: the stage distribution with minutes and percentages, sleep time, efficiency and the epoch probability; **no hypnogram and no AHI/ODI** — the Sleep-EDF cohort has no respiratory or arousal annotations, so an AHI would be fabricated |
 | W7-06 | UI panel: prognostication (risk scores, survival curves) | ✅ done | *(W7 commit)* | 2026-11-29 | `PrognosticationResult`: the risk score, the risk band, the 1/2/5-year survival estimate, both model risks and the clinical values the model actually used; the clinical input form (`ClinicalOptions.tsx`) sends the age, sex, stage and T/N stage |
 | W7-07 | UI panel: adherence (actuation rate, technique trend) | ✅ done | *(W7 commit)* | 2026-11-29 | `AdherenceResult`: detected vs taken doses, the technique score, the peak flow, the event counts and the warnings; the device-gain calibration is an input of the panel |
-| W7-08 | FHIR mapping for all new modalities | ✅ done | *(W6 commit)* | 2026-11-29 | `plugins/fhir_export.py` → `_ct_emphysema_observations`, `_ct_quant_observations`, `_sleep_staging_observations`, new modality coding + RAD/PULM categories, conclusion text and codes; 6 new tests |
+| W7-08 | FHIR mapping for all new modalities | ✅ done | *(W6 commit)* | 2026-11-29 | `plugins/fhir_export.py` → `_ct_emphysema_observations`, `_ct_quant_observations`, `_sleep_staging_observations`, `_adherence_observations`, `_prognostication_observations`, `_classical_cv_observations`, new modality coding + RAD/PULM categories, conclusion text and codes; **12 tests** — every modality that the sidecar can run now has an Observation builder |
 | W7-09 | Batch CLI support for all modalities | ✅ done | *(W7 commit)* | 2026-11-29 | `scripts/stethos_batch.py` — `--input-dir --output-dir --modality --format`; one JSON per study, a `summary.csv`, a `summary.json` and (with `--format fhir`) a FHIR bundle per study; verified on three synthetic CT slices (3/3 ok, 4 FHIR resources per bundle) |
 | W7-10 | Air-gapped end-to-end test (install → patient → study → AI → FHIR → report) | ⬜ todo | — | — | |
 | W7-11 | Model cards for all 10 models | ✅ done | *(W7 commit)* | 2026-11-29 | `MODEL_CARDS.md` is **generated** by `scripts/generate_model_cards.py` from the metadata sidecars (11 cards: 6 ONNX + the 5 legacy `.pt` models), so a card cannot drift away from the shipped weights; the five legacy cards state plainly that they were trained on synthetic data and carry no clinical validation |
@@ -371,7 +392,8 @@ Every row carries the commit that landed it. `—` = not yet applicable.
 | W7-13 | Accessibility pass (keyboard, focus, contrast) on new panels | 🟡 wip | *(W7 commit)* | 2026-11-29 | every new input has a `<label for>`, the file extensions are text (not only a colour), the result values use the existing `--text` / `--text-muted` tokens; a full screen-reader pass is still to do |
 | W7-14 | Performance pass (no UI stall on inference) | ✅ done | *(W7 commit)* | 2026-11-29 | the CT quantitative inference takes minutes on the CPU, so the panel shows the spinner state and the result arrives through the same asynchronous `invoke` path as every other modality — the UI thread is never blocked |
 | W7-15 | `npx tsc --noEmit` + `npm run build` green | ✅ done | *(W7 commit)* | 2026-11-29 | `tsc --noEmit` clean, `vite build` green (932 kB / 247 kB gzip) |
-| W7-16 | Python test suite green (`pytest python/tests`) | ✅ done | *(W6 commit)* | 2026-11-29 | 60 passed, 0 failed |
+| W7-16 | Python test suite green (`pytest python/tests`) | ✅ done | *(W6 commit)* | 2026-11-29 | **116 passed, 0 failed** |
+| W7-17 | UI panel: the rule-based CT measurements | ✅ done | *(W6 commit)* | 2026-11-29 | `ClassicalCvResult` in `ClinicalResults.tsx`: the nodule list with the size, the attenuation and the border contact; Pi10 and the wall thickness; the RV/LV ratio with the reason when the scan is not a contrast CT. The panel says in plain words that these are measurements and not predictions, and the history, the report and the session dashboard carry the same line |
 
 ### W8 — Release
 
@@ -379,7 +401,7 @@ Every row carries the commit that landed it. `—` = not yet applicable.
 |---|---|---|---|---|---|
 | W8-01 | Linux CPU installers (.deb/.rpm/.AppImage) | ✅ done | `4d45756` | 2026-11-28 | run `46173705269`: Linux CPU leg green (AppImage + deb + rpm) |
 | W8-02 | Linux CUDA installer variant | ✅ done | `5ce5b38` | 2026-11-29 | **green in run `46177943560`** after the CUDA toolkit was dropped (the cu121 torch wheel bundles its own runtime) and the duplicate sidecar copies were removed |
-| W8-03 | Linux ROCm installer variant | 🟡 wip | *(W3 commit)* | 2026-11-29 | the jammy suite installs now; the remaining break was Ubuntu's own ROCm 5.x packages (`rocminfo 5.0.0-1`) winning over AMD's `1.0.0.60100-82~22.04` and breaking the strict pins inside `rocm-utils` → apt preferences pin the AMD repo |
+| W8-03 | Linux ROCm installer variant | ✅ done | *(W8 commit)* | 2026-11-29 | **run `46235518286` is green on all five legs.** The apt preferences pin did fix the break: the ROCm leg now installs AMD's `rocminfo 1.0.0.60100-82~22.04` and `hip-runtime-amd 6.1.40091.60100-82~22.04` instead of Ubuntu jammy's ROCm 5.x, and the strict pins inside `rocm-utils` resolve |
 | W8-04 | Windows CPU installers (.msi/.exe NSIS) | ✅ done | `4bffe75` | 2026-11-28 | **green in run `46173705269`** after the `shell: bash` fix |
 | W8-05 | macOS arm64 app + dmg | ✅ done | `4d45756` | 2026-11-28 | run `46173705269`: macOS leg green |
 | W8-06 | Notarisation (macOS) + code signing (Windows) | ⬜ todo | — | — | |
@@ -393,6 +415,7 @@ Every row carries the commit that landed it. `—` = not yet applicable.
 | W8-14 | CI disk-budget guard (fail early when the runner disk is too small) | ⬜ todo | — | — | the CUDA leg died inside linuxdeploy with no useful error |
 | W8-15 | The model manager must request the **ROCm** execution provider | ✅ done | *(W3 commit)* | 2026-11-29 | `plugins/base/model_manager.py` only asked for `CUDAExecutionProvider`, so an AMD build silently fell back to the CPU |
 | W8-16 | The release assets of the three Linux variants must not overwrite each other | ✅ done | *(W8 commit)* | 2026-11-29 | the publish job merges all artifact folders into one directory and the CPU, CUDA and ROCm legs produced the same file names — the last one to finish won. The installers now carry the variant suffix (`…_amd64-cuda.deb`), and the one-line installer skips every asset whose name contains `cuda` or `rocm` |
+| W8-17 | The sidecar's numpy / tifffile pair must not drift apart | ✅ done | *(W6 commit)* | 2026-11-29 | tifffile 2026.9+ calls `ndarray.reshape(shape, copy=False)`, which only exists from numpy 2.1 onwards. With numpy 1.26 the TIFF reader of the CT emphysema plugin dies with *"this function got an unexpected keyword argument 'copy'"* — the test suite caught it. `requirements-sidecar-base.txt` now pins `numpy>=2.1,<3` and `tifffile>=2026.1.14` together |
 
 ---
 
@@ -609,3 +632,4 @@ epoch sequence is not contiguous.
 | 2026-11-29 | Plan v1.7 — the CT quantitative model finished its 100-epoch run (val tissue Dice 0.833) and was exported; the NSCLC survival model was finalised and exported (**CV C-index 0.592 ± 0.042** after fixing the missing-age handling and dropping to the seven established prognostic factors); a volume-level validation exposed the CT model's over-segmentation (lung-centred patches only) → the corpus rebuild with negative patches is now W3-14 | *(W6 commit)* |
 | 2026-11-29 | Plan v1.8 — W7 integration: the five clinical workstations got their UI panels (with the clinical input forms), `stethos-batch` runs any modality over a folder of studies, `MODEL_CARDS.md` is generated from the shipped weights, and the front end compiles and builds clean | *(W7 commit)* |
 | 2026-11-29 | Plan v1.9 — W8 documentation: the README was rewritten (what is validated and what is not, the quickstart, the batch CLI), `docs/TROUBLESHOOTING.md` documents the nine real failure modes, the one-line installer now resolves its asset through the GitHub Releases API (**no HuggingFace link is left in the repository**) and the release job stops the three Linux variants from overwriting each other's installers | *(W8 commit)* |
+| 2026-11-29 | Plan v1.10 — W6 classical CV: the three CT findings that did not fit into 12 GB of VRAM (nodules, airways, pulmonary embolism) are now rule-based analyses with their own plugin, 20 unit tests on synthetic volumes with a known answer, a UI panel and FHIR observations. The FHIR export grew the three missing modalities (adherence, prognostication, classical CV). **The ROCm installer leg is green** — run `46235518286` passed on all five platforms. The CT quantitative corpus was rebuilt with three negative patches per volume and the retrain runs with the new `val_clinical_score` selection metric. The numpy/tifffile pair is pinned together after the test suite caught an incompatible TIFF reader | *(W6 commit)* |

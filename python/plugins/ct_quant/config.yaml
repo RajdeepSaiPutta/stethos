@@ -40,8 +40,17 @@ log_every: 20
 use_tensorboard: true
 device: auto
 
-# The headline metric: the macro Dice over the four parenchymal tissue
-# classes, read off the predicted attenuation with the clinical HU
-# thresholds. The HU error (val_hu_mae) is logged alongside it.
-metric: val_tissue_dice
+# The checkpoint is selected on the *clinical* score instead of the tissue
+# Dice alone:
+#   0.5 * tissue Dice + 0.5 * lung-mask Dice
+# The tissue Dice cannot punish a model that paints the body as lung — the
+# first corpus was built from lung-centred patches only, so the model never
+# saw a negative and hallucinated lung on a whole-volume sliding-window run
+# (10664 ml against an expert 7400 ml). The corpus now carries three
+# negative (non-lung) patches per volume and the selection metric weighs
+# the segmentation as well.
+#
+# The tissue Dice, the HU error and the clinical errors (LAV %, GG %, mean
+# HU, lung volume) are all logged alongside it.
+metric: val_clinical_score
 metric_mode: max

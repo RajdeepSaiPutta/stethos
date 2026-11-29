@@ -117,6 +117,7 @@ export function ModalityPanel({ modality, icon: Icon, title, description, result
     sleep_staging: ['edf', 'csv', 'npy'],
     adherence: ['wav', 'mp3', 'flac', 'npy'],
     prognostication: ['nii', 'gz', 'npy', 'dcm', 'dicom', 'zip'],
+    classical_cv: ['nii', 'gz', 'npy', 'dcm', 'dicom'],
   }
   const extOf = (name: string) => name.slice(name.lastIndexOf('.') + 1).toLowerCase()
   const isAllowedName = useCallback(
@@ -336,6 +337,7 @@ export function ModalityPanel({ modality, icon: Icon, title, description, result
       case 'sleep_staging':
       case 'adherence':
       case 'prognostication':
+      case 'classical_cv':
         return <ClinicalResult modality={modality} result={result} />
 
       default:

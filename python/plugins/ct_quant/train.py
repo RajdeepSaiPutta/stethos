@@ -220,6 +220,14 @@ class CTQuantTrainer(BaseTrainer):
         metrics["tissue_dice"] = float(
             np.mean([metrics[f"dice_{name}"] for name in TISSUE_NAMES[1:]])
         )
+        # The checkpoint selection metric. The tissue Dice alone is not
+        # enough: a model that paints the whole body as lung gets a
+        # perfect tissue score on the false positives and hallucinates
+        # three times the lung volume on a sliding-window run. The clinical
+        # score therefore weighs the lung segmentation against the tissue
+        # classification, so a false positive costs as much as a wrong
+        # tissue label.
+        metrics["clinical_score"] = 0.5 * metrics["tissue_dice"] + 0.5 * metrics["seg_dice"]
         if hu_errors:
             errors = np.concatenate(hu_errors)
             metrics["hu_mae"] = float(errors.mean())

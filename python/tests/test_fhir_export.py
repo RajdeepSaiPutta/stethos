@@ -124,6 +124,148 @@ def test_the_local_code_system_is_declared():
     assert "/" in LOCAL_CODE_SYSTEM
 
 
+def test_adherence_becomes_observations():
+    result = {
+        "success": True,
+        "results": {
+            "adherence_status": "moderate",
+            "doses_detected": 8,
+            "doses_taken": 5,
+            "mean_peak_flow_lpm": 42.5,
+        },
+    }
+    output = export_fhir_from_stethos("PAT-6", {"adherence": result})
+    observations = _observations(output["bundle"])
+    codes = set()
+    for observation in observations:
+        codes |= _codes(observation)
+
+    assert LOCAL_CODES.ADHERENCE_DOSES_DETECTED in codes
+    assert LOCAL_CODES.ADHERENCE_DOSES_TAKEN in codes
+    assert LOCAL_CODES.ADHERENCE_PEAK_FLOW in codes
+
+    taken = next(o for o in observations if LOCAL_CODES.ADHERENCE_DOSES_TAKEN in _codes(o))
+    assert taken["valueQuantity"]["value"] == pytest.approx(5.0)
+
+
+def test_prognostication_becomes_observations():
+    result = {
+        "success": True,
+        "results": {
+            "risk_band": "high",
+            "risk_score": 1.234,
+            "survival_probability": {"1_year": 0.41, "2_year": 0.22, "5_year": 0.08},
+        },
+    }
+    output = export_fhir_from_stethos("PAT-7", {"prognostication": result})
+    observations = _observations(output["bundle"])
+    codes = set()
+    for observation in observations:
+        codes |= _codes(observation)
+
+    assert LOCAL_CODES.PROGNOSTICATION_RISK_SCORE in codes
+    assert LOCAL_CODES.PROGNOSTICATION_SURVIVAL in codes
+
+    score = next(o for o in observations if LOCAL_CODES.PROGNOSTICATION_RISK_SCORE in _codes(o))
+    assert score["valueQuantity"]["value"] == pytest.approx(1.234)
+
+    # Three horizons -> three survival observations.
+    survival = [o for o in observations if LOCAL_CODES.PROGNOSTICATION_SURVIVAL in _codes(o)]
+    assert len(survival) == 3
+    values = sorted(o["valueQuantity"]["value"] for o in survival)
+    assert values == pytest.approx([8.0, 22.0, 41.0])
+
+
+def test_the_classical_cv_measurements_become_observations():
+    result = {
+        "success": True,
+        "results": {
+            "analysis": "nodule",
+            "nodule_count": 2,
+            "nodules": [
+                {"diameter_mm": 8.4, "mean_hu": 42.0, "volume_ml": 310.0},
+                {"diameter_mm": 4.1, "mean_hu": 12.0, "volume_ml": 36.0},
+            ],
+        },
+    }
+    output = export_fhir_from_stethos("PAT-8", {"classical_cv": result})
+    observations = _observations(output["bundle"])
+    codes = set()
+    for observation in observations:
+        codes |= _codes(observation)
+
+    assert LOCAL_CODES.CLASSICAL_NODULE_COUNT in codes
+    assert LOCAL_CODES.CLASSICAL_NODULE_DIAMETER in codes
+
+    count = next(o for o in observations if LOCAL_CODES.CLASSICAL_NODULE_COUNT in _codes(o))
+    assert count["valueQuantity"]["value"] == pytest.approx(2.0)
+
+    # One observation per nodule, and the diameters are kept.
+    diameters = sorted(
+        o["valueQuantity"]["value"]
+        for o in observations
+        if LOCAL_CODES.CLASSICAL_NODULE_DIAMETER in _codes(o)
+    )
+    assert diameters == pytest.approx([4.1, 8.4])
+
+
+def test_the_airway_measurement_becomes_observations():
+    result = {
+        "success": True,
+        "results": {
+            "analysis": "airway",
+            "pi10": 4.3,
+            "wall_thickness_mm": 1.2,
+            "bronchiectasis_criterion_met": True,
+        },
+    }
+    output = export_fhir_from_stethos("PAT-9", {"classical_cv": result})
+    observations = _observations(output["bundle"])
+    codes = set()
+    for observation in observations:
+        codes |= _codes(observation)
+
+    assert LOCAL_CODES.CLASSICAL_PI10 in codes
+    assert LOCAL_CODES.CLASSICAL_AIRWAY_WALL in codes
+
+
+def test_the_rv_lv_ratio_becomes_an_observation():
+    result = {
+        "success": True,
+        "results": {
+            "analysis": "embolism",
+            "rv_lv_ratio": 1.24,
+            "rv_overloaded": True,
+            "threshold": 1.0,
+        },
+    }
+    output = export_fhir_from_stethos("PAT-10", {"classical_cv": result})
+    observations = _observations(output["bundle"])
+    ratio = next(
+        o for o in observations if LOCAL_CODES.CLASSICAL_RV_LV_RATIO in _codes(o)
+    )
+    assert ratio["valueQuantity"]["value"] == pytest.approx(1.24)
+
+
+def test_a_failed_classical_cv_analysis_produces_no_observation():
+    """The RV/LV ratio of a non-contrast CT is null - it must not be written
+    as a zero."""
+    result = {
+        "success": True,
+        "results": {
+            "analysis": "embolism",
+            "rv_lv_ratio": None,
+            "reason": "no contrast-enhanced blood pool found",
+        },
+    }
+    output = export_fhir_from_stethos("PAT-11", {"classical_cv": result})
+    observations = _observations(output["bundle"])
+    codes = set()
+    for observation in observations:
+        codes |= _codes(observation)
+    assert LOCAL_CODES.CLASSICAL_RV_LV_RATIO not in codes
+
+
 def test_the_bundle_is_a_valid_fhir_bundle():
     output = export_fhir_from_stethos(
         "PAT-4",

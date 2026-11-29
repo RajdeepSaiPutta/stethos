@@ -18,6 +18,7 @@ const MODALITY_LABEL: Record<string, string> = {
   sleep_staging: 'sleep staging',
   adherence: 'inhaler adherence',
   prognostication: 'survival prognosis',
+  classical_cv: 'ct measurements',
 }
 
 // chronological local history of every inference run recorded in this

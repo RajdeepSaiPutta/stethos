@@ -15,6 +15,7 @@ export interface ClinicalOptionState {
   t_stage: string
   n_stage: string
   calibration: string
+  analysis: string
 }
 
 export const EMPTY_CLINICAL_OPTIONS: ClinicalOptionState = {
@@ -24,6 +25,7 @@ export const EMPTY_CLINICAL_OPTIONS: ClinicalOptionState = {
   t_stage: '',
   n_stage: '',
   calibration: '1.0',
+  analysis: 'nodule',
 }
 
 const STAGES = ['I', 'II', 'III', 'IV', '']
@@ -44,6 +46,9 @@ export function toOptionPayload(
   if (modality === 'adherence') {
     const value = Number(state.calibration)
     if (isFinite(value) && value > 0) payload.calibration = value
+  }
+  if (modality === 'classical_cv') {
+    if (state.analysis.trim()) payload.analysis = state.analysis.trim()
   }
   return payload
 }
@@ -146,6 +151,33 @@ export function ClinicalOptionsForm({
           <p className="text-[10.5px] text-[var(--text-faint)] flex-1 min-w-[220px]">
             The peak-flow estimate is proportional to the microphone gain. Use 1.0 for an
             uncalibrated recording — the result then says so.
+          </p>
+        </div>
+      </div>
+    )
+  }
+
+  if (modality === 'classical_cv') {
+    return (
+      <div className="w-full mt-3 panel p-3 animate-fade-in">
+        <p className="section-title mb-2">analysis</p>
+        <div className="flex items-end gap-2 flex-wrap">
+          <div className="w-56">
+            <label className="label" htmlFor="classical-analysis">measurement</label>
+            <select
+              id="classical-analysis"
+              className="input"
+              value={state.analysis}
+              onChange={set('analysis')}
+            >
+              <option value="nodule">pulmonary nodules</option>
+              <option value="airway">airway tree</option>
+              <option value="embolism">RV/LV ratio</option>
+            </select>
+          </div>
+          <p className="text-[10.5px] text-[var(--text-faint)] flex-1 min-w-[220px]">
+            These are measurements, not predictions: every finding carries the number it
+            was derived from, so it can be checked against the images.
           </p>
         </div>
       </div>
