@@ -6,7 +6,14 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
 import { analyseManeuver, type FlowSample, type Maneuver } from '../spirometry/flow.ts'
-import { buildSpirometryRecord, summariseSession } from './session.ts'
+import {
+  buildSpirometryRecord,
+  coachingLine,
+  currentEffort,
+  summariseSession,
+  trailingQuiet,
+  NOISE_FLOOR,
+} from './session.ts'
 
 const RATE = 100
 
@@ -97,5 +104,90 @@ describe('buildSpirometryRecord', () => {
     const record = buildSpirometryRecord(summariseSession([maneuverOf()]), {})
     assert.equal(record.age, null)
     assert.ok(record.parameters)
+  })
+})
+
+describe('the live coaching', () => {
+  /** A quiet stretch followed by an expiration. */
+  function session(): FlowSample[] {
+    const samples: FlowSample[] = []
+    for (let i = 0; i < 100; i += 1) {
+      samples.push({ t: i / RATE, flow: 0 })
+    }
+    for (const sample of expiration(8, 0.25)) {
+      samples.push({ t: 1 + sample.t, flow: sample.flow })
+    }
+    return samples
+  }
+
+  /**
+   * The capture as it is seen while the patient is blowing: the first
+   * `seconds` of the expiration after the quiet stretch.
+   */
+  function whileBlowing(samples: FlowSample[], seconds: number): FlowSample[] {
+    const start = 100
+    const end = Math.min(samples.length, start + Math.round(seconds * RATE))
+    return samples.slice(0, end)
+  }
+
+  it('tells the technician to press start before anything else', () => {
+    const line = coachingLine([], [], 0)
+    assert.match(line, /Start/)
+  })
+
+  it('tells the patient to breathe in when the flow is negative', () => {
+    const line = coachingLine([{ t: 0, flow: -2 }], [{ t: 0, flow: -2 }], 0)
+    assert.match(line, /Breathe in/)
+  })
+
+  it('tells the patient to blow out hard in the first moment of the effort', () => {
+    const samples = whileBlowing(session(), 0.1)
+    const line = coachingLine(samples, currentEffort(samples), 0)
+    assert.match(line, /hard and fast/)
+  })
+
+  it('keeps telling the patient to go on while the effort lasts', () => {
+    const samples = whileBlowing(session(), 0.8)
+    const line = coachingLine(samples, currentEffort(samples), 0)
+    assert.match(line, /Keep going/)
+  })
+
+  it('asks for more efforts after the first one', () => {
+    const samples = session()
+    const line = coachingLine(samples, currentEffort(samples), 1)
+    assert.match(line, /two more efforts/)
+  })
+
+  it('finds the effort that is running, not the whole session', () => {
+    const samples = session()
+    const effort = currentEffort(samples)
+    // The quiet stretch before the blow is not part of the effort.
+    assert.ok(effort.length > 0)
+    assert.ok(effort[0].flow > NOISE_FLOOR)
+    assert.ok(effort.length < samples.length)
+  })
+
+  it('stops the effort when the signal goes quiet again', () => {
+    const samples = session()
+    const last = samples[samples.length - 1].t
+    const quiet: FlowSample[] = []
+    for (let i = 0; i < 50; i += 1) {
+      quiet.push({ t: last + 0.01 + i / RATE, flow: 0 })
+    }
+    const effort = currentEffort([...samples, ...quiet])
+    // The quiet samples are not part of the effort any more.
+    assert.ok(effort.every((sample) => sample.flow > NOISE_FLOOR))
+    assert.ok(trailingQuiet([...samples, ...quiet]) > 0.4)
+  })
+
+  it('measures the quiet time at the end of the capture', () => {
+    assert.equal(trailingQuiet([]), 0)
+    // A capture that is nothing but noise has no active sample at all.
+    const quiet: FlowSample[] = []
+    for (let i = 0; i < 50; i += 1) {
+      quiet.push({ t: i / RATE, flow: 0 })
+    }
+    assert.ok(trailingQuiet(quiet) > 0.4)
+    assert.deepEqual(currentEffort(quiet), [])
   })
 })

@@ -10,10 +10,17 @@
 import {
   bestManeuverParameters,
   checkRepeatability,
+  type FlowSample,
   type Maneuver,
   type ManeuverGrade,
   type Repeatability,
 } from './flow.ts'
+
+/** The noise floor of the flow signal, L/s. */
+export const NOISE_FLOOR = 0.1
+
+/** The quiet time that ends an effort, seconds. */
+export const QUIET_SEC = 0.2
 
 export interface ManeuverRecord {
   index: number
@@ -158,6 +165,70 @@ export function buildSpirometryRecord(
     note:
       'Measured with the stethos live spirometry session. The obstruction pattern and the predicted values come from a model trained on synthetic pulmonary function traces and are not clinically validated.',
   }
+}
+
+/** The quiet time at the end of the capture, in seconds. */
+export function trailingQuiet(samples: FlowSample[]): number {
+  if (!samples.length) return 0
+  let lastActive = samples.length - 1
+  while (lastActive >= 0 && samples[lastActive].flow <= NOISE_FLOOR) lastActive -= 1
+  if (lastActive < 0) return samples[samples.length - 1].t - samples[0].t
+  return samples[samples.length - 1].t - samples[lastActive].t
+}
+
+/**
+ * The samples of the effort that is running right now.
+ *
+ * An effort is a run of active samples: it starts after a pause and it
+ * ends when the signal goes quiet again.  The coaching needs this
+ * window, because it has to know how long the patient has been blowing
+ * - the whole session would say "keep going" from the first second, and
+ * it would keep saying it after the effort is over.
+ */
+export function currentEffort(samples: FlowSample[]): FlowSample[] {
+  if (!samples.length) return []
+  // The last sample that is not noise.  The signal can have gone quiet
+  // again by the time the technician reads the line, so the search
+  // starts at the end of the capture and walks backwards.
+  let lastActive = samples.length - 1
+  while (lastActive >= 0 && samples[lastActive].flow <= NOISE_FLOOR) lastActive -= 1
+  if (lastActive < 0) return []
+  // Now walk back to the beginning of that run.
+  let start = lastActive
+  while (start > 0 && samples[start - 1].flow > NOISE_FLOOR) start -= 1
+  return samples.slice(start, lastActive + 1)
+}
+
+/**
+ * What to tell the patient right now.
+ *
+ * The technician reads this out loud while the patient blows, so it has
+ * to be short and it has to be right.
+ */
+export function coachingLine(
+  samples: FlowSample[],
+  effort: FlowSample[],
+  maneuverCount: number,
+): string {
+  if (!samples.length) {
+    return 'Press Start, then have the patient sit up, seal their lips around the mouthpiece and breathe in fully.'
+  }
+  const last = samples[samples.length - 1]
+
+  if (last.flow < -0.3) {
+    return 'Breathe in... fill your lungs completely.'
+  }
+  if (last.flow > NOISE_FLOOR && effort.length > 1) {
+    const elapsed = effort[effort.length - 1].t - effort[0].t
+    if (elapsed < 0.4) {
+      return 'Blow out as hard and fast as you can — now!'
+    }
+    return 'Keep going, keep going...'
+  }
+  if (maneuverCount === 0) {
+    return 'Breathe in and out slowly. When you are ready, take a full breath in and blow out hard.'
+  }
+  return 'Well done. Breathe in again and give me two more efforts.'
 }
 
 function round(value: number, digits: number): number {

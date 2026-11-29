@@ -2,14 +2,17 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Activity, Check, FileUp, Play, Square, Usb, X } from 'lucide-react'
 
 import {
-  analyseManeuver,
   detectManeuvers,
   type FlowSample,
   type Maneuver,
 } from '../lib/spirometry/flow.ts'
 import {
   buildSpirometryRecord,
+  coachingLine,
+  currentEffort,
   summariseSession,
+  trailingQuiet,
+  QUIET_SEC,
   type PatientInfo,
 } from '../lib/spirometry/session.ts'
 import {
@@ -21,11 +24,6 @@ import {
   type PortInfo,
 } from '../lib/device/flowSource.ts'
 import { DEMO_PORT } from '../lib/device/deviceConstants.ts'
-
-/** The noise floor of the flow signal, L/s. */
-const NOISE_FLOOR = 0.1
-/** The quiet time that ends an effort, seconds. */
-const QUIET_SEC = 0.2
 
 type Mode = 'device' | 'demo' | 'replay'
 
@@ -243,7 +241,12 @@ export function SpirometrySession({
   }, [mode, onSave, patient, settings.port, summary])
 
   const coaching = useMemo(
-    () => coachingLine(samplesRef.current, live, maneuvers.length),
+    () =>
+      coachingLine(
+        samplesRef.current,
+        currentEffort(samplesRef.current),
+        maneuvers.length,
+      ),
     [live, maneuvers.length, sampleCount],
   )
 
@@ -703,41 +706,4 @@ function LoopChart({ shape }: { shape: LoopShape }) {
   )
 }
 
-/** The quiet time at the end of the capture, in seconds. */
-function trailingQuiet(samples: FlowSample[]): number {
-  if (!samples.length) return 0
-  let lastActive = samples.length - 1
-  while (lastActive >= 0 && samples[lastActive].flow <= NOISE_FLOOR) lastActive -= 1
-  if (lastActive < 0) return samples[samples.length - 1].t - samples[0].t
-  return samples[samples.length - 1].t - samples[lastActive].t
-}
-
-/** What to tell the patient right now. */
-function coachingLine(samples: FlowSample[], live: LoopShape, maneuverCount: number): string {
-  if (!samples.length) {
-    return 'Press Start, then have the patient sit up, seal their lips around the mouthpiece and breathe in fully.'
-  }
-  const last = samples[samples.length - 1]
-  const liveManeuver = live.volumes.length
-    ? analyseManeuver(
-        samples.slice(-Math.max(2, samples.length)),
-        [],
-        0,
-      )
-    : null
-
-  if (last.flow < -0.3) {
-    return 'Breathe in... fill your lungs completely.'
-  }
-  if (last.flow > NOISE_FLOOR) {
-    const elapsed = liveManeuver ? liveManeuver.endTime - liveManeuver.startTime : 99
-    if (elapsed < 0.4) {
-      return 'Blow out as hard and fast as you can — now!'
-    }
-    return 'Keep going, keep going...'
-  }
-  if (maneuverCount === 0) {
-    return 'Breathe in and out slowly. When you are ready, take a full breath in and blow out hard.'
-  }
-  return 'Well done. Breathe in again and give me two more efforts.'
-}
+/** The flow-volume loop, drawn as it is measured. */
