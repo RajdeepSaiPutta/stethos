@@ -517,7 +517,14 @@ class CheckpointManager:
             resolved = pointer
         if resolved.exists():
             return resolved
-        # Broken symlink or missing target - fall back to the newest epoch file.
+        # Broken symlink or missing target. The newest epoch file is the
+        # closest thing to the intent, but the pointer itself is broken and
+        # that has to be visible in the log.
+        logger.warning(
+            "The pointer %s points at %s, which does not exist",
+            pointer,
+            resolved,
+        )
         epochs = self.list_epoch_files()
         return epochs[-1] if epochs else None
 
@@ -560,18 +567,28 @@ class CheckpointManager:
 
         The checkpoint referenced by ``best.pt`` is never removed, even when it
         falls outside the retention window.
+
+        The comparison is made on the **resolved** paths: the epoch files are
+        listed the way the run directory was given (often relative, e.g.
+        ``../runs/ct_quant``), while a pointer resolves to an absolute path.
+        Comparing the two as they are would delete the best checkpoint of
+        every run that was started from a relative directory - and leave a
+        broken ``best.pt`` behind.
         """
         epoch_files = self.list_epoch_files()
         if len(epoch_files) <= self.max_keep:
             return []
-        keep = set(epoch_files[-self.max_keep :])
+        keep = {path.resolve() for path in epoch_files[-self.max_keep :]}
         best_source = self.resolve_pointer(self.best_path)
         if best_source is not None:
-            keep.add(best_source)
+            keep.add(best_source.resolve())
+        latest_source = self.resolve_pointer(self.latest_path)
+        if latest_source is not None:
+            keep.add(latest_source.resolve())
 
         removed: List[Path] = []
         for path in epoch_files:
-            if path in keep:
+            if path.resolve() in keep:
                 continue
             try:
                 path.unlink()

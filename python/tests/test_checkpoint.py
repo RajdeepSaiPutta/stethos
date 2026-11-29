@@ -106,6 +106,32 @@ def test_prune_keeps_last_k_and_best(tmp_path):
     mgr.release()
 
 
+def test_prune_keeps_the_best_checkpoint_of_a_relative_run(tmp_path, monkeypatch):
+    """A run started from a relative directory keeps its best checkpoint.
+
+    The epoch files are then listed under a relative path while a pointer
+    resolves to an absolute one. The pruning used to compare the two as
+    they were, which deleted the best checkpoint of every run that was
+    started with a relative ``--run-dir`` and left a broken ``best.pt``
+    behind.
+    """
+    monkeypatch.chdir(tmp_path)
+    mgr = CheckpointManager(Path("relative-run"), max_keep=2, config={}, commit="test")
+    model = TinyModel()
+    state = {"model_state_dict": model.state_dict()}
+
+    for epoch in range(1, 6):
+        mgr.save(epoch=epoch, state=state, metric=float(epoch), is_best=(epoch == 2))
+
+    names = sorted(p.name for p in mgr.list_epoch_files())
+    assert names == ["ep0002.pt", "ep0004.pt", "ep0005.pt"]
+    assert (tmp_path / "relative-run" / "checkpoints" / "ep0002.pt").exists()
+    assert mgr.resolve_pointer(mgr.best_path) is not None
+    assert mgr.load_best()["metric"] == pytest.approx(2.0)
+
+    mgr.release()
+
+
 def test_no_temp_files_left_behind(tmp_path):
     mgr = _make_manager(tmp_path)
     model = TinyModel()
