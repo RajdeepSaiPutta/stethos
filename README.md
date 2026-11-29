@@ -40,8 +40,9 @@ it **conducts the test**:
 - a spirometer that is plugged into the machine is read over the serial
   port (the protocol is in [`docs/SPIROMETRY_DEVICES.md`](docs/SPIROMETRY_DEVICES.md));
 - a flow file that was recorded earlier can be played back, and there is a
-  synthetic test signal so the whole workflow can be tried out without any
-  hardware;
+  synthetic test signal — **three** forced expirations, so the repeatability
+  rule of the standard can actually be tried out — so the whole workflow can
+  be exercised without any hardware;
 - every forced expiration is found and **graded the way the ATS/ERS 2019
   standard says** (A–F, with the back-extrapolated volume), the artefacts
   in the signal are reported, and the repeatability of the session is
@@ -49,6 +50,10 @@ it **conducts the test**:
   within 150 mL, the two best ratios within 0.05);
 - the technician accepts or rejects each effort, and the best accepted
   effort is the one that is reported.
+
+The panel shows the **measured** values ("measured at the spirometer") and
+the estimate of the model ("the model's estimate (not measured)") in two
+separate blocks, so the two can never be mistaken for one another.
 
 The **numbers are measured**; the obstruction pattern and the GOLD stage
 come from a model that was trained on synthetic traces and is **not
@@ -166,6 +171,18 @@ npm run test:frontend # the unit tests of the pure formatters
 a fixture result. It is a development page — it is not part of the shipped
 bundle — and it is the fastest way to look at the layout, the empty states
 and the accessibility tree of a panel without a sidecar or a patient.
+
+The dev server talks to the sidecar over its **own local HTTP API**
+(`http://127.0.0.1:8765`), so start it yourself and the browser preview
+runs the real inferences:
+
+```bash
+cd python && python3 -m uvicorn api.main:app --host 127.0.0.1 --port 8765
+```
+
+Nothing leaves the machine: the address is always the loopback. In the
+packaged app the sidecar is started by the shell itself and reached through
+it — the front end asks which of the two it is in before every call.
 
 ## Build from source
 

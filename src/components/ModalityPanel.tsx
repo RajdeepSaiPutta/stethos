@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
-import { Upload, Loader2, Download, Edit } from 'lucide-react'
+import { Upload, Loader2, Download, Edit, Radio } from 'lucide-react'
 import { ConfidenceBadge } from './ConfidenceBadge'
 import { Xray3DViewer } from './Xray3DViewer'
 import { SpirometryRecorder } from './SpirometryRecorder'
@@ -236,6 +236,14 @@ export function ModalityPanel({ modality, icon: Icon, title, description, result
     const r = result.results
     if (!r) return null
 
+    // The spirometry panel shows two different sets of numbers: the
+    // ones the spirometer measured and the ones the model's regression
+    // head produced.  Only the first ones are measurements.
+    const measuredValues = (r.measured_values ?? {}) as Record<string, number>
+    const predictedValues = (r.predicted_values ?? {}) as Record<string, number>
+    const hasMeasured = Object.keys(measuredValues).length > 0
+    const hasPredicted = Object.keys(predictedValues).length > 0
+
     switch (modality) {
       case 'breath':
         return (
@@ -338,14 +346,57 @@ export function ModalityPanel({ modality, icon: Icon, title, description, result
                 </span>
               )}
             </div>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-px" style={{ background: 'var(--border-soft)', border: '1px solid var(--border-soft)' }}>
-              {Object.entries(r.predicted_values || {}).map(([k, v]) => (
-                <div key={k} className="bg-[var(--panel)] p-2.5">
-                  <p className="text-[9.5px] uppercase tracking-wider text-[var(--text-faint)]">{k}</p>
-                  <p className="mono text-[13px] text-white mt-0.5">{typeof v === 'number' ? v.toFixed(2) : String(v)}</p>
+
+            {/* The numbers the spirometer measured.
+             *
+             * They come first and they carry the biggest type: the
+             * values the model's regression head produced are a
+             * different thing entirely, and a reader must never take
+             * them for the measurement. */}
+            {hasMeasured && (
+              <section aria-label="Measured values">
+                <h4 className="text-[10px] uppercase tracking-wider text-[var(--text-faint)] mb-1.5">
+                  measured at the spirometer
+                </h4>
+                <div
+                  className="grid grid-cols-2 sm:grid-cols-4 gap-px"
+                  style={{ background: 'var(--border-soft)', border: '1px solid var(--border-soft)' }}
+                >
+                  {Object.entries(measuredValues).map(([k, v]) => (
+                    <div key={k} className="bg-[var(--panel)] p-2.5">
+                      <p className="text-[9.5px] uppercase tracking-wider text-[var(--text-faint)]">{k}</p>
+                      <p className="mono text-[15px] text-white mt-0.5">
+                        {typeof v === 'number' ? v.toFixed(2) : String(v)}
+                      </p>
+                    </div>
+                  ))}
                 </div>
-              ))}
-            </div>
+              </section>
+            )}
+
+            {/* What the model says.  It was trained on synthetic traces,
+             * so its numbers are an estimate and not a measurement. */}
+            {hasPredicted && (
+              <section aria-label="Values the model estimated">
+                <h4 className="text-[10px] uppercase tracking-wider text-[var(--text-faint)] mb-1.5">
+                  the model&rsquo;s estimate (not measured)
+                </h4>
+                <div
+                  className="grid grid-cols-2 sm:grid-cols-4 gap-px"
+                  style={{ background: 'var(--border-soft)', border: '1px solid var(--border-soft)' }}
+                >
+                  {Object.entries(predictedValues).map(([k, v]) => (
+                    <div key={k} className="bg-[var(--panel)] p-2.5">
+                      <p className="text-[9.5px] uppercase tracking-wider text-[var(--text-faint)]">{k}</p>
+                      <p className="mono text-[13px] mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                        {typeof v === 'number' ? v.toFixed(2) : String(v)}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
+
             <div className="p-3 inset-well">
               <p className="text-[12px] text-[var(--text-muted)]">
                 <span className="text-[var(--text-faint)]">trend</span> {r.trend}
@@ -357,6 +408,15 @@ export function ModalityPanel({ modality, icon: Icon, title, description, result
                 )}
               </p>
             </div>
+
+            {r.clinical_note && (
+              <p
+                className="text-[11.5px]"
+                style={{ color: 'var(--text-muted)', borderLeft: '2px solid var(--border-bright)', paddingLeft: 8 }}
+              >
+                {r.clinical_note}
+              </p>
+            )}
           </div>
         )
 
@@ -423,6 +483,15 @@ export function ModalityPanel({ modality, icon: Icon, title, description, result
                   {(allowedExtensions[modality] || []).join(' · ')}
                 </p>
               </div>
+              {modality === 'spirometry' && (
+                // The workstation can **conduct** the test itself, so
+                // that path has to be reachable without a file: it is
+                // the main way to use it, not a second way in.
+                <button onClick={() => setLiveSession(true)} className="btn-secondary text-[11px]">
+                  <Radio className="w-3.5 h-3.5 mr-1.5" aria-hidden="true" />
+                  Conduct the test here
+                </button>
+              )}
               {previewUrl && (
                 <div className="inset-well px-3 py-2 text-left max-w-sm w-full" style={{ borderRadius: 3 }}>
                   <p className="mono text-[10px] text-[var(--text-faint)]">selected</p>

@@ -1,0 +1,120 @@
+/**
+ * Talking to the sidecar from the browser.
+ *
+ * The packaged app runs inside the Tauri shell, where the sidecar is
+ * reached through `invoke` - a command of the Rust side that starts the
+ * process, waits for it and passes the call on.  The same app can also
+ * be opened in a plain browser (the vite dev server), and there the
+ * sidecar is a **local HTTP server** that the developer started
+ * themselves.
+ *
+ * Without this module the browser preview could show the panels but
+ * could not run a single inference: `invoke` is undefined outside the
+ * shell, and the error ("cannot read properties of undefined") says
+ * nothing about what went wrong.  The sidecar already allows this
+ * origin in its CORS list, so the browser may talk to it.
+ *
+ * Nothing here leaves the machine: the address is always the loopback.
+ */
+
+/** The sidecar of the developer machine. */
+export const SIDECAR_URL = 'http://127.0.0.1:8765'
+
+/** Is the app running inside the Tauri shell? */
+export function insideTauri(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    ('__TAURI_INTERNALS__' in window || '__TAURI__' in window)
+  )
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  let response: Response
+  try {
+    response = await fetch(`${SIDECAR_URL}${path}`, {
+      ...init,
+      headers: {
+        'Content-Type': 'application/json',
+        ...(init?.headers ?? {}),
+      },
+    })
+  } catch (error) {
+    throw new Error(
+      `the sidecar on ${SIDECAR_URL} did not answer — is it running? ` +
+        `(${error instanceof Error ? error.message : String(error)})`,
+    )
+  }
+  if (!response.ok) {
+    let detail = `${response.status} ${response.statusText}`
+    try {
+      const body = await response.json()
+      if (body?.detail) detail = String(body.detail)
+    } catch {
+      // the body is not JSON - the status line is all there is
+    }
+    throw new Error(`the sidecar refused the request: ${detail}`)
+  }
+  return (await response.json()) as T
+}
+
+/** The state of the sidecar: the device, the providers and the models. */
+export function health(): Promise<any> {
+  return request('/health')
+}
+
+/** Every plugin the sidecar knows, and whether it is loaded. */
+export function models(): Promise<any> {
+  return request('/models')
+}
+
+/** Pin the execution provider ("auto" | "cuda" | "rocm" | "cpu"). */
+export function setDevice(device: string): Promise<any> {
+  return request('/device', { method: 'POST', body: JSON.stringify({ device }) })
+}
+
+/** Run one modality on a file the sidecar can read. */
+export function inferFile(
+  modality: string,
+  inputPath: string,
+  options: Record<string, unknown> = {},
+): Promise<any> {
+  return request('/inference', {
+    method: 'POST',
+    body: JSON.stringify({ modality, input_path: inputPath, options }),
+  })
+}
+
+/** Run one modality on data the front end already holds. */
+export function inferData(
+  modality: string,
+  data: Record<string, unknown>,
+  options: Record<string, unknown> = {},
+): Promise<any> {
+  return request('/inference', {
+    method: 'POST',
+    body: JSON.stringify({ modality, data, options }),
+  })
+}
+
+/** Fuse the modalities that are already analysed. */
+export function fuse(
+  modalities: Record<string, unknown>,
+  patientId?: string,
+): Promise<any> {
+  return request('/fusion', {
+    method: 'POST',
+    body: JSON.stringify({ modalities, patient_id: patientId }),
+  })
+}
+
+/** Write a report (PDF, DICOM SR or JSON) and return where it went. */
+export function exportReport(
+  format: string,
+  data: Record<string, unknown>,
+  outputPath?: string,
+): Promise<any> {
+  return request('/export', {
+    method: 'POST',
+    body: JSON.stringify({ format, data, output_path: outputPath }),
+  })
+}

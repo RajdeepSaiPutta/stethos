@@ -170,34 +170,51 @@ function rowsFromCsv(text: string): NumberedRow[] {
 // ---------------------------------------------------------------------------
 
 /**
- * The synthetic signal: an inspiration, a pause and a forced expiration.
+ * The synthetic signal: three inspirations, pauses and forced expirations.
  *
  * It is the same shape as the one the sidecar plays, so the analysis
- * sees a real flow-volume loop in both cases.
+ * sees a real flow-volume loop in both cases.  There are **three**
+ * efforts, because the repeatability rule of the ATS/ERS standard needs
+ * three maneuvers of grade A or B before it can say anything - and the
+ * values differ a little, the way two good expirations do.
  */
 export function demoSignal(rate = 100): FlowSample[] {
   const step = 1 / rate
-  const pef = 7.4
-  const tau = 0.85
   const rise = 0.11
   const samples: FlowSample[] = []
-
   let t = 0
-  while (t < 1.6) {
-    samples.push({ t, flow: -5.6 * Math.sin((Math.PI * t) / 1.6) })
-    t += step
-  }
-  samples.push({ t, flow: 0 })
-  t += step
 
-  const onset = t
-  while (t - onset < 6.0) {
-    const elapsed = t - onset
-    const flow =
-      elapsed < rise ? (pef * elapsed) / rise : pef * Math.exp(-(elapsed - rise) / tau)
-    samples.push({ t, flow })
+  const efforts = [
+    { pef: 7.4, tau: 0.85 },
+    { pef: 7.2, tau: 0.88 },
+    { pef: 7.6, tau: 0.83 },
+  ]
+
+  for (const { pef, tau } of efforts) {
+    // The inspiration before the blow: a slow sine, negative flow.
+    const inspirationStart = t
+    while (t - inspirationStart < 1.6) {
+      const phase = (t - inspirationStart) / 1.6
+      samples.push({ t, flow: -5.6 * Math.sin(Math.PI * phase) })
+      t += step
+    }
+    // The pause between the inspiration and the blow.
+    samples.push({ t, flow: 0 })
     t += step
-    if (elapsed > 0.3 && flow < 0.05) break
+
+    // The forced expiration.
+    const onset = t
+    while (t - onset < 6.0) {
+      const elapsed = t - onset
+      const flow =
+        elapsed < rise ? (pef * elapsed) / rise : pef * Math.exp(-(elapsed - rise) / tau)
+      samples.push({ t, flow })
+      t += step
+      if (elapsed > 0.3 && flow < 0.05) break
+    }
+    // The rest before the next inspiration.
+    samples.push({ t, flow: 0 })
+    t += step
   }
   return samples
 }

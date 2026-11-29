@@ -13,6 +13,7 @@ import {
   toSidecarSettings,
   type FlowSample,
 } from './flowSource.ts'
+import { checkRepeatability, detectManeuvers } from '../spirometry/flow.ts'
 
 describe('parseFlowFile', () => {
   it('reads a JSON file with a samples array', () => {
@@ -83,6 +84,23 @@ describe('demoSignal', () => {
     for (let i = 1; i < samples.length; i += 1) {
       assert.ok(samples[i].t > samples[i - 1].t, 'the time goes forward')
     }
+  })
+
+  it('plays three efforts that meet the repeatability rule', () => {
+    // The repeatability rule of the ATS/ERS standard needs three
+    // maneuvers of grade A or B.  A test signal with one effort could
+    // never show it.
+    const maneuvers = detectManeuvers(demoSignal(100))
+    assert.equal(maneuvers.length, 3)
+    for (const maneuver of maneuvers) {
+      assert.equal(maneuver.quality.grade, 'A')
+    }
+    const repeatability = checkRepeatability(maneuvers)
+    assert.equal(repeatability.pass, true)
+    assert.equal(repeatability.acceptableCount, 3)
+    assert.ok(repeatability.fvcDifferenceMl <= 150)
+    assert.ok(repeatability.fev1DifferenceMl <= 150)
+    assert.ok(repeatability.ratioDifference <= 0.05)
   })
 })
 

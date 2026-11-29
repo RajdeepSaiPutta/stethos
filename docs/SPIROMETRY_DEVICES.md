@@ -182,10 +182,22 @@ A sample event looks like this:
 
 The capture also ends with `{"event": "stopped"}`.
 
-The synthetic test signal is the port `demo`. It plays a real forced
-expiration — an inspiration, a pause and an expiration with the shape of
-a normal loop — so the whole workflow can be tried out, and tested,
-without a device on the desk.
+The synthetic test signal is the port `demo`. It plays **three** real forced
+expirations — an inspiration, a pause and an expiration with the shape of a
+normal loop, three times over — so the whole workflow can be tried out, and
+tested, without a device on the desk.
+
+Three, and not one, because the repeatability rule of the ATS/ERS standard
+needs at least three maneuvers of grade A or B before it can say anything at
+all. The three efforts differ a little (their peak flows are 7.4, 7.2 and
+7.6 L/s) and they come out at **grade A**: FVC 6.61 / 6.64 / 6.64 L, FEV₁
+4.51 / 4.45 / 4.59 L, the two best FVCs **1 mL** apart, the two best FEV₁
+78 mL apart and the two best ratios 0.008 apart — the rule passes.
+
+The front end has its own copy of this signal (the device port is only one
+of the three sources of a session), and the two copies are asserted to be
+sample for sample identical, so the numbers in the test and in the real run
+are the same numbers.
 
 ---
 

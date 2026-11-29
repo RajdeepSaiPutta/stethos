@@ -316,9 +316,11 @@ export function StudyDetail({ study }: { study: StudyRecord }) {
         </div>
       )}
 
-      {study.modality === 'spirometry' && d?.predicted_values && typeof d.predicted_values === 'object' && (
+      {study.modality === 'spirometry' && d?.measured_values && typeof d.measured_values === 'object' && Object.keys(d.measured_values).length > 0 && (
+        // The measured values, not the model's estimate: the history has
+        // to show what was measured too.
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-px" style={{ background: 'var(--border-soft)', border: '1px solid var(--border-soft)' }}>
-          {Object.entries(d.predicted_values).map(([k, v]) => (
+          {Object.entries(d.measured_values).map(([k, v]) => (
             <div key={k} className="bg-[var(--panel)] p-2.5">
               <p className="text-[9.5px] uppercase tracking-wider text-[var(--text-faint)]">{k}</p>
               <p className="mono text-[12px] text-white mt-0.5">{typeof v === 'number' ? v.toFixed(2) : String(v)}</p>

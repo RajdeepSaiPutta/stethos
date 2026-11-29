@@ -266,12 +266,18 @@ class SpirometryPlugin(ModalityPlugin):
         # Extract parameters in order
         sequences = []
         usable = 0
+        present: List[str] = []
         for r in records:
             values = extract_parameters(r)
             if len(values) >= 2:
                 usable += 1
             seq = [values.get(p, 0.0) for p in PFT_PARAMETERS]
             sequences.append(seq)
+            # The names of the parameters that are actually in this
+            # record.  A parameter that was not measured must not be
+            # reported as a zero: "DLCO 0" is a different statement from
+            # "DLCO not measured".
+            present = [p for p in PFT_PARAMETERS if p in values]
         if usable == 0:
             # A model that is fed eleven zeros still returns a confident
             # pattern - it did exactly that in the workstation until this
@@ -285,7 +291,11 @@ class SpirometryPlugin(ModalityPlugin):
         # The measured values travel with the raw output: the staging of
         # the obstruction compares the measured FEV1 with the predicted
         # one, and the prediction is in the standardised space.
-        return {"normalized": normalized[np.newaxis, ...], "measured": measured}
+        return {
+            "normalized": normalized[np.newaxis, ...],
+            "measured": measured,
+            "present": present,
+        }
 
     def infer(self, preprocessed: Any, options: Dict[str, Any]) -> Any:
         if self._session is None:
@@ -302,6 +312,9 @@ class SpirometryPlugin(ModalityPlugin):
             "pattern_logits": np.asarray(outputs[1])[0],
             "measured": (
                 preprocessed.get("measured") if isinstance(preprocessed, dict) else None
+            ),
+            "present": (
+                preprocessed.get("present") if isinstance(preprocessed, dict) else None
             ),
         }
 
@@ -335,13 +348,17 @@ class SpirometryPlugin(ModalityPlugin):
         pattern = patterns[int(np.argmax(pattern_probs))]
 
         # The measured values of the most recent visit, in their own units.
+        # Only the parameters that are actually in the record are reported:
+        # a parameter that was not measured is missing, not zero.
         measured_dict: Dict[str, float] = {}
         if measured is not None:
             latest = np.asarray(measured)[-1]
+            present = raw_output.get("present")
+            names = list(present) if present else list(PFT_PARAMETERS)
             measured_dict = {
                 p: float(latest[index])
                 for index, p in enumerate(PFT_PARAMETERS)
-                if index < latest.size
+                if index < latest.size and p in names
             }
 
         # GOLD staging. The grade is the measured FEV1 as a fraction of

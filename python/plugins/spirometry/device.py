@@ -145,37 +145,56 @@ def parse_sample(
     return {"t": timestamp, "flow": numbers[column] * settings.scale}
 
 
+#: The three synthetic expirations of the demo signal.  The values
+#: differ a little - two real expirations never come out the same - and
+#: they differ the way two good efforts do: the two best FVCs and FEV1s
+#: are within the 150 ml of the ATS/ERS rule, so the repeatability
+#: check has something true to say.
+DEMO_EFFORTS = (
+    {"pef": 7.4, "tau": 0.85},
+    {"pef": 7.2, "tau": 0.88},
+    {"pef": 7.6, "tau": 0.83},
+)
+
+
 def _demo_signal(duration: float = 6.0, rate: float = DEFAULT_SAMPLE_RATE) -> Iterator[Dict[str, float]]:
-    """A synthetic forced expiration, the way a spirometer would send it.
+    """Three synthetic forced expirations, the way a spirometer sends them.
 
     It is a real flow signal - an inspiration, a pause and a forced
     expiration with the shape of a normal loop - so the analysis in the
-    front end has something true to work on.
+    front end has something true to work on.  Three of them, because the
+    repeatability rule of the ATS/ERS standard needs three maneuvers of
+    grade A or B before it can say anything at all.
     """
     step = 1.0 / rate
-    pef = 7.4
-    tau = 0.85
     rise = 0.11
     t = 0.0
-    # The inspiration.
-    while t < 1.6:
-        shape = math.sin((math.pi * t) / 1.6)
-        yield {"t": t, "flow": -5.6 * shape}
+    for effort in DEMO_EFFORTS:
+        pef = float(effort["pef"])
+        tau = float(effort["tau"])
+        # The inspiration.
+        inspiration_start = t
+        while t - inspiration_start < 1.6:
+            shape = math.sin((math.pi * (t - inspiration_start)) / 1.6)
+            yield {"t": t, "flow": -5.6 * shape}
+            t += step
+        # The pause before the effort.
+        yield {"t": t, "flow": 0.0}
         t += step
-    # The pause before the effort.
-    yield {"t": t, "flow": 0.0}
-    t += step
-    onset = t
-    while t - onset < 6.0:
-        elapsed = t - onset
-        if elapsed < rise:
-            flow = pef * elapsed / rise
-        else:
-            flow = pef * math.exp(-(elapsed - rise) / tau)
-        yield {"t": t, "flow": flow}
+        onset = t
+        while t - onset < 6.0:
+            elapsed = t - onset
+            if elapsed < rise:
+                flow = pef * elapsed / rise
+            else:
+                flow = pef * math.exp(-(elapsed - rise) / tau)
+            yield {"t": t, "flow": flow}
+            t += step
+            if elapsed > 0.3 and flow < 0.05:
+                break
+        # The rest before the next inspiration.
+        yield {"t": t, "flow": 0.0}
         t += step
-        if elapsed > 0.3 and flow < 0.05:
-            break
 
 
 @dataclass

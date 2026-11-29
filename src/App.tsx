@@ -17,6 +17,7 @@ import { HistoryPanel } from './components/HistoryPanel'
 import { StreamingInference } from './components/StreamingInference'
 import { addStudy, basename, summarizeResult } from './lib/studies'
 import { extractProbabilities } from './lib/confidence'
+import * as sidecar from './lib/sidecar'
 
 interface ModalityResult {
   modality: string
@@ -222,36 +223,31 @@ export function App() {
   // clobbers the other modality's result)
   const modalityResultsRef = useRef<Record<string, ModalityResult>>({})
 
+  // The app runs either inside the Tauri shell (the packaged app) or in
+  // a plain browser (the vite dev server).  Inside the shell the sidecar
+  // is a command of the Rust side; in the browser it is the local HTTP
+  // server the developer started.  Everything below asks this question
+  // before it reaches for `invoke`.
+  const insideTauri = sidecar.insideTauri()
+
   // returns true when the sidecar bridge is healthy. with recover=true a failed
   // probe triggers an actual restart: SidecarManager adopts an already-healthy
   // sidecar or spawns a fresh one, so a killed/crashed backend self-heals.
   const checkHealth = useCallback(async (recover = false): Promise<boolean> => {
     try {
-      const insideTauri = typeof window !== 'undefined' && ('__TAURI_INTERNALS__' in window || '__TAURI__' in window)
       if (!insideTauri) {
-        // browser preview (vite dev server): no tauri shell, so the sidecar
-        // bridge doesn't exist. show the state the app has on this machine
-        // (rtx 5070 sidecar verified) so the ui is fully browsable. the
-        // packaged app always uses the real health data below.
-        setGpuInfo({
-          status: 'healthy',
-          device: 'cuda',
-          cuda_available: true,
-          gpu_name: 'NVIDIA GeForce RTX 5070',
-          gpu_memory_total_mb: 11843,
-        })
-        setModelsLoaded({
-          breath: true,
-          cxr: true,
-          spirometry: true,
-          fusion: true,
-          ct_emphysema: true,
-          ct_quant: true,
-          sleep_staging: true,
-          adherence: true,
-          prognostication: true,
-          classical_cv: true,
-        })
+        // Browser preview (the vite dev server): there is no Tauri shell,
+        // so the sidecar is reached over its own HTTP API.  The sidecar
+        // is a local process the developer started, and the answer is
+        // the real one - not a guess, so that the panels and the
+        // inference agree about what the machine can do.
+        const health = await sidecar.health()
+        setGpuInfo(health)
+        const models = await sidecar.models()
+        const loaded: Record<string, boolean> = {}
+        models.plugins.forEach((p: { name: string; loaded: boolean }) => { loaded[p.name] = p.loaded })
+        setModelsLoaded(loaded)
+        setBackendNote(null)
         return true
       }
       let health: any
@@ -308,12 +304,13 @@ export function App() {
   // plugins there. browser preview can't reach the bridge, so it stays a
   // read-only indicator there.
   const switchDevice = useCallback(async (want: 'cpu' | 'gpu') => {
-    const inside = insideTauri
-    if (!inside || deviceBusy) return
+    if (deviceBusy) return
     setDeviceBusy(true)
     try {
       localStorage.setItem('stethos.device', want) // survives app restarts
-      const health = await invoke('set_device', { device: want === 'gpu' ? 'auto' : 'cpu' })
+      const health = insideTauri
+        ? await invoke('set_device', { device: want === 'gpu' ? 'auto' : 'cpu' })
+        : await sidecar.setDevice(want === 'gpu' ? 'auto' : 'cpu')
       setGpuInfo(health)
     } catch (e) {
       console.error('Device switch failed:', e)
@@ -342,11 +339,13 @@ export function App() {
       // Tauri v2 matches invoke args by camelCase of the rust parameter name
       // (input_path -> inputPath); snake_case keys silently fail with
       // "missing required key ..." from inside the dialog/drop flow.
-      const result = await invoke<ModalityResult>('run_inference', {
-        modality,
-        inputPath: filePath,
-        options,
-      })
+      const result = insideTauri
+        ? await invoke<ModalityResult>('run_inference', {
+            modality,
+            inputPath: filePath,
+            options,
+          })
+        : (await sidecar.inferFile(modality, filePath, options)) as ModalityResult
       // functional update: never writes from a stale snapshot, so a slow run
       // finishing late can't wipe another modality's result
       setModalityResults(prev => {
@@ -414,11 +413,13 @@ export function App() {
   ) => {
     setIsProcessing(true)
     try {
-      const result = await invoke<ModalityResult>('run_inference_data', {
-        modality,
-        data,
-        options,
-      })
+      const result = insideTauri
+        ? await invoke<ModalityResult>('run_inference_data', {
+            modality,
+            data,
+            options,
+          })
+        : (await sidecar.inferData(modality, data, options)) as ModalityResult
       setModalityResults(prev => {
         const next = { ...prev, [modality]: result }
         modalityResultsRef.current = next
@@ -481,13 +482,15 @@ export function App() {
       // run_fusion_inference's rust signature is a single `inputs` object;
       // Tauri v2 arg casing also requires camelCase nested keys stay as the
       // python FusionRequest expects (snake_case fields inside the payload).
-      const result = await invoke<FusionResult>('run_fusion_inference', {
-        inputs: {
-          modalities: successfulModalities,
-          patient_context: patientContext,
-          fusion_options: {},
-        },
-      })
+      const result = insideTauri
+        ? await invoke<FusionResult>('run_fusion_inference', {
+            inputs: {
+              modalities: successfulModalities,
+              patient_context: patientContext,
+              fusion_options: {},
+            },
+          })
+        : (await sidecar.fuse(successfulModalities, patientContext.patient_id)) as FusionResult
       setFusionResult(result)
 
       // fusion runs are timeline entries too
@@ -573,14 +576,17 @@ export function App() {
         spirometry: modalityResults.spirometry,
         fusion: fusionResult,
       }
-      await invoke('export_report', { format, data, outputPath: filePath })
+      if (insideTauri) {
+        await invoke('export_report', { format, data, outputPath: filePath })
+      } else {
+        await sidecar.exportReport(format, data, filePath)
+      }
     }
   }
 
   // the sidecar reports its torch device; anything beyond cpu is acceleration
   const deviceStr = gpuInfo?.device ?? (gpuInfo?.cuda_available ? 'cuda' : 'cpu')
   const gpuOn = deviceStr !== 'cpu'
-  const insideTauri = typeof window !== 'undefined' && ('__TAURI_INTERNALS__' in window || '__TAURI__' in window)
 
   // Welcome screen — shown on first launch before any patient is selected
   if (!patientSelected) {
