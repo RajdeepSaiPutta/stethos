@@ -1,4 +1,4 @@
-import { useState, useCallback } from 'react'
+import { useState, useCallback, useId } from 'react'
 import { Save, RotateCcw, AlertCircle } from 'lucide-react'
 
 interface SpirometryData {
@@ -181,11 +181,33 @@ export function SpirometryRecorder({
 
       <div className="flex-1 flex flex-col overflow-hidden panel" style={{ minHeight: 0 }}>
         {/* Tab bar */}
-        <div className="flex gap-1 p-1 bg-[var(--inset)]" style={{ borderRadius: 4 }}>
+        <div
+          className="flex gap-1 p-1 bg-[var(--inset)]"
+          style={{ borderRadius: 4 }}
+          role="tablist"
+          aria-label="Spirometry data"
+        >
           {tabs.map(tab => (
             <button
               key={tab.id}
+              type="button"
+              role="tab"
+              id={`spiro-tab-${tab.id}`}
+              aria-selected={activeTab === tab.id}
+              aria-controls={`spiro-panel-${tab.id}`}
+              tabIndex={activeTab === tab.id ? 0 : -1}
               onClick={() => setActiveTab(tab.id as typeof activeTab)}
+              onKeyDown={(e) => {
+                // Left/right arrows move between the tabs, the way the
+                // ARIA tabs pattern says a keyboard user expects.
+                if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return
+                e.preventDefault()
+                const index = tabs.findIndex(t => t.id === activeTab)
+                const next = e.key === 'ArrowRight'
+                  ? (index + 1) % tabs.length
+                  : (index - 1 + tabs.length) % tabs.length
+                setActiveTab(tabs[next].id as typeof activeTab)
+              }}
               className={`px-3 py-1.5 text-[11px] font-mono rounded-[3px] transition-colors ${
                 activeTab === tab.id
                   ? 'bg-[var(--panel)] text-white shadow-sm'
@@ -199,6 +221,13 @@ export function SpirometryRecorder({
 
         {/* Tab content */}
         <div className="flex-1 overflow-y-auto p-4">
+          <div
+            role="tabpanel"
+            id={`spiro-panel-${activeTab}`}
+            aria-labelledby={`spiro-tab-${activeTab}`}
+            tabIndex={0}
+            className="h-full"
+          >
           {activeTab === 'patient' && (
             <PatientInfoForm data={data} onChange={handleChange} errors={validationErrors} />
           )}
@@ -238,13 +267,14 @@ export function SpirometryRecorder({
               errors={validationErrors}
             />
           )}
+          </div>
         </div>
 
         {/* Action bar */}
         <div className="p-4 border-t border-[var(--border-soft)] flex items-center justify-between">
           <div className="flex gap-2">
             <button onClick={handleReset} className="btn-ghost text-[11px]">
-              <RotateCcw className="w-3.5 h-3.5 mr-1.5" />
+              <RotateCcw className="w-3.5 h-3.5 mr-1.5" aria-hidden="true" />
               Reset to defaults
             </button>
           </div>
@@ -254,7 +284,7 @@ export function SpirometryRecorder({
               disabled={Object.keys(validationErrors).length > 0}
               className="btn-primary text-[11px]"
             >
-              <Save className="w-3.5 h-3.5 mr-1.5" />
+              <Save className="w-3.5 h-3.5 mr-1.5" aria-hidden="true" />
               Save as JSON
             </button>
             <button
@@ -262,7 +292,7 @@ export function SpirometryRecorder({
               disabled={Object.keys(validationErrors).length > 0}
               className="btn-secondary text-[11px]"
             >
-              <Save className="w-3.5 h-3.5 mr-1.5" />
+              <Save className="w-3.5 h-3.5 mr-1.5" aria-hidden="true" />
               Save as CSV
             </button>
           </div>
@@ -406,15 +436,18 @@ function InputField({
   unit?: string
   required?: boolean
 }) {
+  const fieldId = useId()
+  const errorId = `${fieldId}-error`
   return (
     <div className="flex flex-col gap-1.5">
-      <label className="flex items-center gap-1.5 text-[11px] text-[var(--text-muted)]">
+      <label htmlFor={fieldId} className="flex items-center gap-1.5 text-[11px] text-[var(--text-muted)]">
         <span>{label}</span>
         {required && <span className="text-[var(--bad)]" aria-hidden="true">*</span>}
         {unit && <span className="font-mono text-[9.5px] text-[var(--text-faint)]">({unit})</span>}
       </label>
       <div className="relative">
         <input
+          id={fieldId}
           type={type}
           step={step}
           value={value}
@@ -424,11 +457,11 @@ function InputField({
             error ? 'border-[var(--bad)] focus:border-[var(--bad)]' : ''
           }`}
           aria-invalid={!!error}
-          aria-describedby={error ? `${label}-error` : undefined}
+          aria-describedby={error ? errorId : undefined}
         />
         {error && (
-          <p id={`${label}-error`} className="absolute bottom-full left-0 mb-1 text-[10px]" style={{ color: 'var(--bad)' }}>
-            <AlertCircle className="w-3 h-3 inline-block mr-1" /> {error}
+          <p id={errorId} className="absolute bottom-full left-0 mb-1 text-[10px]" style={{ color: 'var(--bad)' }}>
+            <AlertCircle className="w-3 h-3 inline-block mr-1" aria-hidden="true" /> {error}
           </p>
         )}
       </div>
@@ -449,23 +482,27 @@ function SelectField({
   options: { value: string; label: string }[]
   error?: string
 }) {
+  const fieldId = useId()
+  const errorId = `${fieldId}-error`
   return (
     <div className="flex flex-col gap-1.5">
-      <label className="text-[11px] text-[var(--text-muted)]">{label}</label>
+      <label htmlFor={fieldId} className="text-[11px] text-[var(--text-muted)]">{label}</label>
       <div className="relative">
         <select
+          id={fieldId}
           value={value}
           onChange={e => onChange(e.target.value)}
           className={`input text-sm w-full ${error ? 'border-[var(--bad)] focus:border-[var(--bad)]' : ''}`}
           aria-invalid={!!error}
+          aria-describedby={error ? errorId : undefined}
         >
           {options.map(opt => (
             <option key={opt.value} value={opt.value}>{opt.label}</option>
           ))}
         </select>
         {error && (
-          <p className="absolute bottom-full left-0 mb-1 text-[10px]" style={{ color: 'var(--bad)' }}>
-            <AlertCircle className="w-3 h-3 inline-block mr-1" /> {error}
+          <p id={errorId} className="absolute bottom-full left-0 mb-1 text-[10px]" style={{ color: 'var(--bad)' }}>
+            <AlertCircle className="w-3 h-3 inline-block mr-1" aria-hidden="true" /> {error}
           </p>
         )}
       </div>

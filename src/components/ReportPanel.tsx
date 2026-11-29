@@ -96,7 +96,7 @@ export function ReportPanel({ patientContext, modalityResults, fusionResult, onE
           <div className="space-y-2">
             {completed.map(([mod, r]) => (
               <div key={mod} className="flex items-start gap-2.5 inset-well p-3">
-                <CheckCircle className="w-3.5 h-3.5 mt-0.5 flex-shrink-0" style={{ color: 'var(--good)' }} />
+                <CheckCircle className="w-3.5 h-3.5 mt-0.5 flex-shrink-0" style={{ color: 'var(--good)' }} aria-hidden="true" />
                 <div className="flex-1 min-w-0">
                   <p className="text-[12px] text-[var(--text)] capitalize">{mod.replace(/_/g, ' ')}</p>
                   <p className="text-[11px] text-[var(--text-muted)] mt-0.5 break-words">
@@ -109,7 +109,7 @@ export function ReportPanel({ patientContext, modalityResults, fusionResult, onE
 
             {fusionResult?.success && fusion && (
               <div className="flex items-start gap-2.5 inset-well p-3">
-                <CheckCircle className="w-3.5 h-3.5 mt-0.5 flex-shrink-0" style={{ color: 'var(--accent)' }} />
+                <CheckCircle className="w-3.5 h-3.5 mt-0.5 flex-shrink-0" style={{ color: 'var(--accent)' }} aria-hidden="true" />
                 <div>
                   <p className="text-[12px] text-[var(--text)]">Multimodal fusion</p>
                   <p className="text-[11px] text-[var(--text-muted)] mt-0.5">{fusionResult.explanation || `Risk level: ${fusion.risk_level ?? '—'}`}</p>
@@ -118,8 +118,13 @@ export function ReportPanel({ patientContext, modalityResults, fusionResult, onE
             )}
 
             {failed.map(([mod, r]) => (
-              <div key={mod} className="flex items-start gap-2.5 p-3" style={{ border: '1px solid rgba(209,85,85,0.3)', borderRadius: 3, background: 'rgba(209,85,85,0.06)' }}>
-                <AlertCircle className="w-3.5 h-3.5 mt-0.5 flex-shrink-0" style={{ color: 'var(--bad)' }} />
+              <div
+                key={mod}
+                role="alert"
+                className="flex items-start gap-2.5 p-3"
+                style={{ border: '1px solid rgba(209,85,85,0.3)', borderRadius: 3, background: 'rgba(209,85,85,0.06)' }}
+              >
+                <AlertCircle className="w-3.5 h-3.5 mt-0.5 flex-shrink-0" style={{ color: 'var(--bad)' }} aria-hidden="true" />
                 <div>
                   <p className="text-[12px] text-[var(--text)] capitalize">{mod.replace(/_/g, ' ')} failed</p>
                   <p className="text-[11px] text-[var(--text-faint)] mt-0.5">{r.error || 'Unknown error'}</p>
@@ -134,7 +139,7 @@ export function ReportPanel({ patientContext, modalityResults, fusionResult, onE
 
           {/* disclaimer */}
           <div className="flex items-start gap-2 text-[10.5px] text-[var(--text-faint)]">
-            <Info className="w-3 h-3 flex-shrink-0 mt-0.5" />
+            <Info className="w-3 h-3 flex-shrink-0 mt-0.5" aria-hidden="true" />
             <p>research tool, not a medical device — confirm findings with a clinician.</p>
           </div>
         </div>
@@ -148,7 +153,7 @@ export function ReportPanel({ patientContext, modalityResults, fusionResult, onE
               disabled={exporting !== null}
               className="btn-secondary px-2.5 disabled:opacity-40"
             >
-              <Download className="w-3 h-3" />
+              <Download className="w-3 h-3" aria-hidden="true" />
               {exporting === fmt ? 'Saving…' : FORMAT_LABELS[fmt]}
             </button>
           ))}

@@ -79,8 +79,12 @@ code, pre, kbd, .mono {
 
 @layer components {
   /* ---------- buttons: flat, small radius, quiet ---------- */
+  /* The focus ring is the only thing that tells a keyboard user where
+     they are. It uses :focus-visible (so a mouse click does not leave a
+     ring behind) and an accent colour with an offset, so it stays
+     visible on every background of the dark theme. */
   .btn {
-    @apply inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-[3px] text-[12px] font-medium transition-colors duration-100 focus:outline-none focus:ring-1 disabled:opacity-40 disabled:cursor-not-allowed;
+    @apply inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-[3px] text-[12px] font-medium transition-colors duration-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-1 focus-visible:ring-offset-[var(--bg)] disabled:opacity-40 disabled:cursor-not-allowed;
   }
 
   .btn-primary {
@@ -147,6 +151,13 @@ code, pre, kbd, .mono {
   }
   .input:focus {
     border-color: var(--accent);
+  }
+  /* The border colour alone is not enough of a focus indicator — the
+     accent border is one step away from the default border. The ring
+     makes the focus position unambiguous. */
+  .input:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
   }
 
   /* select dropdown fix - ensure options are readable */
@@ -224,6 +235,22 @@ code, pre, kbd, .mono {
   .trend-up { color: var(--good); }
   .trend-down { color: var(--bad); }
   .trend-stable { color: var(--text-faint); }
+
+  /* ---------- the measurement grid of the clinical panels ----------
+     The number of columns follows the number of measurements, so a
+     panel with two measurements does not leave two empty cells on the
+     right. On a narrow screen it is always two columns. */
+  .stat-grid {
+    @apply grid gap-px m-0;
+    background: var(--border-soft);
+    border: 1px solid var(--border-soft);
+    grid-template-columns: repeat(var(--stat-cols, 4), minmax(0, 1fr));
+  }
+  @media (max-width: 640px) {
+    .stat-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
 
   /* ---------- floating hud pill (eov-style, over content) ---------- */
   .hud {

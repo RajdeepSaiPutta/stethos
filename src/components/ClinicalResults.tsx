@@ -14,30 +14,37 @@
 import React from 'react'
 import type { ModalityResult } from '../lib/types'
 import { ConfidenceBadge } from './ConfidenceBadge'
+import { fmt, survivalPercent } from '../lib/format'
 
-function fmt(value: unknown, digits = 1, suffix = ''): string {
-  if (typeof value !== 'number' || !isFinite(value)) return '—'
-  return `${value.toFixed(digits)}${suffix}`
-}
-
+/** The measurement grid.
+ *
+ * A `<dl>` with `<dt>`/`<dd>` pairs, not a grid of divs: a screen reader
+ * announces "lung volume, 4 210 millilitres" instead of reading the
+ * label and the number as two unrelated strings.
+ */
 function StatGrid({ items }: { items: Array<{ label: string; value: string; hint?: string }> }) {
   if (items.length === 0) return null
   return (
-    <div
-      className="grid grid-cols-2 sm:grid-cols-4 gap-px"
-      style={{ background: 'var(--border-soft)', border: '1px solid var(--border-soft)' }}
+    <dl
+      className="stat-grid"
+      style={{ '--stat-cols': Math.min(items.length, 4) } as React.CSSProperties}
     >
       {items.map((item) => (
         <div key={item.label} className="bg-[var(--panel)] p-2.5">
-          <p className="text-[9.5px] uppercase tracking-wider text-[var(--text-faint)]">{item.label}</p>
-          <p className="mono text-[13px] text-white mt-0.5">{item.value}</p>
+          <dt className="text-[9.5px] uppercase tracking-wider text-[var(--text-faint)]">{item.label}</dt>
+          <dd className="mono text-[13px] text-white mt-0.5 m-0">{item.value}</dd>
           {item.hint && <p className="text-[9.5px] text-[var(--text-faint)] mt-0.5">{item.hint}</p>}
         </div>
       ))}
-    </div>
+    </dl>
   )
 }
 
+/** The class probabilities.
+ *
+ * The bar is decorative - the percentage next to it carries the number -
+ * so it is hidden from the reader and the row is a description list.
+ */
 function ProbabilityBars({
   probabilities,
   highlight,
@@ -48,23 +55,29 @@ function ProbabilityBars({
   const entries = Object.entries(probabilities || {})
   if (entries.length === 0) return null
   return (
-    <div className="space-y-2.5">
+    <dl className="space-y-2.5 m-0">
       {entries.map(([cls, prob]) => (
         <div key={cls} className="flex items-center gap-3">
-          <span className="w-28 text-[11px] text-[var(--text-muted)] capitalize truncate">{cls.replace(/_/g, ' ')}</span>
-          <div className="flex-1 h-1 bg-[var(--inset)] overflow-hidden" style={{ borderRadius: 1 }}>
-            <div
-              className="h-full"
-              style={{
-                width: `${Math.max(0, Math.min(1, prob as number)) * 100}%`,
-                background: cls === highlight ? 'var(--accent)' : 'var(--border-bright)',
-              }}
-            />
-          </div>
-          <span className="mono text-right text-[11px] text-[var(--text)]">{((prob as number) * 100).toFixed(1)}%</span>
+          <dt className="w-28 text-[11px] text-[var(--text-muted)] capitalize truncate">{cls.replace(/_/g, ' ')}</dt>
+          <dd className="flex-1 flex items-center gap-3 m-0 min-w-0">
+            <span
+              className="flex-1 h-1 bg-[var(--inset)] overflow-hidden"
+              style={{ borderRadius: 1 }}
+              aria-hidden="true"
+            >
+              <span
+                className="block h-full"
+                style={{
+                  width: `${Math.max(0, Math.min(1, prob as number)) * 100}%`,
+                  background: cls === highlight ? 'var(--accent)' : 'var(--border-bright)',
+                }}
+              />
+            </span>
+            <span className="mono text-right text-[11px] text-[var(--text)]">{((prob as number) * 100).toFixed(1)}%</span>
+          </dd>
         </div>
       ))}
-    </div>
+    </dl>
   )
 }
 
@@ -77,6 +90,11 @@ function Note({ text }: { text?: string }) {
   )
 }
 
+/** The result headline.
+ *
+ * It is a heading: the number the clinician came for is the first thing
+ * they want to find when they navigate the document by heading.
+ */
 function Header({
   headline,
   badges,
@@ -90,7 +108,7 @@ function Header({
 }) {
   return (
     <div className="flex items-baseline gap-3 flex-wrap">
-      <span className="mono text-sm text-white">{headline}</span>
+      <h3 className="mono text-sm text-white font-normal m-0">{headline}</h3>
       {badges}
       <span className="badge">{fmt(result.inference_time_ms, 0, ' ms')}</span>
       <ConfidenceBadge modality={modality} result={result} />
@@ -226,30 +244,36 @@ export function SleepStagingResult({ result }: { result: ModalityResult }) {
       {stages.length > 0 && (
         <div className="space-y-2">
           <p className="section-title">stage distribution</p>
-          <div className="space-y-2.5">
+          <dl className="space-y-2.5 m-0">
             {stages.map((stage) => (
               <div key={stage} className="flex items-center gap-3">
-                <span className="w-28 text-[11px] text-[var(--text-muted)] truncate">
+                <dt className="w-28 text-[11px] text-[var(--text-muted)] truncate">
                   {STAGE_LABEL[stage] || stage}
-                </span>
-                <div className="flex-1 h-1 bg-[var(--inset)] overflow-hidden" style={{ borderRadius: 1 }}>
-                  <div
-                    className="h-full"
-                    style={{
-                      width: `${Math.max(0, Math.min(100, percent[stage] as number))}%`,
-                      background: stage === 'W' ? 'var(--border-bright)' : 'var(--accent)',
-                    }}
-                  />
-                </div>
-                <span className="mono text-right text-[11px] text-[var(--text)] w-16">
-                  {fmt(percent[stage], 1, ' %')}
-                </span>
-                <span className="mono text-right text-[10px] text-[var(--text-faint)] w-14">
-                  {fmt(minutes[stage], 0, ' m')}
-                </span>
+                </dt>
+                <dd className="flex-1 flex items-center gap-3 m-0 min-w-0">
+                  <span
+                    className="flex-1 h-1 bg-[var(--inset)] overflow-hidden"
+                    style={{ borderRadius: 1 }}
+                    aria-hidden="true"
+                  >
+                    <span
+                      className="block h-full"
+                      style={{
+                        width: `${Math.max(0, Math.min(100, percent[stage] as number))}%`,
+                        background: stage === 'W' ? 'var(--border-bright)' : 'var(--accent)',
+                      }}
+                    />
+                  </span>
+                  <span className="mono text-right text-[11px] text-[var(--text)] w-16">
+                    {fmt(percent[stage], 1, ' %')}
+                  </span>
+                  <span className="mono text-right text-[10px] text-[var(--text-faint)] w-14">
+                    {fmt(minutes[stage], 0, ' m')}
+                  </span>
+                </dd>
               </div>
             ))}
-          </div>
+          </dl>
         </div>
       )}
       {r.probabilities && Object.keys(r.probabilities).length > 0 && (
@@ -306,7 +330,7 @@ export function AdherenceResult({ result }: { result: ModalityResult }) {
         </div>
       </div>
       {warnings.length > 0 && (
-        <div className="space-y-1.5">
+        <div className="space-y-1.5" role="alert">
           <p className="section-title">warnings</p>
           {warnings.map((warning: string, index: number) => (
             <p key={index} className="text-[11.5px]" style={{ color: 'var(--warn)' }}>
@@ -324,6 +348,14 @@ export function AdherenceResult({ result }: { result: ModalityResult }) {
 /* Survival prognosis — risk score, survival probability                */
 /* ------------------------------------------------------------------ */
 
+/** The survival probability as a percentage.
+ *
+ * The plugin returns a fraction (0.41), not a percentage. Formatting it
+ * without the factor printed "0 %" for every horizon — a panel that
+ * silently says the patient has a zero chance of surviving the year.
+ *
+ * The helper lives in `src/lib/format.ts` with its unit test.
+ */
 export function PrognosticationResult({ result }: { result: ModalityResult }) {
   const r = result.results || {}
   const survival = r.survival_probability || {}
@@ -346,9 +378,9 @@ export function PrognosticationResult({ result }: { result: ModalityResult }) {
       />
       <StatGrid
         items={[
-          { label: '1-year survival', value: fmt(survival['1_year'], 0, ' %'), hint: 'model estimate' },
-          { label: '2-year survival', value: fmt(survival['2_year'], 0, ' %'), hint: 'model estimate' },
-          { label: '5-year survival', value: fmt(survival['5_year'], 0, ' %'), hint: 'model estimate' },
+          { label: '1-year survival', value: survivalPercent(survival['1_year']), hint: 'model estimate' },
+          { label: '2-year survival', value: survivalPercent(survival['2_year']), hint: 'model estimate' },
+          { label: '5-year survival', value: survivalPercent(survival['5_year']), hint: 'model estimate' },
           { label: 'age used', value: fmt(r.age, 0, ' yr'), hint: 'median if missing' },
         ]}
       />
@@ -416,13 +448,35 @@ export function ClassicalCvResult({ result }: { result: ModalityResult }) {
           {Array.isArray(r.nodules) && r.nodules.length > 0 && (
             <div className="space-y-2">
               <p className="section-title">measurements</p>
-              <div className="inset-well p-2.5 space-y-1">
-                {r.nodules.map((nodule: any, index: number) => (
-                  <p key={index} className="mono text-[11px] text-[var(--text-muted)]">
-                    {nodule.diameter_mm} mm · {nodule.mean_hu} HU · {nodule.volume_ml} ml ·{' '}
-                    {nodule.classification} · border contact {(nodule.border_contact * 100).toFixed(0)}%
-                  </p>
-                ))}
+              {/* Tabular data belongs in a table: a screen reader then
+                  reads the column headers with every row. */}
+              <div className="inset-well p-2.5 overflow-x-auto">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr>
+                      <th scope="col" className="text-[9.5px] uppercase tracking-wider text-[var(--text-faint)] font-normal pb-1">diameter</th>
+                      <th scope="col" className="text-[9.5px] uppercase tracking-wider text-[var(--text-faint)] font-normal pb-1">attenuation</th>
+                      <th scope="col" className="text-[9.5px] uppercase tracking-wider text-[var(--text-faint)] font-normal pb-1">volume</th>
+                      <th scope="col" className="text-[9.5px] uppercase tracking-wider text-[var(--text-faint)] font-normal pb-1">type</th>
+                      <th scope="col" className="text-[9.5px] uppercase tracking-wider text-[var(--text-faint)] font-normal pb-1">border contact</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {r.nodules.map((nodule: any, index: number) => (
+                      <tr key={index} className="mono text-[11px] text-[var(--text-muted)]">
+                        <td className="py-0.5 pr-3">{fmt(nodule.diameter_mm, 1, ' mm')}</td>
+                        <td className="py-0.5 pr-3">{fmt(nodule.mean_hu, 0, ' HU')}</td>
+                        <td className="py-0.5 pr-3">{fmt(nodule.volume_ml, 1, ' ml')}</td>
+                        <td className="py-0.5 pr-3">{nodule.classification ?? '—'}</td>
+                        <td className="py-0.5">
+                          {typeof nodule.border_contact === 'number'
+                            ? `${(nodule.border_contact * 100).toFixed(0)} %`
+                            : '—'}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
             </div>
           )}

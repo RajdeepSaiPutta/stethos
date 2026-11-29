@@ -359,15 +359,15 @@ export function ModalityPanel({ modality, icon: Icon, title, description, result
             <div className="panel p-4">{renderResult()}</div>
             <div className="flex gap-2 mt-4 flex-wrap">
               <button onClick={() => runWithOptions()} className="btn-secondary">
-                <Upload className="w-3.5 h-3.5" /> New file
+                <Upload className="w-3.5 h-3.5" aria-hidden="true" /> New file
               </button>
               {modality === 'spirometry' && (
                 <button onClick={() => setShowRecorder(true)} className="btn-secondary">
-                  <Edit className="w-3.5 h-3.5" /> Record test
+                  <Edit className="w-3.5 h-3.5" aria-hidden="true" /> Record test
                 </button>
               )}
               <button className="btn-ghost">
-                <Download className="w-3.5 h-3.5" /> Export
+                <Download className="w-3.5 h-3.5" aria-hidden="true" /> Export
               </button>
             </div>
           </div>
@@ -385,7 +385,7 @@ export function ModalityPanel({ modality, icon: Icon, title, description, result
             onDrop={handleDrop}
           >
             <div className="flex flex-col items-center gap-3 text-center">
-              <Icon className="w-6 h-6 text-[var(--text-faint)]" strokeWidth={1.6} />
+              <Icon className="w-6 h-6 text-[var(--text-faint)]" strokeWidth={1.6} aria-hidden="true" />
               <div>
                 <p className="text-[12.5px] text-[var(--text-muted)]">Drop a file here, or</p>
                 <button onClick={() => runWithOptions()} className="text-[12.5px] text-[var(--accent)] hover:underline mt-0.5">
@@ -413,14 +413,18 @@ export function ModalityPanel({ modality, icon: Icon, title, description, result
         />
 
         {result?.error && (
-          <div className="w-full mt-4 p-3" style={{ border: '1px solid rgba(209, 85, 85, 0.4)', borderRadius: 4, background: 'rgba(209, 85, 85, 0.08)' }}>
+          <div
+            className="w-full mt-4 p-3"
+            role="alert"
+            style={{ border: '1px solid rgba(209, 85, 85, 0.4)', borderRadius: 4, background: 'rgba(209, 85, 85, 0.08)' }}
+          >
             <p className="text-[12px]" style={{ color: 'var(--bad)' }}>{result.error}</p>
           </div>
         )}
 
         {isProcessing && !result && (
-          <div className="w-full text-center py-10">
-            <Loader2 className="w-5 h-5 mx-auto animate-spin text-[var(--text-faint)] mb-3" />
+          <div className="w-full text-center py-10" role="status" aria-live="polite">
+            <Loader2 className="w-5 h-5 mx-auto animate-spin text-[var(--text-faint)] mb-3" aria-hidden="true" />
             <p className="mono text-[11px] text-[var(--text-faint)]">processing…</p>
           </div>
         )}

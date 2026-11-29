@@ -136,7 +136,9 @@ export function FusionPanel({ results, fusionResult, patientContext: _patientCon
                   <span className="text-[var(--text-muted)]">{MOD_LABELS[mod] ?? mod.replace('_', ' ')}</span>
                   <span className="mono text-[11px]">{Math.round(Number(val) * 100)}%</span>
                 </div>
-                <div className="h-1 bg-[var(--inset)] overflow-hidden" style={{ borderRadius: 1 }}>
+                {/* The bar is decorative - the percentage above it carries
+                    the number - so it is hidden from the reader. */}
+                <div className="h-1 bg-[var(--inset)] overflow-hidden" style={{ borderRadius: 1 }} aria-hidden="true">
                   <div className="h-full transition-all duration-500" style={{ width: `${Number(val) * 100}%`, background: tone }} />
                 </div>
               </div>
@@ -155,7 +157,7 @@ export function FusionPanel({ results, fusionResult, patientContext: _patientCon
               return (
                 <div key={level} className="flex items-center gap-3">
                   <span className={`w-28 text-[11.5px] flex-shrink-0 ${isCurrent ? 'text-white' : 'text-[var(--text-muted)]'}`}>{level}</span>
-                  <div className="flex-1 h-1 bg-[var(--inset)] overflow-hidden" style={{ borderRadius: 1 }}>
+                  <div className="flex-1 h-1 bg-[var(--inset)] overflow-hidden" style={{ borderRadius: 1 }} aria-hidden="true">
                     <div className="h-full transition-all duration-500" style={{ width: `${Number(prob) * 100}%`, background: isCurrent ? tone : 'var(--border-bright)' }} />
                   </div>
                   <span className={`mono text-[11px] w-14 text-right ${isCurrent ? 'text-white' : 'text-[var(--text-faint)]'}`}>{(Number(prob) * 100).toFixed(1)}%</span>

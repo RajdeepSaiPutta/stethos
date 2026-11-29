@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useId, useState } from 'react'
 import { User, Calendar, Ruler, Scale, Edit2, Save, X, Plus, Users } from 'lucide-react'
 
 interface PatientContextPanelProps {
@@ -60,20 +60,26 @@ export function PatientContextPanel({
           </p>
         </div>
         {onSwitchPatient && (
-          <button 
+          <button
             onClick={() => setShowSwitcher(!showSwitcher)}
             className="btn-ghost p-1.5 hover:bg-[var(--chrome-2)]"
             title="Switch patient"
+            aria-label="Switch patient"
+            aria-expanded={showSwitcher}
           >
-            <User className="w-3.5 h-3.5" strokeWidth={1.8} />
+            <User className="w-3.5 h-3.5" strokeWidth={1.8} aria-hidden="true" />
           </button>
         )}
         {showSwitcher && onSwitchPatient && (
           <div className="absolute bottom-full left-0 mb-1 w-48 bg-[var(--chrome)] border border-[var(--border)] rounded-[4px] p-2 shadow-lg z-20 animate-fade-in">
             <div className="flex items-center gap-2 mb-2">
               <span className="text-xs font-medium text-[var(--text)]">Patients</span>
-              <button onClick={() => setShowSwitcher(false)} className="ml-auto btn-ghost p-0.5">
-                <X className="w-3 h-3" />
+              <button
+                onClick={() => setShowSwitcher(false)}
+                className="ml-auto btn-ghost p-0.5"
+                aria-label="Close the patient switcher"
+              >
+                <X className="w-3 h-3" aria-hidden="true" />
               </button>
             </div>
             {Object.entries(registry).map(([id, p]) => (
@@ -95,7 +101,9 @@ export function PatientContextPanel({
             )}
             <hr className="my-2 border-[var(--border-soft)]" />
             <div className="space-y-1">
+              <label htmlFor="new-patient-id" className="sr-only">New patient ID</label>
               <input
+                id="new-patient-id"
                 type="text"
                 value={newPatientId}
                 onChange={e => setNewPatientId(e.target.value)}
@@ -105,7 +113,7 @@ export function PatientContextPanel({
                 autoFocus
               />
               <button onClick={handleCreatePatient} className="btn-primary text-xs w-full py-1">
-                <Plus className="w-3 h-3 mr-1" /> Create
+                <Plus className="w-3 h-3 mr-1" aria-hidden="true" /> Create
               </button>
             </div>
           </div>
@@ -117,23 +125,23 @@ export function PatientContextPanel({
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between">
-        <h4 className="font-medium text-white flex items-center gap-2">
-          <Users className="w-3.5 h-3.5 text-[var(--text-faint)]" strokeWidth={1.8} />
+        <h2 className="font-medium text-white flex items-center gap-2">
+          <Users className="w-3.5 h-3.5 text-[var(--text-faint)]" strokeWidth={1.8} aria-hidden="true" />
           Patient Context
-        </h4>
+        </h2>
         <div className="flex items-center gap-2">
           {editing ? (
             <div className="flex gap-2">
-              <button onClick={handleCancel} className="btn-ghost p-1.5" title="Cancel">
-                <X className="w-4 h-4" />
+              <button onClick={handleCancel} className="btn-ghost p-1.5" title="Cancel" aria-label="Cancel the patient edit">
+                <X className="w-4 h-4" aria-hidden="true" />
               </button>
-              <button onClick={handleSave} className="btn-primary p-1.5" title="Save">
-                <Save className="w-4 h-4" />
+              <button onClick={handleSave} className="btn-primary p-1.5" title="Save" aria-label="Save the patient">
+                <Save className="w-4 h-4" aria-hidden="true" />
               </button>
             </div>
           ) : (
-            <button onClick={() => setEditing(true)} className="btn-ghost p-1.5" title="Edit">
-              <Edit2 className="w-4 h-4" />
+            <button onClick={() => setEditing(true)} className="btn-ghost p-1.5" title="Edit" aria-label="Edit the patient">
+              <Edit2 className="w-4 h-4" aria-hidden="true" />
             </button>
           )}
         </div>
@@ -237,12 +245,19 @@ interface FieldProps {
   options?: Array<{ value: string; label: string }>
 }
 
+/** A labelled input. The label is tied to the control with `htmlFor`, so a
+ * screen reader announces the name when the field takes focus. */
 function Field({ label, value, onChange, type = 'text', disabled, placeholder, icon, options }: FieldProps) {
+  const id = useId()
   return (
     <div className="space-y-1">
-      <label className="text-xs text-gray-500 flex items-center gap-1">{label} {icon && <span className="text-gray-600">{icon}</span>}</label>
+      <label htmlFor={id} className="text-xs text-gray-500 flex items-center gap-1">
+        {label}
+        {icon && <span className="text-gray-600" aria-hidden="true">{icon}</span>}
+      </label>
       {options ? (
         <select
+          id={id}
           value={value ?? ''}
           onChange={onChange}
           disabled={disabled}
@@ -255,6 +270,7 @@ function Field({ label, value, onChange, type = 'text', disabled, placeholder, i
         </select>
       ) : (
         <input
+          id={id}
           type={type}
           value={value}
           onChange={onChange}

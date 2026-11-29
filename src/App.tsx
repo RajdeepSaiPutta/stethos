@@ -570,6 +570,14 @@ export function App() {
 
   return (
     <div className="h-screen flex bg-[var(--bg)] text-[var(--text)] overflow-hidden">
+      {/* Keyboard users can jump straight into the workspace without
+          walking through every rail item. */}
+      <a
+        href="#workspace"
+        className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:top-2 focus:left-2 focus:px-3 focus:py-2 focus:rounded-[3px] focus:bg-[var(--accent)] focus:text-white focus:text-[12px]"
+      >
+        Skip to the workspace
+      </a>
       {/* Workbench rail */}
       <aside className={`${sidebarOpen ? 'w-64' : 'w-11'} flex-shrink-0 bg-[var(--chrome)] flex flex-col transition-all duration-150`} style={{ borderRight: '1px solid var(--border)' }}>
         <div className="h-10 flex items-center justify-between px-2.5 pr-1" style={{ borderBottom: '1px solid var(--border-soft)' }}>
@@ -657,12 +665,14 @@ export function App() {
       </aside>
 
       {/* Workspace */}
-      <main className="flex-1 flex flex-col overflow-hidden">
+      <main id="workspace" className="flex-1 flex flex-col overflow-hidden" tabIndex={-1}>
         <header className="h-10 px-3 flex items-center justify-between flex-shrink-0" style={{ borderBottom: '1px solid var(--border)', background: 'var(--chrome)' }}>
           <div className="flex items-center gap-3">
-            <h2 className="text-[12px] font-medium text-[var(--text)]">{VIEW_TITLES[view]}</h2>
+            {/* The view title is the top heading of the workbench; the
+                panels below it are h2. */}
+            <h1 className="text-[12px] font-medium text-[var(--text)]">{VIEW_TITLES[view]}</h1>
             {isProcessing && (
-              <span className="text-[10.5px] text-[var(--text-faint)] font-mono">working…</span>
+              <span className="text-[10.5px] text-[var(--text-faint)] font-mono" role="status">working…</span>
             )}
           </div>
           <div className="flex items-center gap-2.5">
@@ -672,7 +682,7 @@ export function App() {
               className="px-2 py-1 text-[10.5px] font-mono bg-[var(--inset)] border border-[var(--border)] rounded-[3px] text-[var(--text-faint)] hover:text-[var(--text)] hover:border-[var(--accent)] transition-colors"
               title="Switch patient"
             >
-              <Users className="w-3.5 h-3.5 mr-1.5" strokeWidth={1.8} />
+              <Users className="w-3.5 h-3.5 mr-1.5" strokeWidth={1.8} aria-hidden="true" />
               Switch Patient
             </button>
             {gpuOn && (
@@ -682,6 +692,8 @@ export function App() {
             )}
             <div
               className="seg"
+              role="group"
+              aria-label="Inference device"
               title={insideTauri
                 ? (gpuOn ? `Running on ${gpuInfo?.device}` : 'Running on CPU — click gpu to use the accelerator')
                 : 'Device is read-only in browser preview'}
@@ -690,12 +702,14 @@ export function App() {
                 type="button"
                 className={`seg-item ${!gpuOn ? 'is-active' : ''}`}
                 disabled={deviceBusy}
+                aria-pressed={!gpuOn}
                 onClick={() => switchDevice('cpu')}
               >cpu</button>
               <button
                 type="button"
                 className={`seg-item ${gpuOn ? 'is-active' : ''}`}
                 disabled={deviceBusy}
+                aria-pressed={gpuOn}
                 onClick={() => switchDevice('gpu')}
               >gpu</button>
             </div>
@@ -888,6 +902,10 @@ function RailItem({ icon, label, hint, active, expanded, onClick }: {
     <button
       onClick={onClick}
       title={expanded ? undefined : label}
+      // The rail is the primary navigation: the active item carries
+      // aria-current so a screen reader can say where the user is.
+      aria-label={label}
+      aria-current={active ? 'page' : undefined}
       className={`w-full flex items-center gap-2.5 px-2 py-[5px] rounded-[3px] text-[12px] transition-colors duration-100 text-left ${
         active
           ? 'bg-[var(--chrome-2)] text-white'
@@ -895,7 +913,12 @@ function RailItem({ icon, label, hint, active, expanded, onClick }: {
       }`}
       style={active ? { boxShadow: 'inset 2px 0 0 var(--accent)' } : undefined}
     >
-      <span className={`flex-shrink-0 ${active ? 'text-[var(--text)]' : 'text-[var(--text-faint)]'}`}>{icon}</span>
+      <span
+        className={`flex-shrink-0 ${active ? 'text-[var(--text)]' : 'text-[var(--text-faint)]'}`}
+        aria-hidden="true"
+      >
+        {icon}
+      </span>
       {expanded && (
         <>
           <span className="truncate flex-1">{label}</span>
@@ -953,7 +976,7 @@ function SessionView({
                 className="table-row-hover flex items-center gap-3 px-3.5 py-2.5"
                 style={i > 0 ? { borderTop: '1px solid var(--border-soft)' } : undefined}
               >
-                <mod.icon className="w-4 h-4 text-[var(--text-faint)] flex-shrink-0" />
+                <mod.icon className="w-4 h-4 text-[var(--text-faint)] flex-shrink-0" aria-hidden="true" />
                 <div className="w-36 flex-shrink-0">
                   <p className="text-[12px]">{mod.label}</p>
                   <p className="text-[9.5px] font-mono text-[var(--text-faint)]">{mod.hint}</p>
@@ -974,6 +997,9 @@ function SessionView({
                 <button
                   onClick={() => onQuickUpload(mod.id)}
                   className="btn-secondary flex-shrink-0"
+                  // Nine identical "analyze" buttons are useless to a
+                  // screen reader: the name has to say which modality.
+                  aria-label={`${r?.success ? 'Re-run' : 'Analyse'} ${mod.label}`}
                 >
                   {r?.success ? 're-run' : 'analyze'}
                 </button>
@@ -996,7 +1022,7 @@ function SessionView({
                 className="table-row-hover flex items-center gap-3 px-3.5 py-2.5"
                 style={i > 0 ? { borderTop: '1px solid var(--border-soft)' } : undefined}
               >
-                <mod.icon className="w-4 h-4 text-[var(--text-faint)] flex-shrink-0" />
+                <mod.icon className="w-4 h-4 text-[var(--text-faint)] flex-shrink-0" aria-hidden="true" />
                 <div className="w-36 flex-shrink-0">
                   <p className="text-[12px]">{mod.label}</p>
                   <p className="text-[9.5px] font-mono text-[var(--text-faint)]">{mod.hint}</p>
@@ -1017,6 +1043,7 @@ function SessionView({
                 <button
                   onClick={() => onOpenView(mod.id as View)}
                   className="btn-secondary flex-shrink-0"
+                  aria-label={`${r?.success ? 'Open' : 'Analyse'} ${mod.label}`}
                 >
                   {r?.success ? 'open' : 'analyze'}
                 </button>
@@ -1027,7 +1054,7 @@ function SessionView({
 
         {/* fusion row */}
         <div className="flex items-center gap-3 px-3.5 py-2.5" style={{ borderTop: '1px solid var(--border-soft)' }}>
-          <Layers className="w-4 h-4 text-[var(--text-faint)] flex-shrink-0" />
+          <Layers className="w-4 h-4 text-[var(--text-faint)] flex-shrink-0" aria-hidden="true" />
           <div className="w-36 flex-shrink-0">
             <p className="text-[12px]">Fusion</p>
             <p className="text-[9.5px] font-mono text-[var(--text-faint)]">≥2 modalities</p>
@@ -1050,6 +1077,7 @@ function SessionView({
           <button
             onClick={() => onOpenView('fusion')}
             className="btn-ghost flex-shrink-0"
+            aria-label="Open the multimodal fusion view"
           >
             open
           </button>
@@ -1222,47 +1250,68 @@ function NewPatientForm({ registry, onCreate }: { registry: Record<string, Patie
   return (
     <form onSubmit={handleSubmit} className="space-y-3 text-left">
       <div className="grid grid-cols-2 gap-3">
-        <input
-          type="text"
-          value={id}
-          onChange={e => setId(e.target.value)}
-          placeholder={nextId}
-          className="input text-sm"
-        />
-        <input
-          type="number"
-          value={age}
-          onChange={e => setAge(e.target.value)}
-          placeholder="Age"
-          className="input text-sm"
-        />
+        <div>
+          <label htmlFor="np-id" className="sr-only">Patient ID</label>
+          <input
+            id="np-id"
+            type="text"
+            value={id}
+            onChange={e => setId(e.target.value)}
+            placeholder={nextId}
+            className="input text-sm"
+          />
+        </div>
+        <div>
+          <label htmlFor="np-age" className="sr-only">Age in years</label>
+          <input
+            id="np-age"
+            type="number"
+            value={age}
+            onChange={e => setAge(e.target.value)}
+            placeholder="Age"
+            className="input text-sm"
+          />
+        </div>
       </div>
       <div className="grid grid-cols-2 gap-3">
-        <select value={sex} onChange={e => setSex(e.target.value)} className="input text-sm">
-          <option value="">Sex</option>
-          <option value="M">Male</option>
-          <option value="F">Female</option>
-          <option value="O">Other</option>
-        </select>
-        <input
-          type="number"
-          value={height}
-          onChange={e => setHeight(e.target.value)}
-          placeholder="Height (cm)"
-          className="input text-sm"
-        />
+        <div>
+          <label htmlFor="np-sex" className="sr-only">Sex</label>
+          <select id="np-sex" value={sex} onChange={e => setSex(e.target.value)} className="input text-sm">
+            <option value="">Sex</option>
+            <option value="M">Male</option>
+            <option value="F">Female</option>
+            <option value="O">Other</option>
+          </select>
+        </div>
+        <div>
+          <label htmlFor="np-height" className="sr-only">Height in centimetres</label>
+          <input
+            id="np-height"
+            type="number"
+            value={height}
+            onChange={e => setHeight(e.target.value)}
+            placeholder="Height (cm)"
+            className="input text-sm"
+          />
+        </div>
       </div>
       <div className="grid grid-cols-2 gap-3">
-        <input
-          type="number"
-          value={weight}
-          onChange={e => setWeight(e.target.value)}
-          placeholder="Weight (kg)"
-          className="input text-sm"
-        />
+        <div>
+          <label htmlFor="np-weight" className="sr-only">Weight in kilograms</label>
+          <input
+            id="np-weight"
+            type="number"
+            value={weight}
+            onChange={e => setWeight(e.target.value)}
+            placeholder="Weight (kg)"
+            className="input text-sm"
+          />
+        </div>
         <div></div>
       </div>
-      {error && <p className="text-xs text-red-400">{error}</p>}
+      {error && (
+        <p className="text-xs text-red-400" role="alert">{error}</p>
+      )}
       <button type="submit" className="btn-primary w-full py-2 mt-2">
         Create Patient
       </button>

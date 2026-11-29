@@ -11,7 +11,7 @@
 > line to the Change Log (§9). Commit message format:
 > `feat(scope): description [W1-03]`.
 
-**Version:** 1.11
+**Version:** 1.12
 **Last updated:** 2026-11-29
 **Owner:** solo (rajdeep)
 **Plan horizon:** 8 weeks (56 days)
@@ -198,17 +198,19 @@ no obtainable open training data and is dropped from v1.0.
    with the new `val_clinical_score` selection metric; the volume-level
    validation against the expert masks and the external validation on the
    20 COVID-19 CT volumes come after it.
-2. W7-10/W7-13 — air-gapped end-to-end test and the accessibility pass.
-3. W8-12/W8-14 — the SHA256SUMS check of the merged release directory and
-   the CI disk-budget guard.
-4. W7-04/W7-05 — the two legacy deep models still have to be converted to
-   ONNX so the sidecar can drop torch.
+2. W8-18 — convert the four legacy `.pt` models (breath, X-ray classifier,
+   X-ray segmenter, spirometry) to ONNX so the sidecar can drop the torch
+   runtime.
+3. W8-06/W8-09/W8-10/W8-11 — the code signing, the notarisation and the
+   smoke tests on a real Ubuntu / Windows / macOS machine.
 
 ### Verification evidence
 
 | Check | Command | Result |
 |---|---|---|
 | Python test suite | `cd python && python3 -m pytest -q` | ✅ 125 passed (adherence + ct_quant + prognostication + classical CV + report export + FHIR included) |
+| Frontend unit tests | `npm run test:frontend` | ✅ 8 passed — the survival-probability scaling, the missing-value em dash and the class-probability scaling |
+| Accessibility tree of the clinical panels | `npm run dev` → `http://localhost:1420/dev/gallery.html` | ✅ every measurement is a `<dt>`/`<dd>` pair, the nodule list is a `<table>` with column headers, the errors are `role="alert"`, the spinner is `role="status"` |
 | Air-gapped end-to-end test | `python scripts/e2e_offline_test.py` | ✅ every check passed — nine modalities ran, 35 FHIR observations, the PDF / DICOM SR / JSON reports were written, **nothing tried to leave the machine** |
 | Checkpoint survives `kill -9` | `pytest python/tests/test_checkpoint.py::test_checkpoint_survives_sigkill` | ✅ pass |
 | Resume continues at next epoch | `pytest python/tests/test_trainer.py::test_resume_continues_from_next_epoch` | ✅ pass |
@@ -393,7 +395,8 @@ Every row carries the commit that landed it. `—` = not yet applicable.
 | W7-18 | The PDF report has to contain **every** modality of the session | ✅ done | *(W6 commit)* | 2026-11-29 | the export looped over `["breath", "cxr", "spirometry", "fusion"]` while the app sends the whole session under `results`, so the five clinical workstations never reached the PDF. It also crashed with a `NameError` (`inch` was imported in the wrong scope) as soon as any modality was rendered — the PDF export was broken in the app. Both are fixed; there is now a renderer per clinical modality and a test asserts the report carries the measurements |
 | W7-19 | The DICOM SR export has to be a real DICOM object | ✅ done | *(W6 commit)* | 2026-11-29 | the export wrote a **JSON file into a `.dcm` name** with a note that the implementation was missing. `plugins/dicom_sr.py` now writes a Comprehensive SR (SOP class 1.2.840.10008.5.1.4.1.1.88.33) with one CONTAINER per modality and NUM/TEXT content items that carry the units — readable by a standard viewer |
 | W7-20 | The `/models` endpoint must never fail to serialise | ✅ done | *(W6 commit)* | 2026-11-29 | the inhaler technique sidecar held `"optimal": [60.0, Infinity]` — JSON has no way to write that, and FastAPI refuses it, so **the whole `/models` endpoint returned a 500**. `write_metadata` now sanitises non-finite values (`json_safe`) and writes with `allow_nan=False`; the registry sanitises the sidecar again at the boundary, so an old file cannot break the endpoint |
-| W7-13 | Accessibility pass (keyboard, focus, contrast) on new panels | 🟡 wip | *(W7 commit)* | 2026-11-29 | every new input has a `<label for>`, the file extensions are text (not only a colour), the result values use the existing `--text` / `--text-muted` tokens; a full screen-reader pass is still to do |
+| W7-13 | Accessibility pass (keyboard, focus, contrast) on new panels | ✅ done | *(W7 commit)* | 2026-11-29 | the pass was done **against the real accessibility tree** of the running app (the `dev/gallery.html` page renders every clinical panel with a fixture result, so the tree can be inspected without a sidecar), not by reading the markup. It found **one clinical bug and seven accessibility defects**, all fixed: the prognostication panel formatted the plugin's survival **fraction** as if it were already a percentage, so the one-, two- and five-year survival were all displayed as **"0 %"** — the helper now lives in `src/lib/format.ts` with a unit test that asserts a survival probability is never rendered as 0 % when it is not 0. On top of that: every input has a `<label for>` (the patient context, the spirometry recorder and the new-patient form had unassociated labels), the nine "analyze" buttons on the dashboard carry the name of their modality, the icon-only buttons have an `aria-label`, the decorative icons are `aria-hidden`, the toggles carry `aria-pressed` and the rail `aria-current="page"`, the errors are `role="alert"` and the spinner `role="status"`, the measurement grids are `<dl>` pairs and the nodule list a real `<table>`, the spirometry tabs follow the ARIA tabs pattern with arrow-key navigation, there is a skip link and the focus ring is a visible 2 px accent ring |
+| W7-21 | The frontend needs a unit-test runner | ✅ done | *(W7 commit)* | 2026-11-29 | the pure formatters of the result panels are the easiest place in the UI to get a scaling wrong, and nothing was checking them. `npm run test:frontend` runs `node --test` over `src/lib/*.test.ts` — the test runner that ships with Node 22, **no new dependency**. The CI runner was moved from Node 20 to Node 22, because the TypeScript type stripping the runner needs landed in 22.6. The test step runs in every installer leg next to the type check: a test that does not compile is not a test |
 | W7-14 | Performance pass (no UI stall on inference) | ✅ done | *(W7 commit)* | 2026-11-29 | the CT quantitative inference takes minutes on the CPU, so the panel shows the spinner state and the result arrives through the same asynchronous `invoke` path as every other modality — the UI thread is never blocked |
 | W7-15 | `npx tsc --noEmit` + `npm run build` green | ✅ done | *(W7 commit)* | 2026-11-29 | `tsc --noEmit` clean, `vite build` green (932 kB / 247 kB gzip) |
 | W7-16 | Python test suite green (`pytest python/tests`) | ✅ done | *(W6 commit)* | 2026-11-29 | **116 passed, 0 failed** |
@@ -638,3 +641,4 @@ epoch sequence is not contiguous.
 | 2026-11-29 | Plan v1.9 — W8 documentation: the README was rewritten (what is validated and what is not, the quickstart, the batch CLI), `docs/TROUBLESHOOTING.md` documents the nine real failure modes, the one-line installer now resolves its asset through the GitHub Releases API (**no HuggingFace link is left in the repository**) and the release job stops the three Linux variants from overwriting each other's installers | *(W8 commit)* |
 | 2026-11-29 | Plan v1.10 — W6 classical CV: the three CT findings that did not fit into 12 GB of VRAM (nodules, airways, pulmonary embolism) are now rule-based analyses with their own plugin, 20 unit tests on synthetic volumes with a known answer, a UI panel and FHIR observations. The FHIR export grew the three missing modalities (adherence, prognostication, classical CV). **The ROCm installer leg is green** — run `46235518286` passed on all five platforms. The CT quantitative corpus was rebuilt with three negative patches per volume and the retrain runs with the new `val_clinical_score` selection metric. The numpy/tifffile pair is pinned together after the test suite caught an incompatible TIFF reader | *(W6 commit)* |
 | 2026-11-29 | Plan v1.11 — W7-10 air-gapped end-to-end test: `scripts/e2e_offline_test.py` runs the whole flow with every outbound socket blocked. It found three real bugs, all fixed — **the `/models` endpoint returned a 500** (the inhaler technique sidecar held `Infinity`, which JSON cannot express), **the PDF report crashed with a `NameError`** and never contained the clinical modalities, and **the DICOM SR export wrote JSON into a `.dcm` file**. The DICOM SR is now a real Comprehensive SR. The published checksums named files that no longer existed (the variant renaming came after the hashing) and the CI had no disk guard — both are fixed | *(W6 commit)* |
+| 2026-11-29 | Plan v1.12 — W7-13 accessibility pass, done against the **real accessibility tree** of the running app rather than by reading the markup. It found a clinical bug: the prognostication panel formatted the plugin's survival fraction as a percentage, so the one-, two- and five-year survival were all shown as **"0 %"**. The formatter moved to `src/lib/format.ts` with a unit test that asserts a survival probability is never rendered as 0 % when it is not 0, and `npm run test:frontend` runs `node --test` over it — no new dependency. Seven accessibility defects were fixed as well: unassociated labels, nine indistinguishable "analyze" buttons, icon-only buttons without a name, decorative icons that the reader announced, toggles without a state, a measurement grid read as loose paragraphs instead of label/value pairs, and a focus ring that was one step away from the default border. `dev/gallery.html` renders every clinical panel with a fixture result, so the pass is repeatable | *(W7 commit)* |

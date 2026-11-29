@@ -1038,19 +1038,25 @@ export function Xray3DViewer({
       {/* Toolbar */}
       <div className="flex items-center gap-2 flex-wrap p-2 bg-[var(--chrome)] border border-[var(--border)] rounded-[4px]">
         {/* View Mode */}
-        <div className="flex items-center gap-1" style={{ border: '1px solid var(--border)', borderRadius: 3 }}>
+        <div
+          className="flex items-center gap-1"
+          style={{ border: '1px solid var(--border)', borderRadius: 3 }}
+          role="group"
+          aria-label="View mode"
+        >
           {(['quad', 'axial', 'sagittal', 'coronal', '3d'] as ViewMode[]).map(v => (
             <button
               key={v}
               onClick={() => setViewMode(v)}
+              aria-pressed={viewMode === v}
               className={`px-2 py-1 mono text-[10px] flex items-center gap-1 ${viewMode === v ? 'bg-[var(--accent)] text-white' : 'text-[var(--text-faint)]'}`}
               style={{ border: 'none', background: 'transparent' }}
             >
-              {v === 'quad' && <Layout className="w-3 h-3" />}
-              {v === 'axial' && <Box className="w-3 h-3" />}
-              {v === 'sagittal' && <Grid3x3 className="w-3 h-3" />}
-              {v === 'coronal' && <CircleDot className="w-3 h-3" />}
-              {v === '3d' && <Box className="w-3 h-3" />}
+              {v === 'quad' && <Layout className="w-3 h-3" aria-hidden="true" />}
+              {v === 'axial' && <Box className="w-3 h-3" aria-hidden="true" />}
+              {v === 'sagittal' && <Grid3x3 className="w-3 h-3" aria-hidden="true" />}
+              {v === 'coronal' && <CircleDot className="w-3 h-3" aria-hidden="true" />}
+              {v === '3d' && <Box className="w-3 h-3" aria-hidden="true" />}
               <span className="hidden sm:inline">{v}</span>
             </button>
           ))}
@@ -1099,17 +1105,24 @@ export function Xray3DViewer({
 
         {/* Invert */}
         <button onClick={() => setInverted(!inverted)}
+          aria-pressed={inverted}
           className={`px-2 py-1 text-[10px] mono flex items-center gap-1 rounded-[3px] ${inverted ? 'bg-[var(--accent-dim)] text-[var(--accent)]' : 'text-[var(--text-faint)]'}`}
           style={{ border: '1px solid var(--border)', borderRadius: 3 }}>
-          {inverted ? <Sun className="w-3 h-3" /> : <Contrast className="w-3 h-3" />} {inverted ? 'normal' : 'invert'}
+          {inverted ? <Sun className="w-3 h-3" aria-hidden="true" /> : <Contrast className="w-3 h-3" aria-hidden="true" />} {inverted ? 'normal' : 'invert'}
         </button>
 
         <div className="w-px h-6 bg-[var(--border)]" />
 
         {/* Colormap */}
-        <div className="flex" style={{ border: '1px solid var(--border)', borderRadius: 3 }}>
+        <div
+          className="flex"
+          style={{ border: '1px solid var(--border)', borderRadius: 3 }}
+          role="group"
+          aria-label="Colormap"
+        >
           {(['radiograph', 'bone', 'thermal', 'hot-iron', 'mammography', 'inverted'] as Colormap[]).map(c => (
             <button key={c} onClick={() => setColormap(c)}
+              aria-pressed={colormap === c}
               className="px-2 py-1 mono text-[10px]"
               style={{ background: colormap === c ? 'var(--accent-dim)' : 'transparent', color: colormap === c ? 'var(--accent)' : 'var(--text-faint)', border: 'none' }}>
               {c}
@@ -1120,14 +1133,20 @@ export function Xray3DViewer({
         <div className="w-px h-6 bg-[var(--border)]" />
 
         {/* Render Mode */}
-        <div className="flex" style={{ border: '1px solid var(--border)', borderRadius: 3 }}>
+        <div
+          className="flex"
+          style={{ border: '1px solid var(--border)', borderRadius: 3 }}
+          role="group"
+          aria-label="Render mode"
+        >
           {([
             ['surface', Box], ['wireframe', Grid3x3], ['points', CircleDot], ['volume', Maximize2], ['lungs', Heart],
           ] as Array<[RenderMode, React.ComponentType<{ className?: string }>]>).map(([m, Icon]) => (
             <button key={m} onClick={() => setMode(m)}
+              aria-pressed={mode === m}
               className={`px-2 py-1 flex items-center gap-1 mono text-[10px] ${mode === m ? 'bg-[var(--accent)] text-white' : 'text-[var(--text-faint)]'}`}
               style={{ border: 'none', background: 'transparent' }}>
-              <Icon className="w-3 h-3" /> {m}
+              <Icon className="w-3 h-3" aria-hidden="true" /> {m}
             </button>
           ))}
         </div>
@@ -1150,9 +1169,10 @@ export function Xray3DViewer({
         {viewMode === '3d' && (
           <>
             <button onClick={() => setAutoRotate(!autoRotate)}
+              aria-pressed={autoRotate}
               className="px-2 py-1 mono text-[10px] flex items-center gap-1"
               style={{ border: '1px solid var(--border)', borderRadius: 3, color: autoRotate ? 'var(--accent)' : 'var(--text-faint)' }}>
-              {autoRotate ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />} {autoRotate ? 'spin on' : 'spin off'}
+              {autoRotate ? <Pause className="w-3 h-3" aria-hidden="true" /> : <Play className="w-3 h-3" aria-hidden="true" />} {autoRotate ? 'spin on' : 'spin off'}
             </button>
             <div className="w-px h-6 bg-[var(--border)]" />
           </>
@@ -1189,27 +1209,33 @@ export function Xray3DViewer({
         <button onClick={() => { const api = (containerRef.current as any)?.__stethos3d; if (api) api.reset() }}
           className="px-2 py-1 mono text-[10px] flex items-center gap-1"
           style={{ border: '1px solid var(--border)', borderRadius: 3, color: 'var(--text-faint)' }}>
-          <RotateCcw className="w-3 h-3" /> reset
+          <RotateCcw className="w-3 h-3" aria-hidden="true" /> reset
         </button>
 
         {/* Snapshot */}
         <button onClick={() => { const api = (containerRef.current as any)?.__stethos3d; if (api) api.snapshot() }}
           className="px-2 py-1 mono text-[10px] flex items-center gap-1"
           style={{ border: '1px solid var(--border)', borderRadius: 3, color: 'var(--text-faint)' }}>
-          <Camera className="w-3 h-3" /> save
+          <Camera className="w-3 h-3" aria-hidden="true" /> save
         </button>
 
         <div className="w-px h-6 bg-[var(--border)]" />
 
         {/* Measurement Tools */}
-        <div className="flex items-center gap-1" style={{ border: '1px solid var(--border)', borderRadius: 3, background: activeTool !== 'none' ? 'var(--accent-dim)' : 'transparent' }}>
+        <div
+          className="flex items-center gap-1"
+          style={{ border: '1px solid var(--border)', borderRadius: 3, background: activeTool !== 'none' ? 'var(--accent-dim)' : 'transparent' }}
+          role="group"
+          aria-label="Measurement tool"
+        >
           {(['distance', 'angle', 'roi'] as Array<'distance' | 'angle' | 'roi'>).map(t => (
             <button key={t} onClick={() => setActiveTool(activeTool === t ? 'none' : t)}
+              aria-pressed={activeTool === t}
               className={`px-2 py-1 flex items-center gap-1 mono text-[10px] rounded-l ${activeTool === t ? 'bg-[var(--accent)] text-white' : 'text-[var(--text-faint)]'}`}
               style={{ borderRight: t !== 'roi' ? '1px solid var(--border)' : 'none', borderRadius: t === 'distance' ? '3px 0 0 3px' : t === 'roi' ? '0 3px 3px 0' : 0 }}>
-              {t === 'distance' && <Ruler className="w-3 h-3" />}
-              {t === 'angle' && <Maximize2 className="w-3 h-3" />}
-              {t === 'roi' && <CircleDot className="w-3 h-3" />}
+              {t === 'distance' && <Ruler className="w-3 h-3" aria-hidden="true" />}
+              {t === 'angle' && <Maximize2 className="w-3 h-3" aria-hidden="true" />}
+              {t === 'roi' && <CircleDot className="w-3 h-3" aria-hidden="true" />}
               <span className="hidden sm:inline">{t}</span>
             </button>
           ))}
@@ -1219,7 +1245,7 @@ export function Xray3DViewer({
           <button onClick={() => { setActiveTool('none') }}
             className="px-2 py-1 mono text-[10px] flex items-center gap-1 text-[var(--bad)]"
             style={{ border: '1px solid var(--bad)', borderRadius: 3 }}>
-            <Eye className="w-3 h-3" /> cancel
+            <Eye className="w-3 h-3" aria-hidden="true" /> cancel
           </button>
         )}
 
@@ -1227,36 +1253,40 @@ export function Xray3DViewer({
 
         {/* Crosshair Toggle */}
         <button onClick={() => setShowCrosshair(!showCrosshair)}
+          aria-pressed={showCrosshair}
           className={`px-2 py-1 mono text-[10px] flex items-center gap-1 ${showCrosshair ? 'bg-[var(--accent-dim)] text-[var(--accent)]' : 'text-[var(--text-faint)]'}`}
           style={{ border: '1px solid var(--border)', borderRadius: 3 }}>
-          <Crosshair className="w-3 h-3" /> {showCrosshair ? 'on' : 'off'}
+          <Crosshair className="w-3 h-3" aria-hidden="true" /> {showCrosshair ? 'on' : 'off'}
         </button>
 
         <div className="w-px h-6 bg-[var(--border)]" />
 
         {/* Linked Cursor */}
         <button onClick={() => setLinkedCursor(!linkedCursor)}
+          aria-pressed={linkedCursor}
           className={`px-2 py-1 mono text-[10px] flex items-center gap-1 ${linkedCursor ? 'bg-[var(--accent-dim)] text-[var(--accent)]' : 'text-[var(--text-faint)]'}`}
           style={{ border: '1px solid var(--border)', borderRadius: 3 }}>
-          <Link className="w-3 h-3" /> {linkedCursor ? 'linked' : 'unlinked'}
+          <Link className="w-3 h-3" aria-hidden="true" /> {linkedCursor ? 'linked' : 'unlinked'}
         </button>
 
         <div className="w-px h-6 bg-[var(--border)]" />
 
         {/* Orientation */}
         <button onClick={() => setShowOrientation(!showOrientation)}
+          aria-pressed={showOrientation}
           className={`px-2 py-1 mono text-[10px] flex items-center gap-1 ${showOrientation ? 'bg-[var(--accent-dim)] text-[var(--accent)]' : 'text-[var(--text-faint)]'}`}
           style={{ border: '1px solid var(--border)', borderRadius: 3 }}>
-          <Navigation className="w-3 h-3" /> {showOrientation ? 'on' : 'off'}
+          <Navigation className="w-3 h-3" aria-hidden="true" /> {showOrientation ? 'on' : 'off'}
         </button>
 
         <div className="w-px h-6 bg-[var(--border)]" />
 
         {/* Fullscreen */}
         <button onClick={() => setShowFullscreen(!showFullscreen)}
+          aria-pressed={showFullscreen}
           className="px-2 py-1 mono text-[10px] flex items-center gap-1"
           style={{ border: '1px solid var(--border)', borderRadius: 3, color: 'var(--text-faint)' }}>
-          {showFullscreen ? <Minimize2 className="w-3 h-3" /> : <Maximize2 className="w-3 h-3" />} {showFullscreen ? 'exit fs' : 'fullscreen'}
+          {showFullscreen ? <Minimize2 className="w-3 h-3" aria-hidden="true" /> : <Maximize2 className="w-3 h-3" aria-hidden="true" />} {showFullscreen ? 'exit fs' : 'fullscreen'}
         </button>
 
         {/* Histogram Toggle */}

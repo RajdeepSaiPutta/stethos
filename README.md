@@ -132,13 +132,25 @@ input, exports the FHIR bundle and the PDF / DICOM SR / JSON reports — and
 fails if anything in the stack tries to open a connection to the outside
 world. The result is printed, one line per check.
 
+## Developing the interface
+
+```bash
+npm run dev           # the interface on http://localhost:1420
+npm run test:frontend # the unit tests of the pure formatters
+```
+
+`http://localhost:1420/dev/gallery.html` renders every clinical panel with
+a fixture result. It is a development page — it is not part of the shipped
+bundle — and it is the fastest way to look at the layout, the empty states
+and the accessibility tree of a panel without a sidecar or a patient.
+
 ## Build from source
 
 ```bash
 git clone https://github.com/RajdeepSaiPutta/stethos
 cd stethos
 
-# prerequisites: rust, node 20, python 3.12
+# prerequisites: rust, node 22, python 3.12
 
 # the CPU sidecar
 cd python && pip install -r requirements-sidecar-base.txt \

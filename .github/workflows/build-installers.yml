@@ -54,7 +54,10 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          # Node 22: the frontend unit tests run on the test runner that
+          # ships with Node, and the TypeScript type stripping it needs
+          # landed in 22.6.
+          node-version: 22
           cache: npm
 
       - uses: actions/setup-python@v5
@@ -136,6 +139,17 @@ jobs:
           fi
       - name: Install npm dependencies
         run: npm ci
+
+      # The frontend unit tests. They are cheap and they catch the class
+      # of bug that costs the most here: a number that is scaled twice or
+      # not at all (the survival probability was rendered as "0 %" for
+      # every horizon). The type check runs with them, because a test
+      # that does not compile is not a test.
+      - name: Type-check and test the frontend
+        shell: bash
+        run: |
+          npx tsc --noEmit
+          npm run test:frontend
 
       # ---- inference sidecar -----------------------------------------------
       # `shell: bash` keeps the same script working on the Windows runner,

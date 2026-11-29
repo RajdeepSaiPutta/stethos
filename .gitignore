@@ -15,6 +15,7 @@ data/
 runs/
 logs/
 .firecrawl/
+.playwright-mcp/
 python/dist/
 python/data/
 python/models_test/

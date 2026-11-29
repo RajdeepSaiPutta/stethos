@@ -117,16 +117,18 @@ export function HistoryPanel({ patientId }: { patientId: string }) {
             <span className="panel-title">Study History</span>
           </span>
           <div className="flex items-center gap-2">
-            <div className="seg">
+            <div className="seg" role="group" aria-label="History scope">
               <button
                 type="button"
                 className={`seg-item ${scope === 'patient' ? 'is-active' : ''}`}
                 disabled={!patientId}
+                aria-pressed={scope === 'patient'}
                 onClick={() => setScope('patient')}
               >this patient</button>
               <button
                 type="button"
                 className={`seg-item ${scope === 'all' ? 'is-active' : ''}`}
+                aria-pressed={scope === 'all'}
                 onClick={() => setScope('all')}
               >all</button>
             </div>
@@ -240,16 +242,19 @@ function HistoryRow({
         <button
           onClick={(e) => { e.stopPropagation(); onSelect() }}
           title="add to comparison (same-modality studies only)"
+          aria-label="add to comparison (same-modality studies only)"
+          aria-pressed={selected}
           className="btn-ghost flex-shrink-0"
         >
-          <GitCompare className={`w-3.5 h-3.5 ${selected ? 'text-[var(--accent)]' : ''}`} />
+          <GitCompare className={`w-3.5 h-3.5 ${selected ? 'text-[var(--accent)]' : ''}`} aria-hidden="true" />
         </button>
         <button
           onClick={(e) => { e.stopPropagation(); onRemove() }}
           title="delete this entry"
+          aria-label="delete this entry"
           className="btn-ghost flex-shrink-0"
         >
-          <Trash2 className="w-3.5 h-3.5" />
+          <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
         </button>
       </div>
 
