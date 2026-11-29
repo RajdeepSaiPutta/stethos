@@ -32,6 +32,7 @@ __all__ = [
     "load_metadata",
     "metadata_path_for",
     "verify_onnx",
+    "json_safe",
 ]
 
 
@@ -303,13 +304,46 @@ def np_stack(value: Any):
     return np.asarray(value, dtype="float32")
 
 
+def json_safe(value: Any) -> Any:
+    """Make a value safe for :func:`json.dumps` with ``allow_nan=False``.
+
+    JSON has no way to write ``Infinity`` or ``NaN`` — the strict
+    specification does not allow them, and ``json.dumps`` refuses them by
+    default. A sidecar that contains one is a sidecar that breaks every
+    strict JSON parser downstream, including FastAPI's response
+    serialiser: the ``/models`` endpoint returned a 500 for the inhaler
+    technique model because its "optimal" band was open-ended and had
+    been written as ``Infinity``.
+
+    A non-finite float becomes ``None`` here, which every consumer
+    already reads as "no value" / "no upper bound".
+    """
+    import math
+
+    if isinstance(value, dict):
+        return {key: json_safe(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [json_safe(item) for item in value]
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+    if hasattr(value, "item") and hasattr(value, "dtype"):
+        # numpy scalars
+        try:
+            return json_safe(value.item())
+        except (ValueError, TypeError):
+            return str(value)
+    return value
+
+
 def write_metadata(onnx_path: Path | str, metadata: Dict[str, Any]) -> Path:
     """Write the JSON metadata sidecar for an ONNX model."""
     path = metadata_path_for(onnx_path)
-    payload = dict(metadata)
+    payload = json_safe(dict(metadata))
     payload.setdefault("exported_at", datetime.now(timezone.utc).isoformat(timespec="seconds"))
     payload.setdefault("format", "onnx")
-    path.write_text(json.dumps(payload, indent=2, default=str))
+    # allow_nan=False makes a non-finite value an error instead of a
+    # silently broken file.
+    path.write_text(json.dumps(payload, indent=2, default=str, allow_nan=False))
     logger.info("Metadata written: %s", path)
     return path
 

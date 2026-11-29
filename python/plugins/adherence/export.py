@@ -164,7 +164,13 @@ def export_technique(args) -> int:
         "output_names": ["log_flow"],
         "input_names": ["features"],
         "vram_mb": 64,
-        "bands": {name: [low, high] for name, low, high in TECHNIQUE_BANDS},
+        # The upper bound of the last band is open ("60 L/min and above").
+        # JSON cannot write Infinity, so it is written as null - which
+        # every consumer reads as "no upper bound".
+        "bands": {
+            name: [low, (None if high == float("inf") else high)]
+            for name, low, high in TECHNIQUE_BANDS
+        },
         "training": {
             "dataset": (
                 "Inhaler audio and spirometry flow data, Taylor et al. "

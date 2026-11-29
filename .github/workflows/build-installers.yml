@@ -63,6 +63,22 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
 
+      # The runner has ~14 GB of free disk. The CUDA sidecar alone is 3.4 GB
+      # and the AppImage bundling stages a second copy, so a build that
+      # starts with less than this fails inside linuxdeploy with no useful
+      # error. The check happens BEFORE anything is downloaded.
+      - name: Check the disk budget
+        shell: bash
+        run: |
+          FREE_MB=$(df -m --output=avail / | tail -1 | tr -dc '0-9')
+          echo "free disk: ${FREE_MB} MB"
+          REQUIRED_MB=12000
+          if [ "$FREE_MB" -lt "$REQUIRED_MB" ]; then
+            echo "::error::only ${FREE_MB} MB free on the runner, ${REQUIRED_MB} MB are needed."
+            echo "::error::the sidecar, the Tauri bundle and the installer all stage a copy."
+            exit 1
+          fi
+
       - name: Install Linux system dependencies
         if: matrix.platform == 'linux'
         run: |
@@ -174,19 +190,32 @@ jobs:
           fi
           df -h / | tail -1
 
+      # The same check again, now that the wheels are on disk. This is the
+      # point where the CUDA leg used to die inside linuxdeploy without a
+      # usable error message.
+      - name: Check the disk budget before the installers
+        shell: bash
+        run: |
+          FREE_MB=$(df -m --output=avail / | tail -1 | tr -dc '0-9')
+          echo "free disk: ${FREE_MB} MB"
+          REQUIRED_MB=8000
+          if [ "$FREE_MB" -lt "$REQUIRED_MB" ]; then
+            echo "::error::only ${FREE_MB} MB free after the sidecar build, ${REQUIRED_MB} MB are needed for the installers."
+            exit 1
+          fi
+
       # ---- desktop shell -----------------------------------------------------
       - name: Build installers
         run: node scripts/build-installers.mjs --bundles ${{ matrix.bundles }}${{ matrix.cuda && ' --cuda' || '' }}${{ matrix.rocm && ' --rocm' || '' }}
-
-      - name: Checksums (Linux/macOS)
-        if: matrix.platform != 'windows'
-        working-directory: release/${{ matrix.platform }}
-        run: sha256sum -c SHA256SUMS.txt || shasum -a 256 -c SHA256SUMS.txt
 
       # The publish job merges all artifact folders into one directory,
       # so the per-platform files need unique names. Without this the CPU,
       # CUDA and ROCm legs would all write "Stethos_0.1.0_amd64.deb" and
       # the last one to finish would overwrite the other two.
+      #
+      # The renaming happens BEFORE the checksums are written: the build
+      # script hashes the files under their original names, and a checksum
+      # file that names files which no longer exist is worse than none.
       - name: Give artifacts unique names
         shell: bash
         working-directory: release/${{ matrix.platform }}
@@ -194,8 +223,6 @@ jobs:
           suffix=""
           if [ "${{ matrix.cuda }}" = "true" ]; then suffix="-cuda"; fi
           if [ "${{ matrix.rocm }}" = "true" ]; then suffix="-rocm"; fi
-          if [ -f SHA256SUMS.txt ]; then mv SHA256SUMS.txt "SHA256SUMS-${{ matrix.platform }}${suffix}.txt"; fi
-          if [ -f README.md ]; then mv README.md "README-${{ matrix.platform }}${suffix}.md"; fi
           # The installers themselves: the suffix goes in front of the
           # extension ("Stethos_0.1.0_amd64.deb" -> "..._amd64-cuda.deb").
           # The one-line installer picks the CPU build by skipping every
@@ -213,6 +240,21 @@ jobs:
               mv "$file" "${base}${suffix}.${ext}"
             done
           fi
+          if [ -f SHA256SUMS.txt ]; then rm -f SHA256SUMS.txt; fi
+          if [ -f README.md ]; then mv README.md "README-${{ matrix.platform }}${suffix}.md"; fi
+
+      # One checksum file per platform and variant, written after the
+      # renaming and verified against the files that are actually shipped.
+      - name: Write the checksums
+        shell: bash
+        working-directory: release/${{ matrix.platform }}
+        run: |
+          suffix=""
+          if [ "${{ matrix.cuda }}" = "true" ]; then suffix="-cuda"; fi
+          if [ "${{ matrix.rocm }}" = "true" ]; then suffix="-rocm"; fi
+          out="SHA256SUMS-${{ matrix.platform }}${suffix}.txt"
+          node ../../scripts/write-checksums.mjs . "$out"
+          node ../../scripts/write-checksums.mjs --verify . "$out"
 
       - uses: actions/upload-artifact@v4
         with:

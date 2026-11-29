@@ -20,12 +20,15 @@ release/
     └── linux/        rocm .deb  .rpm  .AppImage  .pkg.tar.zst
 ```
 
-every platform folder gets a `SHA256SUMS.txt` next to the installers. verify with:
+every platform folder gets a checksum file next to the installers. the file
+is named after the platform and the variant — `SHA256SUMS-linux.txt`,
+`SHA256SUMS-linux-cuda.txt`, `SHA256SUMS-linux-rocm.txt`,
+`SHA256SUMS-windows.txt`, `SHA256SUMS-macos.txt`. verify with:
 
 ```bash
-sha256sum -c SHA256SUMS.txt        # linux
-shasum -a 256 -c SHA256SUMS.txt    # macos
-certutil -hashfile <file> SHA256   # windows
+sha256sum -c SHA256SUMS-linux.txt        # linux
+shasum -a 256 -c SHA256SUMS-macos.txt    # macos
+certutil -hashfile <file> SHA256         # windows
 ```
 
 ## which build?
@@ -36,8 +39,11 @@ certutil -hashfile <file> SHA256   # windows
 | **cuda** | linux x64 | ~2.9–3.1 gb | runs every model on an nvidia gpu. requires a cuda 13 capable driver (580 or newer). |
 | **rocm** | linux x64 | ~2.5–2.8 gb | runs every model on an amd gpu through the ROCm execution provider of onnx runtime. |
 
-the linux packages of the three builds have the same names, so install **one
-or the other**, not both. if you don't have an nvidia or amd gpu, use the cpu
+the linux packages of the three builds have different names — the cpu one
+is `Stethos_0.1.0_amd64.deb`, the cuda one `Stethos_0.1.0_amd64-cuda.deb`
+and the rocm one `Stethos_0.1.0_amd64-rocm.deb` — so they can sit in the
+same download folder without overwriting each other. install **one or the
+other**, not both. if you don't have an nvidia or amd gpu, use the cpu
 build.
 
 ## install

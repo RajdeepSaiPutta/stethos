@@ -1,0 +1,440 @@
+#!/usr/bin/env python3
+"""The air-gapped end-to-end test (W7-10).
+
+The claim of this project is that Stethos is a **local** product: the
+models are files in the installer, the inference happens on the machine
+and nothing is uploaded. This script proves the claim instead of
+asserting it.
+
+It runs the complete clinical flow —
+
+    install -> patient -> study -> AI -> FHIR -> report
+
+— with the network **switched off at the socket level**. Every outbound
+connection raises `NetworkBlocked`, so a single accidental HTTP call
+anywhere in the stack fails the test with the URL it tried to reach.
+
+What it checks:
+
+1. the sidecar starts and reports its health,
+2. every installed model is registered,
+3. a patient is created,
+4. every modality that ships with a model runs on a real input file,
+5. the FHIR bundle contains the results,
+6. the report exports as PDF, DICOM SR and JSON,
+7. nothing left the machine.
+
+Usage:
+
+    python scripts/e2e_offline_test.py [--keep] [--skip-slow]
+
+    --skip-slow   skips the whole-volume CT inference (it takes minutes
+                  on the CPU; the model itself is covered by the unit
+                  tests).
+"""
+
+from __future__ import annotations
+
+import argparse
+import datetime
+import json
+import os
+import socket
+import sys
+import tempfile
+import traceback
+from pathlib import Path
+from typing import Any, Dict, List
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+PYTHON_DIR = REPO_ROOT / "python"
+for _path in (str(PYTHON_DIR), str(REPO_ROOT)):
+    if _path not in sys.path:
+        sys.path.insert(0, _path)
+
+
+class NetworkBlocked(RuntimeError):
+    """Raised when anything in the stack tries to open an outbound socket."""
+
+
+#: Every host that was tried. The test prints them if it fails.
+BLOCKED_ATTEMPTS: List[str] = []
+
+
+def install_network_guard() -> None:
+    """Make every outbound connection fail.
+
+    The loopback is left alone — the FastAPI test client does not use a
+    socket at all, but a locally spawned helper might.
+    """
+
+    real_connect = socket.socket.connect
+    real_connect_ex = socket.socket.connect_ex
+    real_create_connection = socket.create_connection
+    real_getaddrinfo = socket.getaddrinfo
+
+    def _is_local(address: Any) -> bool:
+        if isinstance(address, tuple) and address:
+            host = str(address[0])
+            return host in ("127.0.0.1", "::1", "localhost", "0.0.0.0")
+        return False
+
+    def guarded_connect(self, address):  # type: ignore[no-untyped-def]
+        if not _is_local(address):
+            BLOCKED_ATTEMPTS.append(str(address))
+            raise NetworkBlocked(
+                f"the sidecar tried to open a connection to {address!r}"
+            )
+        return real_connect(self, address)
+
+    def guarded_connect_ex(self, address):  # type: ignore[no-untyped-def]
+        if not _is_local(address):
+            BLOCKED_ATTEMPTS.append(str(address))
+            raise NetworkBlocked(
+                f"the sidecar tried to open a connection to {address!r}"
+            )
+        return real_connect_ex(self, address)
+
+    def guarded_create_connection(address, *args, **kwargs):  # type: ignore[no-untyped-def]
+        if not _is_local(address):
+            BLOCKED_ATTEMPTS.append(str(address))
+            raise NetworkBlocked(
+                f"the sidecar tried to open a connection to {address!r}"
+            )
+        return real_create_connection(address, *args, **kwargs)
+
+    def guarded_getaddrinfo(host, *args, **kwargs):  # type: ignore[no-untyped-def]
+        if host not in ("127.0.0.1", "::1", "localhost", None, ""):
+            BLOCKED_ATTEMPTS.append(str(host))
+            raise NetworkBlocked(f"the sidecar tried to resolve {host!r}")
+        return real_getaddrinfo(host, *args, **kwargs)
+
+    socket.socket.connect = guarded_connect  # type: ignore[assignment]
+    socket.socket.connect_ex = guarded_connect_ex  # type: ignore[assignment]
+    socket.create_connection = guarded_create_connection  # type: ignore[assignment]
+    socket.getaddrinfo = guarded_getaddrinfo  # type: ignore[assignment]
+
+
+# ---------------------------------------------------------------------------
+# the inputs
+# ---------------------------------------------------------------------------
+
+
+def _synthetic_ct(path: Path) -> str:
+    """A small CT-like volume with a round lesion."""
+    import numpy as np
+
+    shape = (24, 64, 64)
+    volume = np.full(shape, -850.0, dtype=np.float32)
+    grid_z, grid_y, grid_x = np.mgrid[0 : shape[0], 0 : shape[1], 0 : shape[2]]
+    centre = np.array(shape, dtype=np.float32) / 2.0
+    distance = np.sqrt(
+        (grid_z - centre[0]) ** 2
+        + (grid_y - centre[1]) ** 2
+        + (grid_x - centre[2]) ** 2
+    )
+    volume[distance <= 4.0] = 40.0
+    np.save(path, volume)
+    return str(path)
+
+
+def _synthetic_edf(path: Path) -> str:
+    """A tiny three-channel PSG recording.
+
+    The sleep model expects exactly the three channels of the Sleep-EDF
+    cassette recordings at 100 Hz: ``EEG Fpz-Cz``, ``EEG Pz-Oz`` and
+    ``EOG horizontal``. One 30-second epoch is enough to run the model.
+    """
+    import numpy as np
+
+    fs = 100.0
+    duration = 30.0
+    samples = int(fs * duration)
+    t = np.arange(samples) / fs
+    channels = [
+        ("EEG Fpz-Cz", 20.0 * np.sin(2 * np.pi * 8.0 * t)),
+        ("EEG Pz-Oz", 15.0 * np.sin(2 * np.pi * 3.0 * t + 0.5)),
+        ("EOG horizontal", 10.0 * np.sin(2 * np.pi * 0.7 * t)),
+    ]
+
+    import pyedflib
+
+    headers = [
+        {
+            "label": label,
+            "dimension": "uV",
+            "sample_frequency": fs,
+            "physical_min": -250.0,
+            "physical_max": 250.0,
+            "digital_min": -32768,
+            "digital_max": 32767,
+        }
+        for label, _ in channels
+    ]
+
+    writer = pyedflib.EdfWriter(str(path), len(channels))
+    try:
+        writer.setSignalHeaders(headers)
+        writer.setStartdatetime(datetime.datetime(2026, 1, 1, 0, 0, 0))
+        # One data record of 30 seconds - one sleep epoch. Without this the
+        # writer defaults to one-second records and a single
+        # writePhysicalSamples call would only write one second.
+        writer.setDatarecordDuration(duration)
+        for index, (_, signal) in enumerate(channels):
+            writer.writePhysicalSamples(signal.astype(np.float64))
+    finally:
+        writer.close()
+    return str(path)
+
+
+def _synthetic_wav(path: Path) -> str:
+    """A short recording with a puff (for the inhaler model)."""
+    import numpy as np
+    import wave
+
+    fs = 16000
+    duration = 3.0
+    samples = int(fs * duration)
+    t = np.arange(samples) / fs
+    audio = np.zeros(samples, dtype=np.float32)
+    # The inhale: a burst of noise with a falling envelope.
+    start = int(0.5 * fs)
+    length = int(0.8 * fs)
+    envelope = np.exp(-np.linspace(0, 4, length))
+    noise = np.random.default_rng(0).normal(0, 1, length)
+    audio[start : start + length] = (noise * envelope * 0.6).astype(np.float32)
+    pcm = (np.clip(audio, -1, 1) * 32767).astype("<i2")
+
+    with wave.open(str(path), "wb") as handle:
+        handle.setnchannels(1)
+        handle.setsampwidth(2)
+        handle.setframerate(fs)
+        handle.writeframes(pcm.tobytes())
+    return str(path)
+
+
+def _synthetic_spirometry(path: Path) -> str:
+    payload = {
+        "patient_id": "E2E-PAT-001",
+        "age": 68,
+        "sex": "male",
+        "height_cm": 172.0,
+        "weight_kg": 78.0,
+        "fvc_l": 2.9,
+        "fev1_l": 1.7,
+        "fev1_fvc": 0.586,
+        "pef_lmin": 320.0,
+        "mif_lmin": 180.0,
+        "flow_volume_curve": [[0.0, 8.0], [0.2, 6.5], [0.4, 4.8], [0.6, 3.0]],
+        "volume_time_curve": [[0.0, 0.0], [0.5, 0.9], [1.0, 1.5], [1.5, 2.1]],
+    }
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    return str(path)
+
+
+# ---------------------------------------------------------------------------
+# the test
+# ---------------------------------------------------------------------------
+
+
+class Report:
+    def __init__(self) -> None:
+        self.lines: List[str] = []
+        self.failures: List[str] = []
+
+    def ok(self, message: str) -> None:
+        self.lines.append(f"  ok    {message}")
+
+    def fail(self, message: str) -> None:
+        self.lines.append(f"  FAIL  {message}")
+        self.failures.append(message)
+
+    def info(self, message: str) -> None:
+        self.lines.append(f"  ..    {message}")
+
+
+def run(skip_slow: bool = False) -> Report:
+    report = Report()
+
+    install_network_guard()
+    report.ok("the network guard is installed (every outbound socket raises)")
+
+    # The API imports torch and the model manager; the import itself must
+    # not touch the network either.
+    from fastapi.testclient import TestClient
+
+    from api.main import app
+
+    client = TestClient(app)
+
+    # -- 1. the sidecar starts ------------------------------------------------
+    health = client.get("/health")
+    if health.status_code != 200:
+        report.fail(f"/health returned {health.status_code}")
+        return report
+    body = health.json()
+    report.ok(f"the sidecar is up (device: {body.get('device')}, version: {body.get('version')})")
+
+    # -- 2. every model is registered ----------------------------------------
+    models = client.get("/models")
+    if models.status_code != 200:
+        report.fail(f"/models returned {models.status_code}")
+    else:
+        payload = models.json()
+        installed = payload.get("onnx_models", {}).get("installed", [])
+        report.ok(f"{len(installed)} ONNX models are installed")
+        plugins = payload.get("plugins", [])
+        names = {p.get("name") for p in plugins}
+        report.info(f"registered plugins: {', '.join(sorted(names))}")
+
+    # -- 3. a patient -------------------------------------------------------
+    patient = {
+        "patient_id": "E2E-PAT-001",
+        "age": 68,
+        "sex": "male",
+        "height_cm": 172.0,
+        "weight_kg": 78.0,
+    }
+
+    # -- 4. every modality runs ----------------------------------------------
+    with tempfile.TemporaryDirectory(prefix="stethos-e2e-") as tmp:
+        tmpdir = Path(tmp)
+        ct_path = _synthetic_ct(tmpdir / "volume.npy")
+        edf_path = _synthetic_edf(tmpdir / "recording.edf")
+        wav_path = _synthetic_wav(tmpdir / "inhaler.wav")
+        spiro_path = _synthetic_spirometry(tmpdir / "spirometry.json")
+        png_path = REPO_ROOT / "test-data" / "cxr-high-risk.png"
+
+        runs = [
+            ("breath", wav_path, {}),
+            ("cxr", str(png_path), {}),
+            ("spirometry", spiro_path, {}),
+            ("sleep_staging", edf_path, {}),
+            ("adherence", wav_path, {}),
+            ("classical_cv", ct_path, {"analysis": "nodule"}),
+            ("prognostication", ct_path, {"age": 68, "gender": "male", "stage": "III"}),
+        ]
+        if not skip_slow:
+            runs.append(("ct_emphysema", ct_path, {}))
+            runs.append(("ct_quant", ct_path, {}))
+
+        modality_results: Dict[str, Any] = {}
+        for modality, path, options in runs:
+            if not Path(path).exists():
+                report.info(f"{modality}: skipped, no input file")
+                continue
+            request = {
+                "modality": modality,
+                "input_path": path,
+                "options": options,
+                "patient_id": patient["patient_id"],
+            }
+            try:
+                response = client.post("/inference", json=request)
+            except Exception as exc:  # pragma: no cover - the report
+                report.fail(f"{modality}: the request raised {exc!r}")
+                continue
+            if response.status_code != 200:
+                report.fail(f"{modality}: HTTP {response.status_code} - {response.text[:200]}")
+                continue
+            result = response.json()
+            if result.get("success"):
+                modality_results[modality] = result
+                report.ok(f"{modality}: the inference ran")
+            else:
+                report.fail(f"{modality}: {result.get('error')}")
+
+        # -- 5. the FHIR bundle ----------------------------------------------
+        fhir = client.post(
+            "/export/fhir",
+            json={
+                "patient_id": patient["patient_id"],
+                "modality_results": modality_results,
+                "patient_context": patient,
+            },
+        )
+        if fhir.status_code != 200:
+            report.fail(f"/export/fhir returned {fhir.status_code}: {fhir.text[:200]}")
+        else:
+            bundle = fhir.json()
+            resources = bundle.get("bundle", {}).get("entry", [])
+            observations = [
+                entry["resource"]
+                for entry in resources
+                if entry.get("resource", {}).get("resourceType") == "Observation"
+            ]
+            if observations:
+                report.ok(f"the FHIR bundle carries {len(observations)} observations")
+            else:
+                report.fail("the FHIR bundle carries no observation")
+
+        # -- 6. the report exports -------------------------------------------
+        for fmt in ("json", "pdf", "dicom-sr"):
+            out = tmpdir / f"report.{fmt}"
+            request = {
+                "format": fmt,
+                "data": {
+                    "patient_context": patient,
+                    "modality_results": modality_results,
+                },
+                "output_path": str(out),
+            }
+            try:
+                response = client.post("/export", json=request)
+            except Exception as exc:
+                report.fail(f"the {fmt} export raised {exc!r}")
+                continue
+            if response.status_code != 200:
+                report.fail(
+                    f"the {fmt} export returned HTTP {response.status_code}: "
+                    f"{response.text[:400]}"
+                )
+            elif not out.exists() or out.stat().st_size == 0:
+                report.fail(f"the {fmt} export wrote an empty file")
+            else:
+                report.ok(
+                    f"the {fmt} report was written ({out.stat().st_size} bytes)"
+                )
+
+    # -- 7. nothing left the machine -----------------------------------------
+    if BLOCKED_ATTEMPTS:
+        report.fail(
+            f"the stack tried to reach {len(BLOCKED_ATTEMPTS)} host(s): "
+            + ", ".join(sorted(set(BLOCKED_ATTEMPTS))[:5])
+        )
+    else:
+        report.ok("nothing tried to leave the machine")
+
+    return report
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--skip-slow",
+        action="store_true",
+        help="skip the whole-volume CT inference (minutes on the CPU)",
+    )
+    args = parser.parse_args()
+
+    print("Stethos — air-gapped end-to-end test")
+    print("=" * 60)
+    try:
+        report = run(skip_slow=args.skip_slow)
+    except Exception:
+        traceback.print_exc()
+        print("\nThe test itself crashed.")
+        return 2
+
+    for line in report.lines:
+        print(line)
+    print("=" * 60)
+    if report.failures:
+        print(f"{len(report.failures)} check(s) failed")
+        return 1
+    print("every check passed")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

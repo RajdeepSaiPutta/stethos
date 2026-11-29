@@ -9,6 +9,56 @@ import logging
 
 logger = logging.getLogger(__name__)
 
+#: The heading of every modality in the PDF report.
+_MODALITY_TITLES = {
+    "breath": "Breath Sound Analysis",
+    "cxr": "Chest X-ray Analysis",
+    "spirometry": "Spirometry Analysis",
+    "fusion": "Multimodal Fusion",
+    "ct_emphysema": "CT Emphysema Analysis",
+    "ct_quant": "CT Quantification",
+    "sleep_staging": "Sleep Staging",
+    "adherence": "Inhaler Adherence",
+    "prognostication": "Survival Prognosis",
+    "classical_cv": "CT Measurements (rule-based)",
+}
+
+#: The order the modalities appear in the report.
+_MODALITY_ORDER = list(_MODALITY_TITLES)
+
+
+def _collect_results(data: Dict[str, Any]) -> Dict[str, Any]:
+    """Every result of the session, in the order the report shows them.
+
+    The app sends the whole session under ``results`` and the three legacy
+    modalities at the top level. Both are read, so the report contains
+    every modality that actually ran - not only the first three.
+    """
+    collected: Dict[str, Any] = {}
+
+    # The app sends the session under "results", the batch CLI under
+    # "modality_results". Both are read.
+    for key in ("results", "modality_results"):
+        session = data.get(key)
+        if isinstance(session, dict):
+            collected.update(session)
+
+    # The legacy top-level keys are the fallback for an older caller.
+    for modality in ("breath", "cxr", "spirometry", "fusion"):
+        if modality in data and isinstance(data[modality], dict):
+            collected.setdefault(modality, data[modality])
+
+    ordered = {
+        modality: collected[modality]
+        for modality in _MODALITY_ORDER
+        if modality in collected
+    }
+    # Anything the app added that this build does not know about still
+    # belongs in the report.
+    for modality, result in collected.items():
+        ordered.setdefault(modality, result)
+    return ordered
+
 
 def export_report(format: str, data: Dict[str, Any], output_path: str) -> str:
     """
@@ -34,12 +84,14 @@ def export_report(format: str, data: Dict[str, Any], output_path: str) -> str:
         # FHIR export is handled by dedicated endpoint
         from plugins.fhir_export import export_fhir_from_stethos
         patient_id = data.get("patient_context", {}).get("patient_id", "unknown")
+        # Every modality of the session, not only the first three: the
+        # bundle has to carry the clinical results as well.
         modality_results = {
-            "breath": data.get("breath", {}),
-            "cxr": data.get("cxr", {}),
-            "spirometry": data.get("spirometry", {})
+            modality: result
+            for modality, result in _collect_results(data).items()
+            if isinstance(result, dict) and result.get("success")
         }
-        fusion_result = data.get("fusion", {})
+        fusion_result = data.get("fusion") or modality_results.get("fusion")
         patient_context = data.get("patient_context", {})
         result = export_fhir_from_stethos(patient_id, modality_results, fusion_result, patient_context, str(output))
         return str(output)
@@ -87,12 +139,37 @@ def export_report(format: str, data: Dict[str, Any], output_path: str) -> str:
             story.append(table)
             story.append(Spacer(1, 24))
 
-            # Modality results
-            for modality in ["breath", "cxr", "spirometry", "fusion"]:
-                if modality in data and data[modality].get("success"):
-                    story.append(Paragraph(f"{modality.capitalize()} Analysis", styles['Heading2']))
-                    _add_modality_to_pdf(story, modality, data[modality], styles)
-                    story.append(PageBreak())
+            # The disclaimer has to be on the report itself, not only in the
+            # app: a PDF that leaves the room is a document that can be
+            # read out of context.
+            story.append(Paragraph(
+                "<b>Research and teaching tool — not a medical device.</b> The "
+                "measurements below are produced by the models and rules listed "
+                "in MODEL_CARDS.md and have to be reviewed against the original "
+                "images by a qualified reader.",
+                styles['Normal'],
+            ))
+            story.append(Spacer(1, 24))
+
+            # Modality results. The app sends the whole session under
+            # "results"; the three legacy modalities are also sent at the
+            # top level, which is kept as a fallback.
+            for modality, result in _collect_results(data).items():
+                if not isinstance(result, dict) or not result.get("success"):
+                    continue
+                story.append(
+                    Paragraph(f"{_MODALITY_TITLES.get(modality, modality)}", styles['Heading2'])
+                )
+                _add_modality_to_pdf(story, modality, result, styles)
+                story.append(PageBreak())
+
+            # A report with no result at all says so, instead of ending
+            # after the patient block.
+            if not any(
+                isinstance(result, dict) and result.get("success")
+                for result in _collect_results(data).values()
+            ):
+                story.append(Paragraph("No analysis was completed for this session.", styles['Normal']))
 
             doc.build(story)
             return str(output)
@@ -104,15 +181,11 @@ def export_report(format: str, data: Dict[str, Any], output_path: str) -> str:
             return str(output)
 
     elif format == "dicom-sr":
-        # DICOM Structured Report - simplified placeholder
-        # Full implementation would use pydicom
-        sr_data = {
-            "format": "DICOM-SR",
-            "content": data,
-            "note": "Full DICOM-SR implementation requires pydicom with SR module"
-        }
-        with open(output, 'w') as f:
-            json.dump(sr_data, f, indent=2)
+        # A real Comprehensive SR. The old implementation wrote a JSON
+        # file with a .dcm extension, which every viewer would reject.
+        from plugins.dicom_sr import build_dicom_sr
+
+        build_dicom_sr(data, str(output))
         return str(output)
 
     else:
@@ -123,6 +196,7 @@ def _add_modality_to_pdf(story, modality: str, result: Dict[str, Any], styles):
     """Add modality results to PDF story."""
     from reportlab.platypus import Paragraph, Spacer, Table, TableStyle
     from reportlab.lib import colors
+    from reportlab.lib.units import inch
 
     r = result.get("results", {})
 
@@ -219,4 +293,151 @@ def _add_modality_to_pdf(story, modality: str, result: Dict[str, Any], styles):
             story.append(Spacer(1, 12))
             story.append(Paragraph(f"Explanation: {explanation}", styles['Normal']))
 
+    elif modality == "ct_emphysema":
+        story.append(Paragraph(f"Pattern: <b>{r.get('pattern', 'N/A')}</b>", styles['Normal']))
+        story.append(Paragraph(f"Severity: {r.get('severity_label', 'N/A')}", styles['Normal']))
+        confidence = r.get("confidence")
+        if isinstance(confidence, (int, float)):
+            story.append(Paragraph(f"Confidence: {confidence:.1%}", styles['Normal']))
+        probabilities = r.get("probabilities") or {}
+        if probabilities:
+            story.append(Spacer(1, 6))
+            story.append(Paragraph("Pattern probabilities", styles['Heading3']))
+            story.append(_pdf_table(
+                [["Pattern", "Probability"]]
+                + [[str(k), f"{v:.1%}"] for k, v in probabilities.items()],
+                styles,
+            ))
+
+    elif modality == "ct_quant":
+        rows = [
+            ["Lung volume", _fmt(r.get("lung_volume_ml"), "ml", 0)],
+            ["LAV% (< -950 HU)", _fmt(r.get("lav_percent"), "%", 1)],
+            ["Ground glass% (-700..-250 HU)", _fmt(r.get("gg_percent"), "%", 1)],
+            ["Solid% (>= -250 HU)", _fmt(r.get("solid_percent"), "%", 1)],
+            ["Mean lung attenuation", _fmt(r.get("mean_hu"), "HU", 0)],
+        ]
+        story.append(_pdf_table([["Index", "Value"]] + rows, styles))
+        severity = r.get("severity") or {}
+        if severity:
+            story.append(Spacer(1, 6))
+            story.append(Paragraph("Severity", styles['Heading3']))
+            story.append(_pdf_table(
+                [["Compartment", "Severity"]]
+                + [[str(k), str(v)] for k, v in severity.items()],
+                styles,
+            ))
+
+    elif modality == "sleep_staging":
+        summary = r.get("summary") or {}
+        story.append(Paragraph(f"Stage: <b>{r.get('stage_label', r.get('stage', 'N/A'))}</b>", styles['Normal']))
+        if summary:
+            story.append(_pdf_table(
+                [["Measure", "Value"],
+                 ["Total sleep time", _fmt(summary.get("total_sleep_time_minutes"), "min", 0)],
+                 ["Sleep efficiency", _fmt(summary.get("sleep_efficiency_percent"), "%", 1)]],
+                styles,
+            ))
+        stage_percent = summary.get("stage_percent") or {}
+        if stage_percent:
+            story.append(Spacer(1, 6))
+            story.append(Paragraph("Stage distribution", styles['Heading3']))
+            story.append(_pdf_table(
+                [["Stage", "Percent"]]
+                + [[str(k), _fmt(v, "%", 1)] for k, v in stage_percent.items()],
+                styles,
+            ))
+
+    elif modality == "adherence":
+        story.append(Paragraph(f"Adherence status: <b>{r.get('adherence_status', 'N/A')}</b>", styles['Normal']))
+        story.append(_pdf_table(
+            [["Measure", "Value"],
+             ["Doses detected", _fmt(r.get("doses_detected"), "", 0)],
+             ["Doses taken", _fmt(r.get("doses_taken"), "", 0)],
+             ["Mean peak flow", _fmt(r.get("mean_peak_flow_lpm"), "L/min", 1)],
+             ["Technique score", _fmt(r.get("technique_score"), "", 3)]],
+            styles,
+        ))
+
+    elif modality == "prognostication":
+        story.append(Paragraph(f"Risk band: <b>{r.get('risk_band', 'N/A')}</b>", styles['Normal']))
+        story.append(Paragraph(f"Risk score: {_fmt(r.get('risk_score'), '', 4)}", styles['Normal']))
+        survival = r.get("survival_probability") or {}
+        if survival:
+            story.append(Spacer(1, 6))
+            story.append(Paragraph("Estimated survival", styles['Heading3']))
+            story.append(_pdf_table(
+                [["Horizon", "Survival probability"]]
+                + [[str(k).replace("_", " "), _fmt(v, "%", 1)] for k, v in survival.items()],
+                styles,
+            ))
+        note = r.get("note") or r.get("disclaimer")
+        if note:
+            story.append(Spacer(1, 6))
+            story.append(Paragraph(str(note), styles['Normal']))
+
+    elif modality == "classical_cv":
+        analysis = r.get("analysis", "N/A")
+        story.append(Paragraph(f"Measurement: <b>{analysis}</b>", styles['Normal']))
+        if analysis == "nodule":
+            story.append(Paragraph(f"Nodules detected: {r.get('nodule_count', 0)}", styles['Normal']))
+            nodules = r.get("nodules") or []
+            if nodules:
+                story.append(_pdf_table(
+                    [["Diameter (mm)", "Mean HU", "Volume (ml)", "Classification"]]
+                    + [
+                        [
+                            _fmt(n.get("diameter_mm"), "", 1),
+                            _fmt(n.get("mean_hu"), "", 0),
+                            _fmt(n.get("volume_ml"), "", 1),
+                            str(n.get("classification", "—")),
+                        ]
+                        for n in nodules
+                    ],
+                    styles,
+                ))
+        elif analysis == "airway":
+            story.append(_pdf_table(
+                [["Measure", "Value"],
+                 ["Pi10", _fmt(r.get("pi10"), "mm", 2)],
+                 ["Wall thickness", _fmt(r.get("wall_thickness_mm"), "mm", 2)],
+                 ["Bronchiectasis criterion met", str(r.get("bronchiectasis_criterion_met", False))]],
+                styles,
+            ))
+        elif analysis == "embolism":
+            story.append(_pdf_table(
+                [["Measure", "Value"],
+                 ["RV/LV ratio", _fmt(r.get("rv_lv_ratio"), "", 3)],
+                 ["Threshold", _fmt(r.get("threshold"), "", 2)],
+                 ["Right ventricle overloaded", str(r.get("rv_overloaded", False))]],
+                styles,
+            ))
+        if r.get("reason"):
+            story.append(Paragraph(str(r["reason"]), styles['Normal']))
+
     story.append(Spacer(1, 12))
+
+
+def _fmt(value: Any, unit: str = "", digits: int = 2) -> str:
+    """Format a number for the report, or an em dash when it is missing."""
+    if value is None:
+        return "—"
+    if isinstance(value, (int, float)):
+        return f"{value:.{digits}f}{(' ' + unit) if unit else ''}"
+    return f"{value}{(' ' + unit) if unit else ''}"
+
+
+def _pdf_table(rows: list, styles):
+    """A two-column table with the report's styling."""
+    from reportlab.platypus import Table, TableStyle
+    from reportlab.lib import colors
+    from reportlab.lib.units import inch
+
+    table = Table(rows, colWidths=[3*inch, 3*inch])
+    table.setStyle(TableStyle([
+        ('BACKGROUND', (0, 0), (-1, 0), colors.grey),
+        ('TEXTCOLOR', (0, 0), (-1, 0), colors.whitesmoke),
+        ('GRID', (0, 0), (-1, -1), 1, colors.black),
+        ('FONTSIZE', (0, 0), (-1, -1), 10),
+    ]))
+    return table

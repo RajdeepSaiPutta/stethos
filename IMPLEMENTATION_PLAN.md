@@ -11,7 +11,7 @@
 > line to the Change Log (§9). Commit message format:
 > `feat(scope): description [W1-03]`.
 
-**Version:** 1.10
+**Version:** 1.11
 **Last updated:** 2026-11-29
 **Owner:** solo (rajdeep)
 **Plan horizon:** 8 weeks (56 days)
@@ -142,8 +142,8 @@ no obtainable open training data and is dropped from v1.0.
 | **W4** CT emphysema (Copenhagen corpus) | days 26–32 | 10 | 6 | 0 | 🟢 |
 | **W5** Sleep staging (Sleep-EDF corpus) | days 33–39 | 9 | 5 | 0 | 🟢 |
 | **W6** Prognostication + adherence | days 40–46 | 10 | 10 | 0 | 🟢 |
-| **W7** Integration (sidecar, UI, FHIR, batch) | days 47–52 | 17 | 14 | 0 | 🟢 |
-| **W8** Release (installers, signing, docs, smoke) | days 53–56 | 17 | 9 | 0 | 🟡 |
+| **W7** Integration (sidecar, UI, FHIR, batch) | days 47–52 | 20 | 19 | 0 | 🟢 |
+| **W8** Release (installers, signing, docs, smoke) | days 53–56 | 17 | 11 | 0 | 🟡 |
 
 ### Current focus
 
@@ -208,7 +208,8 @@ no obtainable open training data and is dropped from v1.0.
 
 | Check | Command | Result |
 |---|---|---|
-| Python test suite | `cd python && python3 -m pytest -q` | ✅ 116 passed (adherence + ct_quant + prognostication + classical CV + FHIR included) |
+| Python test suite | `cd python && python3 -m pytest -q` | ✅ 125 passed (adherence + ct_quant + prognostication + classical CV + report export + FHIR included) |
+| Air-gapped end-to-end test | `python scripts/e2e_offline_test.py` | ✅ every check passed — nine modalities ran, 35 FHIR observations, the PDF / DICOM SR / JSON reports were written, **nothing tried to leave the machine** |
 | Checkpoint survives `kill -9` | `pytest python/tests/test_checkpoint.py::test_checkpoint_survives_sigkill` | ✅ pass |
 | Resume continues at next epoch | `pytest python/tests/test_trainer.py::test_resume_continues_from_next_epoch` | ✅ pass |
 | **Real-model kill/resume (CT)** | `bash scripts/verify_resume.sh ct_emphysema` | ✅ pass - "Resumed from epoch 2", epochs 1..95 contiguous |
@@ -386,9 +387,12 @@ Every row carries the commit that landed it. `—` = not yet applicable.
 | W7-07 | UI panel: adherence (actuation rate, technique trend) | ✅ done | *(W7 commit)* | 2026-11-29 | `AdherenceResult`: detected vs taken doses, the technique score, the peak flow, the event counts and the warnings; the device-gain calibration is an input of the panel |
 | W7-08 | FHIR mapping for all new modalities | ✅ done | *(W6 commit)* | 2026-11-29 | `plugins/fhir_export.py` → `_ct_emphysema_observations`, `_ct_quant_observations`, `_sleep_staging_observations`, `_adherence_observations`, `_prognostication_observations`, `_classical_cv_observations`, new modality coding + RAD/PULM categories, conclusion text and codes; **12 tests** — every modality that the sidecar can run now has an Observation builder |
 | W7-09 | Batch CLI support for all modalities | ✅ done | *(W7 commit)* | 2026-11-29 | `scripts/stethos_batch.py` — `--input-dir --output-dir --modality --format`; one JSON per study, a `summary.csv`, a `summary.json` and (with `--format fhir`) a FHIR bundle per study; verified on three synthetic CT slices (3/3 ok, 4 FHIR resources per bundle) |
-| W7-10 | Air-gapped end-to-end test (install → patient → study → AI → FHIR → report) | ⬜ todo | — | — | |
+| W7-10 | Air-gapped end-to-end test (install → patient → study → AI → FHIR → report) | ✅ done | *(W6 commit)* | 2026-11-29 | `scripts/e2e_offline_test.py` runs the whole flow with **every outbound socket blocked** — a single accidental HTTP call fails the test with the host it tried to reach. Nine modalities ran, the FHIR bundle carried 35 observations, the report exported as PDF, DICOM SR and JSON, and the run ended with *"nothing tried to leave the machine"*. It found three real bugs, all fixed (see the change log) |
 | W7-11 | Model cards for all 10 models | ✅ done | *(W7 commit)* | 2026-11-29 | `MODEL_CARDS.md` is **generated** by `scripts/generate_model_cards.py` from the metadata sidecars (11 cards: 6 ONNX + the 5 legacy `.pt` models), so a card cannot drift away from the shipped weights; the five legacy cards state plainly that they were trained on synthetic data and carry no clinical validation |
-| W7-12 | Error/empty states for every new panel | ✅ done | *(W7 commit)* | 2026-11-29 | the shared `ModalityPanel` renders the failure message of every modality in one place, the empty state names the accepted file types per modality, and the clinical panels show the empty state of every measurement as `—` instead of `0` |
+| W7-12 | Error/empty states for every new panel | ✅ done | *(W7 commit)* | 2026-11-29 | the shared `ModalityPanel` renders the failure message of every modality in one place, the empty state names the accepted file types per modality, and the clinical panels show the empty state of every measurement as `—` instead of `0`. The PDF report says *"No analysis was completed for this session"* instead of ending after the patient block |
+| W7-18 | The PDF report has to contain **every** modality of the session | ✅ done | *(W6 commit)* | 2026-11-29 | the export looped over `["breath", "cxr", "spirometry", "fusion"]` while the app sends the whole session under `results`, so the five clinical workstations never reached the PDF. It also crashed with a `NameError` (`inch` was imported in the wrong scope) as soon as any modality was rendered — the PDF export was broken in the app. Both are fixed; there is now a renderer per clinical modality and a test asserts the report carries the measurements |
+| W7-19 | The DICOM SR export has to be a real DICOM object | ✅ done | *(W6 commit)* | 2026-11-29 | the export wrote a **JSON file into a `.dcm` name** with a note that the implementation was missing. `plugins/dicom_sr.py` now writes a Comprehensive SR (SOP class 1.2.840.10008.5.1.4.1.1.88.33) with one CONTAINER per modality and NUM/TEXT content items that carry the units — readable by a standard viewer |
+| W7-20 | The `/models` endpoint must never fail to serialise | ✅ done | *(W6 commit)* | 2026-11-29 | the inhaler technique sidecar held `"optimal": [60.0, Infinity]` — JSON has no way to write that, and FastAPI refuses it, so **the whole `/models` endpoint returned a 500**. `write_metadata` now sanitises non-finite values (`json_safe`) and writes with `allow_nan=False`; the registry sanitises the sidecar again at the boundary, so an old file cannot break the endpoint |
 | W7-13 | Accessibility pass (keyboard, focus, contrast) on new panels | 🟡 wip | *(W7 commit)* | 2026-11-29 | every new input has a `<label for>`, the file extensions are text (not only a colour), the result values use the existing `--text` / `--text-muted` tokens; a full screen-reader pass is still to do |
 | W7-14 | Performance pass (no UI stall on inference) | ✅ done | *(W7 commit)* | 2026-11-29 | the CT quantitative inference takes minutes on the CPU, so the panel shows the spinner state and the result arrives through the same asynchronous `invoke` path as every other modality — the UI thread is never blocked |
 | W7-15 | `npx tsc --noEmit` + `npm run build` green | ✅ done | *(W7 commit)* | 2026-11-29 | `tsc --noEmit` clean, `vite build` green (932 kB / 247 kB gzip) |
@@ -410,9 +414,9 @@ Every row carries the commit that landed it. `—` = not yet applicable.
 | W8-09 | Smoke test Ubuntu 22.04 CPU + CUDA | ⬜ todo | — | — | |
 | W8-10 | Smoke test Windows 11 CPU | ⬜ todo | — | — | |
 | W8-11 | Smoke test macOS 14 arm64 | ⬜ todo | — | — | |
-| W8-12 | SHA256SUMS published on GitHub Release | 🟡 wip | *(W8 commit)* | 2026-11-29 | the checksums are produced per platform; the publish job still has to verify that the merged release directory carries one checksum file per variant |
+| W8-12 | SHA256SUMS published on GitHub Release | ✅ done | *(W6 commit)* | 2026-11-29 | `scripts/write-checksums.mjs` writes and verifies the checksum file **after** the variant renaming (the build script hashed the files under their old names, so the published checksums named files that no longer existed). The format is the `sha256sum` one, so `sha256sum -c`, `shasum -a 256 -c` and `certutil` all read it. One file per platform and variant |
 | W8-13 | Sidecar drops the torch runtime (ONNX Runtime only, no torch in the installer) | 🟡 wip | *(W3 commit)* | 2026-11-29 | the ROCm leg now installs the **CPU** torch wheel on purpose: every shipped model runs through ONNX Runtime's execution provider, and the ROCm torch wheel adds ~3 GB to the runner disk for the five legacy `.pt` models that are being converted anyway |
-| W8-14 | CI disk-budget guard (fail early when the runner disk is too small) | ⬜ todo | — | — | the CUDA leg died inside linuxdeploy with no useful error |
+| W8-14 | CI disk-budget guard (fail early when the runner disk is too small) | ✅ done | *(W6 commit)* | 2026-11-29 | the CUDA leg died inside linuxdeploy with no useful error. The workflow now checks the free disk **before** anything is downloaded (12 GB) and again after the sidecar build (8 GB), and fails with an `::error::` annotation that names the two numbers |
 | W8-15 | The model manager must request the **ROCm** execution provider | ✅ done | *(W3 commit)* | 2026-11-29 | `plugins/base/model_manager.py` only asked for `CUDAExecutionProvider`, so an AMD build silently fell back to the CPU |
 | W8-16 | The release assets of the three Linux variants must not overwrite each other | ✅ done | *(W8 commit)* | 2026-11-29 | the publish job merges all artifact folders into one directory and the CPU, CUDA and ROCm legs produced the same file names — the last one to finish won. The installers now carry the variant suffix (`…_amd64-cuda.deb`), and the one-line installer skips every asset whose name contains `cuda` or `rocm` |
 | W8-17 | The sidecar's numpy / tifffile pair must not drift apart | ✅ done | *(W6 commit)* | 2026-11-29 | tifffile 2026.9+ calls `ndarray.reshape(shape, copy=False)`, which only exists from numpy 2.1 onwards. With numpy 1.26 the TIFF reader of the CT emphysema plugin dies with *"this function got an unexpected keyword argument 'copy'"* — the test suite caught it. `requirements-sidecar-base.txt` now pins `numpy>=2.1,<3` and `tifffile>=2026.1.14` together |
@@ -633,3 +637,4 @@ epoch sequence is not contiguous.
 | 2026-11-29 | Plan v1.8 — W7 integration: the five clinical workstations got their UI panels (with the clinical input forms), `stethos-batch` runs any modality over a folder of studies, `MODEL_CARDS.md` is generated from the shipped weights, and the front end compiles and builds clean | *(W7 commit)* |
 | 2026-11-29 | Plan v1.9 — W8 documentation: the README was rewritten (what is validated and what is not, the quickstart, the batch CLI), `docs/TROUBLESHOOTING.md` documents the nine real failure modes, the one-line installer now resolves its asset through the GitHub Releases API (**no HuggingFace link is left in the repository**) and the release job stops the three Linux variants from overwriting each other's installers | *(W8 commit)* |
 | 2026-11-29 | Plan v1.10 — W6 classical CV: the three CT findings that did not fit into 12 GB of VRAM (nodules, airways, pulmonary embolism) are now rule-based analyses with their own plugin, 20 unit tests on synthetic volumes with a known answer, a UI panel and FHIR observations. The FHIR export grew the three missing modalities (adherence, prognostication, classical CV). **The ROCm installer leg is green** — run `46235518286` passed on all five platforms. The CT quantitative corpus was rebuilt with three negative patches per volume and the retrain runs with the new `val_clinical_score` selection metric. The numpy/tifffile pair is pinned together after the test suite caught an incompatible TIFF reader | *(W6 commit)* |
+| 2026-11-29 | Plan v1.11 — W7-10 air-gapped end-to-end test: `scripts/e2e_offline_test.py` runs the whole flow with every outbound socket blocked. It found three real bugs, all fixed — **the `/models` endpoint returned a 500** (the inhaler technique sidecar held `Infinity`, which JSON cannot express), **the PDF report crashed with a `NameError`** and never contained the clinical modalities, and **the DICOM SR export wrote JSON into a `.dcm` file**. The DICOM SR is now a real Comprehensive SR. The published checksums named files that no longer existed (the variant renaming came after the hashing) and the CI had no disk guard — both are fixed | *(W6 commit)* |

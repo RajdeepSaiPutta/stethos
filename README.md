@@ -78,8 +78,9 @@ anyway.
 4. **Read the result.** Every panel states what the number means and what it
    does not mean. The CT quantitative panel, for example, says that LAV % is
    the volume fraction of the lung below −950 HU.
-5. **Export** the report as a clinical PDF, a **FHIR bundle**, a DICOM SR or
-   raw JSON from the *Report* view.
+5. **Export** the report as a clinical PDF, a **FHIR bundle**, a **DICOM
+   Structured Report** or raw JSON from the *Report* view. The report
+   contains every modality of the session, not only the first three.
 
 Nothing is uploaded. The session lives in the local profile; the models are
 files inside the installer.
@@ -115,6 +116,21 @@ python scripts/stethos_batch.py \
 
 Useful flags: `--limit N`, `--pattern '*.nii.gz'`, `--device cpu|cuda`,
 `--patient-id PAT-001`.
+
+## Verifying the install
+
+The claim of this project is that Stethos is local. The repository carries
+the test that proves it:
+
+```bash
+# runs the whole flow with every outbound socket blocked
+python scripts/e2e_offline_test.py
+```
+
+It starts the sidecar, creates a patient, runs every modality on a real
+input, exports the FHIR bundle and the PDF / DICOM SR / JSON reports — and
+fails if anything in the stack tries to open a connection to the outside
+world. The result is printed, one line per check.
 
 ## Build from source
 

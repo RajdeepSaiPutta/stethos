@@ -25,6 +25,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+from plugins.base.export import json_safe
+
 logger = logging.getLogger(__name__)
 
 __all__ = ["ModelInfo", "ModelRegistry", "ModelManager"]
@@ -92,6 +94,13 @@ class ModelRegistry:
                     metadata = json.loads(sidecar.read_text())
                 except json.JSONDecodeError:
                     logger.warning("Invalid metadata JSON: %s", sidecar)
+            # A sidecar written by an older exporter can hold a value that
+            # JSON cannot represent ("Infinity" for an open-ended band).
+            # FastAPI refuses to serialise such a value, so the whole
+            # /models endpoint would fail with a 500. The metadata is
+            # sanitised here, at the boundary, so nothing downstream has
+            # to think about it.
+            metadata = json_safe(metadata)
             vram_mb = int(metadata.get("vram_mb", metadata.get("gpu_memory_mb", 512)))
             info = ModelInfo(
                 name=name,
