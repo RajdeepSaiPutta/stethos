@@ -197,6 +197,39 @@ no obtainable open training data and is dropped from v1.0.
 > of against the predicted one; it now uses the ratio the guidelines
 > use.
 >
+> **The panel and the exported report now tell the measurement and the
+> estimate apart — everywhere.** The panel was fixed first, but the
+> three exporters were not: the **FHIR bundle** built its spirometry
+> Observations from the output of the regression head, which was trained
+> on **synthetic** traces, and gave them the **LOINC codes of FVC, FEV₁
+> and the ratio** — a bundle sent to another system stated the model's
+> estimate as a measured vital sign of the patient. The PDF report wrote
+> the same numbers under the heading *"Predicted Values (z-scores)"*, in
+> a table with no unit and no warning, and left the measured values out
+> altogether. The DICOM SR carried the pattern and the ratio but none of
+> the measurements. All three now carry the **measured** values with
+> their units; the estimate is either absent or labelled *"the model's
+> estimate (not measured)"*; a parameter that was **not measured** is
+> missing, not a zero (W7-34). And the model does not estimate a
+> parameter that nobody measured: it used to print a maximum voluntary
+> ventilation of 92.94 L/s, which is physiologically impossible and
+> which the model had made up (W7-36). Every pulmonary function value
+> carries its unit, and the ratio is the **percentage** the ATS/ERS
+> standard reports it as — on the panel, in the history and in the trend
+> line (W7-35, W7-37).
+>
+> **The CT corpus is rebuilt, and the negative mix is real for the first
+> time.** The first rebuild came out with **3721 tissue, 0 lung-like and
+> 1 air** out of 3722 negative patches: the sampler handed its quotas
+> out pool by pool and cut its patches at random places, so the mix
+> existed on paper and not in the data. Both defects are fixed and
+> covered by four tests. The new corpus holds **1064 of the 1228
+> volumes** (164 have no lung voxels), **6911 train / 1538 val / 1492
+> test patches**, 25 GB, and the negative mix is **1771 tissue / 1105
+> lung-like / 777 air**. The retrain runs in `runs/ct_quant_v3` with an
+> absolute `--run-dir`, so the best checkpoint cannot be deleted again
+> (W3-19).
+>
 > **The CT quantitative model is shipped in its second version.** The
 > lung-mask cleanup (W3-16) turned the volume-level validation around:
 > over 12 held-out scans at full resolution the lung Dice is now
@@ -204,6 +237,11 @@ no obtainable open training data and is dropped from v1.0.
 > volume error **20 mL on average, 266 mL at worst** (it was 2081 mL on
 > average, 13 247 mL at worst). `ct_quant_v2.onnx` replaces `ct_quant_v1`
 > in the installer.
+>
+> **The browser preview was refused by the sidecar's own CORS policy on
+> two of the three names the dev server can be reached by** — `localhost`,
+> `127.0.0.1` and `[::1]` are three different origins to a browser, and
+> only the first was listed (W7-38).
 >
 > **The external validation on the COVID-19 cohort is honest about what
 > works and what does not.** The lung segmentation generalises — lung
