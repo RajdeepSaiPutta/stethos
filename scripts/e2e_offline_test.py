@@ -441,6 +441,69 @@ def run(skip_slow: bool = False) -> Report:
             else:
                 report.fail("the FHIR bundle carries no observation")
 
+            # The spirometry Observations have to carry the values the
+            # spirometer measured.  The estimate of the model - a
+            # regression head that was trained on synthetic traces - has
+            # the LOINC code of FVC, and an Observation with that code
+            # states the value as a measurement of this patient.
+            spiro = modality_results.get("spirometry", {})
+            spiro_results = spiro.get("results", {}) if isinstance(spiro, dict) else {}
+            measured = spiro_results.get("measured_values") or {}
+            estimated = spiro_results.get("predicted_values") or {}
+            fvc_codes = {"19900-8"}
+            fvc_observations = [
+                observation
+                for observation in observations
+                if any(
+                    coding.get("code") in fvc_codes
+                    for coding in observation.get("code", {}).get("coding", [])
+                )
+            ]
+            if measured.get("FVC") is not None:
+                if not fvc_observations:
+                    report.fail(
+                        "the FHIR bundle has no observation for the measured FVC"
+                    )
+                else:
+                    values = [
+                        observation.get("valueQuantity", {}).get("value")
+                        for observation in fvc_observations
+                    ]
+                    if any(
+                        value is not None
+                        and abs(float(value) - float(measured["FVC"])) > 1e-6
+                        for value in values
+                    ):
+                        report.fail(
+                            "the FHIR bundle states an FVC that was not measured"
+                        )
+                    else:
+                        report.ok(
+                            "the FHIR bundle states the measured FVC "
+                            f"({measured['FVC']} L)"
+                        )
+            if estimated:
+                estimated_fvc = estimated.get("FVC")
+                if estimated_fvc is not None:
+                    values = [
+                        observation.get("valueQuantity", {}).get("value")
+                        for observation in fvc_observations
+                    ]
+                    if any(
+                        value is not None
+                        and abs(float(value) - float(estimated_fvc)) < 1e-6
+                        for value in values
+                    ):
+                        report.fail(
+                            "the FHIR bundle states the estimate of the model "
+                            "as the FVC of the patient"
+                        )
+                    else:
+                        report.ok(
+                            "the FHIR bundle does not state the estimate of the "
+                            "model as a measurement"
+                        )
+
         # -- 6. the report exports -------------------------------------------
         for fmt in ("json", "pdf", "dicom-sr"):
             out = tmpdir / f"report.{fmt}"
