@@ -18,6 +18,10 @@ import {
   subscribeTauriDragDrop,
 } from '../lib/dragdrop'
 import { spirometryValue } from '../lib/format'
+import {
+  estimatesForMeasured,
+  hiddenEstimateCount,
+} from '../lib/spirometry/values'
 
 interface ModalityPanelProps {
   modality: string
@@ -241,7 +245,12 @@ export function ModalityPanel({ modality, icon: Icon, title, description, result
     // ones the spirometer measured and the ones the model's regression
     // head produced.  Only the first ones are measurements.
     const measuredValues = (r.measured_values ?? {}) as Record<string, number>
-    const predictedValues = (r.predicted_values ?? {}) as Record<string, number>
+    const allPredictedValues = (r.predicted_values ?? {}) as Record<string, number>
+    // The model estimates every parameter it knows - eleven of them.
+    // The ones that were never measured are not estimates of anything
+    // the patient has, so only the measured ones are shown.
+    const predictedValues = estimatesForMeasured(allPredictedValues, measuredValues)
+    const hiddenEstimates = hiddenEstimateCount(allPredictedValues, measuredValues)
     const hasMeasured = Object.keys(measuredValues).length > 0
     const hasPredicted = Object.keys(predictedValues).length > 0
 
@@ -395,6 +404,12 @@ export function ModalityPanel({ modality, icon: Icon, title, description, result
                     </div>
                   ))}
                 </div>
+                {hiddenEstimates > 0 && (
+                  <p className="mt-1.5 text-[10.5px] text-[var(--text-faint)]">
+                    {hiddenEstimates} further parameter{hiddenEstimates === 1 ? '' : 's'} were
+                    estimated by the model but not measured, so they are not shown.
+                  </p>
+                )}
               </section>
             )}
 

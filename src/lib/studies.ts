@@ -46,7 +46,9 @@ export function summarizeResult(modality: string, result: any): string {
       return ctr != null ? `${findings} · ctr ${ctr.toFixed(2)}` : findings
     }
     case 'spirometry':
-      return `${r.pattern}${r.gold_stage ? ` · ${r.gold_stage}` : ''}${r.fev1_fvc_ratio != null ? ` · fev1/fvc ${r.fev1_fvc_ratio.toFixed(2)}` : ''}`
+      // The ratio is a fraction in the result and a percentage in the
+      // report of the ATS/ERS standard.
+      return `${r.pattern}${r.gold_stage ? ` · ${r.gold_stage}` : ''}${r.fev1_fvc_ratio != null ? ` · fev1/fvc ${(r.fev1_fvc_ratio * 100).toFixed(0)} %` : ''}`
     case 'ct_emphysema':
       return `${r.pattern ?? '—'}${r.severity_label ? ` · ${r.severity_label}` : ''}`
     case 'ct_quant':

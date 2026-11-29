@@ -24,6 +24,7 @@ import {
   type PortInfo,
 } from '../lib/device/flowSource.ts'
 import { DEMO_PORT } from '../lib/device/deviceConstants.ts'
+import { spirometryValue } from '../lib/format.ts'
 
 type Mode = 'device' | 'demo' | 'replay'
 
@@ -567,15 +568,15 @@ export function SpirometrySession({
               {summary.best && (
                 <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-[11.5px] font-mono">
                   <dt className="text-[var(--text-faint)]">FVC</dt>
-                  <dd className="text-white">{summary.parameters.FVC?.toFixed(2)} L</dd>
+                  <dd className="text-white">{spirometryValue('FVC', summary.parameters.FVC)}</dd>
                   <dt className="text-[var(--text-faint)]">FEV₁</dt>
-                  <dd className="text-white">{summary.parameters.FEV1?.toFixed(2)} L</dd>
+                  <dd className="text-white">{spirometryValue('FEV1', summary.parameters.FEV1)}</dd>
                   <dt className="text-[var(--text-faint)]">FEV₁/FVC</dt>
                   <dd className="text-white">
-                    {summary.parameters.FEV1_FVC?.toFixed(2)}
+                    {spirometryValue('FEV1_FVC', summary.parameters.FEV1_FVC)}
                   </dd>
                   <dt className="text-[var(--text-faint)]">PEF</dt>
-                  <dd className="text-white">{summary.parameters.PEF?.toFixed(2)} L/s</dd>
+                  <dd className="text-white">{spirometryValue('PEF', summary.parameters.PEF)}</dd>
                 </dl>
               )}
             </div>

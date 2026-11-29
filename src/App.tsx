@@ -18,6 +18,7 @@ import { StreamingInference } from './components/StreamingInference'
 import { addStudy, basename, summarizeResult } from './lib/studies'
 import { extractProbabilities } from './lib/confidence'
 import * as sidecar from './lib/sidecar'
+import { spirometryValue } from './lib/format'
 
 interface ModalityResult {
   modality: string
@@ -1229,7 +1230,10 @@ function ModalityPreview({ modality, result }: { modality: string; result: Modal
         <span>
           {r.pattern}
           {r.gold_stage && <span className="font-mono text-[var(--text-faint)]"> · {r.gold_stage}</span>}
-          <span className="font-mono text-[var(--text-faint)]"> · fev1/fvc {r.fev1_fvc_ratio?.toFixed(2)}</span>
+          <span className="font-mono text-[var(--text-faint)]">
+            {' · fev1/fvc '}
+            {spirometryValue('FEV1_FVC', r.fev1_fvc_ratio)}
+          </span>
         </span>
       )
     case 'ct_emphysema':

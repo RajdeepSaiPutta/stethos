@@ -42,17 +42,39 @@ app = FastAPI(
     description="Local multimodal respiratory ML API"
 )
 
+#: The origins the sidecar answers to.
+#:
+#: The browser preview of the app is a vite dev server, and the same
+#: address can be reached under three different names: ``localhost``,
+#: ``127.0.0.1`` and ``[::1]``.  The browser sends the origin it used,
+#: and a CORS policy that lists only one of them refuses the other two
+#: with *"No 'Access-Control-Allow-Origin' header"* - which is how the
+#: preview looked broken on the IPv4 loopback while it worked on
+#: ``localhost``.
+#:
+#: The packaged app does not use HTTP at all: it reaches the sidecar
+#: through the Tauri bridge, and the two webview origins are listed for
+#: the case where the app loads something over HTTP.
+ALLOWED_ORIGINS = [
+    # The vite dev server of the browser preview, under every name it
+    # can be reached by.
+    "http://localhost:1420",
+    "http://127.0.0.1:1420",
+    "http://[::1]:1420",
+    # The sidecar's own address.
+    "http://localhost:8765",
+    "http://127.0.0.1:8765",
+    "http://[::1]:8765",
+    # The Tauri shell.
+    "tauri://localhost",
+    # The Windows webview uses this origin, the macOS and Linux ones
+    # the tauri:// one above.
+    "http://tauri.localhost",
+]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:1420",
-        "http://localhost:8765",
-        "http://127.0.0.1:8765",
-        "tauri://localhost",
-        # The Windows webview uses this origin, the macOS and Linux ones
-        # the tauri:// one above.
-        "http://tauri.localhost",
-    ],
+    allow_origins=ALLOWED_ORIGINS,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
