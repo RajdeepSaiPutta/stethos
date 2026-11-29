@@ -39,6 +39,12 @@ if str(PYTHON_ROOT) not in sys.path:
 
 from plugins.base.memmap_dataset import MemmapDataset  # noqa: E402
 
+#: The kinds of "no lung" a negative patch can be.  The corpus records
+#: which one it is, so the validation can tell the false-positive rate of
+#: the bowel gas apart from the one of the air around the patient.
+NEGATIVE_KINDS = ("none", "tissue", "lung_like", "air")
+NEGATIVE_KIND_CODE = {name: index for index, name in enumerate(NEGATIVE_KINDS)}
+
 __all__ = [
     "CTQuantDataset",
     "build_datasets",
@@ -202,7 +208,14 @@ class CTQuantDataset(Dataset):
             # The native-resolution truth, kept for the clinical evaluation.
             "lung": torch.from_numpy(lung.astype(np.uint8))[None],
             "hu_raw": torch.from_numpy(hu.astype(np.float32))[None],
-            "meta": item["meta"],
+            # Which kind of "no lung" this patch is, as a number: the
+            # metadata of a patch is a dictionary of strings, and the
+            # loader cannot collate that.  The code is always present, so
+            # every batch has the same shape.
+            "negative_kind": torch.tensor(
+                NEGATIVE_KIND_CODE.get(str(item["meta"].get("negative_kind", "none")), 0),
+                dtype=torch.long,
+            ),
         }
 
 

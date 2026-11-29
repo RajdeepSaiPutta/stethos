@@ -403,7 +403,7 @@ def choose_negative_centres(
     spacing: Tuple[float, float, float],
     patch_mm: float = PATCH_MM,
     mix: Tuple[int, int, int] = (2, 1, 1),
-) -> np.ndarray:
+) -> List[Tuple[np.ndarray, str]]:
     """Pick centres for the patches that contain **no** lung.
 
     The sliding window of the inference covers the **whole** volume, so the
@@ -428,6 +428,11 @@ def choose_negative_centres(
         around the patient lung - 12 litres of it on a whole-body scan.
 
     A candidate is only used when its cube holds no lung at all.
+
+    Every centre comes back with the kind it was taken from, so the
+    corpus records **what** the negative was.  Without that label the
+    false-positive rate cannot be told apart per kind, and the whole
+    point of the mix would be lost.
     """
     native = [max(1, int(round(patch_mm / float(s)))) for s in spacing]
     half = [n // 2 for n in native]
@@ -474,11 +479,11 @@ def choose_negative_centres(
         for name in ("tissue", "lung_like", "air")
     }
 
-    chosen: List[np.ndarray] = []
+    chosen: List[Tuple[np.ndarray, str]] = []
     taken = {name: 0 for name in pools}
     for name in ("tissue", "lung_like", "air"):
         how_many = min(quota[name], len(pools[name]))
-        chosen.extend(pools[name][:how_many])
+        chosen.extend((centre, name) for centre in pools[name][:how_many])
         taken[name] = how_many
 
     # The kinds that could not deliver hand their quota to the others -
@@ -492,16 +497,14 @@ def choose_negative_centres(
                 break
             if taken[name] >= len(pools[name]):
                 continue
-            chosen.append(pools[name][taken[name]])
+            chosen.append((pools[name][taken[name]], name))
             taken[name] += 1
             missing -= 1
             progressed = True
         if not progressed:
             break
 
-    if not chosen:
-        return np.empty((0, 3), dtype=np.int64)
-    return np.stack(chosen[:count], axis=0)
+    return chosen[:count]
 
 
 def main() -> int:
@@ -607,6 +610,10 @@ def main() -> int:
     }
     counts = {"train": 0, "val": 0, "test": 0}
     negative_counts = {"train": 0, "val": 0, "test": 0}
+    # How many negative patches of each kind the corpus holds.  The mix
+    # is only worth anything if it lands, so the summary says what it
+    # actually produced.
+    negative_kinds: Dict[str, int] = {}
     reference_metrics = []
     failures = 0
     processed_subjects = []
@@ -689,7 +696,7 @@ def main() -> int:
                 float(args.patch_size),
                 mix=mix,
             )
-            for index, centre in enumerate(negative_centres):
+            for index, (centre, negative_kind) in enumerate(negative_centres):
                 if negatives >= args.negative_patches_per_volume:
                     break
                 extracted = extract_patch(
@@ -714,6 +721,9 @@ def main() -> int:
                         "subject": subject.subject,
                         "patch": 1000 + index,
                         "kind": "negative",
+                        # Which kind of "no lung" this patch is: soft
+                        # tissue, lung-like attenuation or plain air.
+                        "negative_kind": negative_kind,
                         **subject.metadata,
                     },
                 )
@@ -724,6 +734,7 @@ def main() -> int:
                     meta={},
                 )
                 negatives += 1
+                negative_kinds[negative_kind] = negative_kinds.get(negative_kind, 0) + 1
 
         counts[split] += written
         negative_counts[split] += negatives
@@ -767,6 +778,12 @@ def main() -> int:
         "volumes_failed": failures,
         "patches_per_volume": args.patches_per_volume,
         "negative_patches_per_volume": args.negative_patches_per_volume,
+        "negative_mix": str(args.negative_mix),
+        "negative_kinds": {
+            "tissue": negative_kinds.get("tissue", 0),
+            "lung_like": negative_kinds.get("lung_like", 0),
+            "air": negative_kinds.get("air", 0),
+        },
         "splits": {
             name: {
                 "samples": counts[name],
@@ -790,10 +807,11 @@ def main() -> int:
     }
     (out_dir / "prep_summary.json").write_text(json.dumps(summary, indent=2))
     logger.info(
-        "wrote %s - %s (negatives: %s)",
+        "wrote %s - %s (negatives: %s, kinds: %s)",
         out_dir / "prep_summary.json",
         {name: counts[name] for name in counts},
         {name: negative_counts[name] for name in negative_counts},
+        summary["negative_kinds"],
     )
     return 0
 

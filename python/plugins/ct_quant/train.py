@@ -37,6 +37,7 @@ from plugins.base.trainer import BaseTrainer, TrainConfig  # noqa: E402
 from plugins.ct_quant.dataset import (  # noqa: E402
     EMPHYSEMA_HU,
     GROUND_GLASS_HU,
+    NEGATIVE_KINDS,
     NO_LUNG_HU,
     NORMAL_HU,
     build_datasets,
@@ -109,6 +110,8 @@ class CTQuantTrainer(BaseTrainer):
         volume_errors = []
         negative_predicted = 0.0
         negative_total = 0.0
+        predicted_per_kind: Dict[str, float] = {}
+        total_per_kind: Dict[str, float] = {}
 
         with torch.no_grad():
             for batch in self.val_loader:
@@ -142,11 +145,27 @@ class CTQuantTrainer(BaseTrainer):
                 # patient, and one false-positive window paints a whole
                 # 96 mm cube as lung.  A patch that holds no lung at all
                 # must come back with no lung at all.
+                #
+                # The count is kept per kind of negative, because the
+                # three kinds fail differently: the air around the
+                # patient is easy, the bowel gas is hard, and a model
+                # that is good at the first and bad at the second looks
+                # fine on the average.
+                kinds = batch.get("negative_kind")
                 for sample in range(true_lung.shape[0]):
                     if bool(true_lung[sample].any()):
                         continue
-                    negative_predicted += float(predicted_lung[sample].sum())
+                    predicted_voxels = float(predicted_lung[sample].sum())
+                    negative_predicted += predicted_voxels
                     negative_total += float(true_lung[sample].numel())
+                    if kinds is None:
+                        continue
+                    code = int(kinds[sample])
+                    kind = NEGATIVE_KINDS[code] if 0 <= code < len(NEGATIVE_KINDS) else "none"
+                    predicted_per_kind[kind] = predicted_per_kind.get(kind, 0.0) + predicted_voxels
+                    total_per_kind[kind] = total_per_kind.get(kind, 0.0) + float(
+                        true_lung[sample].numel()
+                    )
 
                 # --- the clinical classes: threshold the real HU -----------
                 hu = batch["hu_raw"][:, 0]
@@ -249,6 +268,15 @@ class CTQuantTrainer(BaseTrainer):
         # sliding window asks it about exactly that all day long.
         negative_fp_rate = negative_predicted / max(negative_total, 1.0)
         metrics["negative_fp_rate"] = float(negative_fp_rate)
+        # The same rate for every kind of negative separately.  A kind
+        # that was not in the validation set is left out, so a missing
+        # number never looks like a perfect one.
+        for kind, total in total_per_kind.items():
+            if total <= 0:
+                continue
+            metrics[f"negative_fp_rate_{kind}"] = float(
+                predicted_per_kind.get(kind, 0.0) / total
+            )
         metrics["clinical_score"] = (
             0.4 * metrics["tissue_dice"]
             + 0.3 * metrics["seg_dice"]
