@@ -6,6 +6,7 @@ run, including the CT and sleep models that were added later.
 
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 
@@ -289,6 +290,103 @@ def test_the_bundle_is_a_valid_fhir_bundle():
             "ServiceRequest",
             "Patient",
         }
+
+
+# ---------------------------------------------------------------------------
+# the spirometry measurements
+# ---------------------------------------------------------------------------
+
+
+def _spirometry_result() -> dict:
+    """The result of a live session: measured values and an estimate."""
+    return {
+        "success": True,
+        "results": {
+            "pattern": "Obstructive",
+            "gold_stage": "GOLD 2 (Moderate)",
+            "fev1_fvc_ratio": 0.67,
+            "measured_values": {
+                "FVC": 6.64,
+                "FEV1": 4.45,
+                "FEV1_FVC": 0.67,
+                "PEF": 7.2,
+            },
+            "predicted_values": {"FVC": -1.4, "FEV1": 3.1},
+            "clinical_note": (
+                "The pattern comes from a model trained on synthetic traces."
+            ),
+        },
+    }
+
+
+def test_the_bundle_carries_the_measured_spirometry_values():
+    """The Observations carry what the spirometer measured."""
+    output = export_fhir_from_stethos("PAT-12", {"spirometry": _spirometry_result()})
+    observations = _observations(output["bundle"])
+    codes = set()
+    for observation in observations:
+        codes |= _codes(observation)
+
+    assert LOINC_CODES.FVC in codes
+    assert LOINC_CODES.FEV1 in codes
+    assert LOINC_CODES.FEV1_FVC in codes
+    assert LOINC_CODES.PEF in codes
+
+    fvc = next(o for o in observations if LOINC_CODES.FVC in _codes(o))
+    assert fvc["valueQuantity"]["value"] == pytest.approx(6.64)
+    assert fvc["valueQuantity"]["unit"] == "L"
+
+    # The ratio is measured as a fraction and written in per cent.
+    ratio = next(o for o in observations if LOINC_CODES.FEV1_FVC in _codes(o))
+    assert ratio["valueQuantity"]["value"] == pytest.approx(67.0)
+
+
+def test_the_estimate_of_the_model_is_not_written_as_a_measurement():
+    """A model output is not a vital sign of the patient.
+
+    The Observations used to be built from ``predicted_values`` - the
+    output of a regression head that was trained on synthetic pulmonary
+    function traces.  An Observation with a LOINC code for FVC states
+    the value as a measurement of this patient, and that is a clinical
+    error that no type checker sees.
+    """
+    output = export_fhir_from_stethos("PAT-13", {"spirometry": _spirometry_result()})
+    observations = _observations(output["bundle"])
+
+    values = []
+    for observation in observations:
+        quantity = observation.get("valueQuantity")
+        if quantity:
+            values.append(float(quantity["value"]))
+    # The estimate of the model (-1.4 L) is nowhere in the bundle.
+    assert not any(abs(value + 1.4) < 1e-6 for value in values)
+    assert not any(abs(value - 3.1) < 1e-6 for value in values)
+
+
+def test_a_parameter_that_was_not_measured_is_not_an_observation():
+    """A parameter that was not measured is missing, not zero."""
+    result = _spirometry_result()
+    result["results"]["measured_values"] = {"FVC": 6.64, "FEV1": 4.45}
+    output = export_fhir_from_stethos("PAT-14", {"spirometry": result})
+    observations = _observations(output["bundle"])
+    codes = set()
+    for observation in observations:
+        codes |= _codes(observation)
+    assert LOINC_CODES.FVC in codes
+    assert LOINC_CODES.FEV1_FVC not in codes
+    assert LOINC_CODES.PEF not in codes
+
+
+def test_the_pattern_carries_the_note_that_it_is_the_model_speaking():
+    output = export_fhir_from_stethos("PAT-15", {"spirometry": _spirometry_result()})
+    observations = _observations(output["bundle"])
+    pattern = next(
+        o
+        for o in observations
+        if "Obstructive" in json.dumps(o.get("code", {}))
+    )
+    notes = " ".join(note.get("text", "") for note in pattern.get("note", []))
+    assert "synthetic" in notes
 
 
 def test_failed_inference_produces_no_resources():

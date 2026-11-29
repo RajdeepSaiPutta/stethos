@@ -969,59 +969,81 @@ class FHIRBundleBuilder:
         obs_ids = []
         r = result.get("results", {})
 
-        # PFT parameters
+        # The parameters a spirometer measures, with their units.
+        #
+        # The Observations carry the **measured** values and only those.
+        # The output of the regression head is an estimate from a model
+        # that was trained on synthetic traces; writing it into a FHIR
+        # Observation with a LOINC code for FVC would state it as a
+        # measurement of this patient, and that is a clinical error that
+        # no type checker sees.
         pft_mapping = {
-            "FVC": (LOINC_CODES.FVC, "L"),
-            "FEV1": (LOINC_CODES.FEV1, "L"),
-            "FEV1_FVC": (LOINC_CODES.FEV1_FVC, "%"),
-            "FEF25_75": (LOINC_CODES.FEF25_75, "L/s"),
-            "PEF": (LOINC_CODES.PEF, "L/s"),
-            "TLC": (LOINC_CODES.TLC, "L"),
-            "RV": (LOINC_CODES.RV, "L"),
-            "DLCO": (LOINC_CODES.DLCO, "mmol/min/kPa")
+            "FVC": (LOINC_CODES.FVC, "L", "L"),
+            "FEV1": (LOINC_CODES.FEV1, "L", "L"),
+            "FEV1_FVC": (LOINC_CODES.FEV1_FVC, "%", "%"),
+            "FEF25_75": (LOINC_CODES.FEF25_75, "L/s", "L/s"),
+            "PEF": (LOINC_CODES.PEF, "L/s", "L/s"),
         }
 
-        for param, (loinc, unit) in pft_mapping.items():
-            val = r.get("predicted_values", {}).get(param)
-            if val is not None:
-                obs_id = str(uuid.uuid4())
-                obs = {
-                    "resourceType": "Observation",
-                    "id": obs_id,
-                    "meta": {"profile": ["http://hl7.org/fhir/StructureDefinition/Observation"]},
-                    "status": "final",
-                    "category": [{"coding": [{"system": "http://terminology.hl7.org/CodeSystem/observation-category", "code": "vital-signs", "display": "Vital Signs"}]}],
-                    "code": {
-                        "coding": [{
-                            "system": "http://loinc.org",
-                            "code": loinc,
-                            "display": param
-                        }]
-                    },
-                    "subject": {"reference": f"Patient/{self.patient_id}"},
-                    "encounter": {"reference": f"Encounter/{self.encounter_id}"},
-                    "effectiveDateTime": issued.isoformat() + "Z",
-                    "valueQuantity": {
-                        "value": float(val),
-                        "unit": unit,
-                        "system": "http://unitsofmeasure.org",
-                        "code": unit
-                    },
-                    "interpretation": [{
-                        "coding": [{
-                            "system": "http://terminology.hl7.org/CodeSystem/v3-ObservationInterpretation",
-                            "code": self._interpret_pft(param, float(val)),
-                            "display": self._interpret_pft_display(param, float(val))
-                        }]
+        measured = r.get("measured_values") or {}
+        for param, (loinc, unit, unit_code) in pft_mapping.items():
+            val = measured.get(param)
+            if val is None:
+                # Not measured: a parameter that was not measured is
+                # missing, not zero, and it is not an Observation.
+                continue
+            value = float(val)
+            if param == "FEV1_FVC":
+                # The ratio is measured as a fraction (0.67); the unit
+                # of the observation is per cent.
+                value = value * 100.0
+            obs_id = str(uuid.uuid4())
+            obs = {
+                "resourceType": "Observation",
+                "id": obs_id,
+                "meta": {"profile": ["http://hl7.org/fhir/StructureDefinition/Observation"]},
+                "status": "final",
+                "category": [{"coding": [{"system": "http://terminology.hl7.org/CodeSystem/observation-category", "code": "vital-signs", "display": "Vital Signs"}]}],
+                "code": {
+                    "coding": [{
+                        "system": "http://loinc.org",
+                        "code": loinc,
+                        "display": param
                     }]
-                }
-                self.entries.append({"resource": obs, "fullUrl": f"urn:uuid:{obs_id}"})
-                obs_ids.append(obs_id)
+                },
+                "subject": {"reference": f"Patient/{self.patient_id}"},
+                "encounter": {"reference": f"Encounter/{self.encounter_id}"},
+                "effectiveDateTime": issued.isoformat() + "Z",
+                "valueQuantity": {
+                    "value": value,
+                    "unit": unit,
+                    "system": "http://unitsofmeasure.org",
+                    "code": unit_code
+                },
+                "interpretation": [{
+                    "coding": [{
+                        "system": "http://terminology.hl7.org/CodeSystem/v3-ObservationInterpretation",
+                        "code": self._interpret_pft(param, value),
+                        "display": self._interpret_pft_display(param, value)
+                    }]
+                }]
+            }
+            self.entries.append({"resource": obs, "fullUrl": f"urn:uuid:{obs_id}"})
+            obs_ids.append(obs_id)
 
-        # Pattern
+        # The pattern.
+        #
+        # It comes from the model, not from the measurement, so the
+        # observation says so: a reader of the bundle must not take it
+        # for a clinical finding.
         pattern = r.get("pattern", "Normal")
         if pattern != "Normal":
             obs_id = str(uuid.uuid4())
+            note = r.get("clinical_note") or (
+                "The obstruction pattern comes from a model that was trained "
+                "on synthetic pulmonary function traces. It is not clinically "
+                "validated."
+            )
             obs = {
                 "resourceType": "Observation",
                 "id": obs_id,
@@ -1044,7 +1066,8 @@ class FHIRBundleBuilder:
                         "code": self._pattern_to_snomed(pattern),
                         "display": pattern
                     }]
-                }
+                },
+                "note": [{"text": note}],
             }
             self.entries.append({"resource": obs, "fullUrl": f"urn:uuid:{obs_id}"})
             obs_ids.append(obs_id)
@@ -1070,7 +1093,14 @@ class FHIRBundleBuilder:
             gold = r.get("gold_stage", "")
             ratio = r.get("fev1_fvc_ratio")
             ratio_text = f"{ratio:.2f}" if isinstance(ratio, (int, float)) else "N/A"
-            return f"Spirometry: {pattern} pattern{f' ({gold})' if gold else ''}. FEV1/FVC: {ratio_text}"
+            # The measured ratio is a measurement; the pattern is the
+            # output of a model that was trained on synthetic traces.
+            # The conclusion says which is which.
+            return (
+                f"Spirometry: measured FEV1/FVC {ratio_text}. "
+                f"Model's pattern: {pattern}{f' ({gold})' if gold else ''} "
+                f"- not clinically validated."
+            )
 
         elif modality == "fusion":
             risk = r.get("fused_results", {}).get("risk_level", "Unknown")
@@ -1402,9 +1432,16 @@ class CDSHooksCardBuilder:
         elif modality == "spirometry":
             pattern = r.get("pattern", "Normal")
             if pattern != "Normal":
+                ratio = r.get("fev1_fvc_ratio")
+                ratio_text = f"{ratio:.2f}" if isinstance(ratio, (int, float)) else "N/A"
                 cards.append(CDSHooksCardBuilder.create_card(
-                    summary=f"Spirometry: {pattern} pattern",
-                    detail=f"FEV1/FVC: {r.get('fev1_fvc_ratio', 0):.2f}. GOLD: {r.get('gold_stage', 'N/A')}",
+                    summary=f"Spirometry: {pattern} pattern (model's estimate)",
+                    detail=(
+                        f"Measured FEV1/FVC: {ratio_text}. "
+                        f"GOLD: {r.get('gold_stage', 'N/A')}. "
+                        "The pattern comes from a model trained on synthetic "
+                        "traces and is not clinically validated."
+                    ),
                     indicator="warning" if "Obstructive" in pattern else "info"
                 ))
 

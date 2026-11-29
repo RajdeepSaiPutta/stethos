@@ -56,7 +56,19 @@ def _session() -> dict:
                     "pattern": "obstructive",
                     "gold_stage": "GOLD 2",
                     "fev1_fvc_ratio": 0.58,
+                    # The values the spirometer measured.
+                    "measured_values": {
+                        "FVC": 6.64,
+                        "FEV1": 4.45,
+                        "FEV1_FVC": 0.67,
+                        "PEF": 7.2,
+                    },
+                    # The estimate of the model - not a measurement.
                     "predicted_values": {"FVC": -1.4},
+                    "clinical_note": (
+                        "The pattern comes from a model trained on synthetic "
+                        "traces and is not clinically validated."
+                    ),
                 },
             },
             "ct_quant": {
@@ -235,6 +247,74 @@ def test_the_json_export_keeps_the_whole_session(tmp_path):
     payload = json.loads(out.read_text())
     assert payload["patient_context"]["patient_id"] == "PAT-EXPORT-1"
     assert "prognostication" in payload["results"]
+
+
+# ---------------------------------------------------------------------------
+# the measurement and the estimate have to stay apart
+# ---------------------------------------------------------------------------
+
+
+def test_the_pdf_tells_the_measurement_apart_from_the_estimate(tmp_path):
+    """The report must not present the model as the spirometer.
+
+    The regression head of the spirometry model was trained on synthetic
+    traces.  Its output was written into the report under the heading
+    "Predicted Values (z-scores)" - which read like a measurement of the
+    patient, in litres, in the table of the measured values.  The report
+    now has a block for the values the spirometer measured and a
+    separate, labelled block for the estimate of the model.
+    """
+    from reportlab import rl_config
+
+    # Without compression the text of the PDF can be read.
+    rl_config.pageCompression = 0
+    try:
+        out = tmp_path / "report.pdf"
+        export_report("pdf", _session(), str(out))
+        raw = out.read_bytes()
+    finally:
+        rl_config.pageCompression = 1
+
+    assert b"Measured at the spirometer" in raw
+    # The parentheses of the heading are escaped in the content stream.
+    assert b"model's estimate" in raw
+    assert b"not measured" in raw
+    # The measured FVC is in the report...
+    assert b"6.64" in raw
+    # ... and the estimate of the model is in it too, but labelled.
+    assert b"-1.40" in raw
+
+
+def test_the_dicom_sr_carries_the_measured_spirometry_values(tmp_path):
+    """The SR holds the measurement, not the estimate of the model."""
+    import pydicom
+
+    out = tmp_path / "report.dcm"
+    export_report("dicom-sr", _session(), str(out))
+    dataset = pydicom.dcmread(str(out))
+
+    numbers = []
+    texts = []
+    for container in dataset.ContentSequence:
+        for item in getattr(container, "ContentSequence", []):
+            if item.ValueType == "NUM":
+                measured = item.MeasuredValueSequence[0]
+                numbers.append(
+                    (
+                        measured.NumericValue,
+                        measured.MeasurementUnitsCodeSequence[0].CodeMeaning,
+                    )
+                )
+            elif item.ValueType == "TEXT":
+                texts.append(item.TextValue)
+
+    values = [value for value, _ in numbers]
+    # The FVC the spirometer measured (6.64 L) is in the report.
+    assert any(abs(float(value) - 6.64) < 1e-6 for value in values)
+    # The estimate of the model (-1.4 L) is not written as a measurement.
+    assert not any(abs(float(value) + 1.4) < 1e-6 for value in values)
+    # The clinical note travels with it.
+    assert any("synthetic" in text for text in texts)
 
 
 def test_an_unknown_format_is_refused(tmp_path):

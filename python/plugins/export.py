@@ -4,6 +4,7 @@ Supports PDF, DICOM-SR, FHIR, and JSON formats.
 """
 from typing import Dict, Any, Optional
 from pathlib import Path
+from xml.sax.saxutils import escape as _xml_escape
 import json
 import logging
 
@@ -253,13 +254,37 @@ def _add_modality_to_pdf(story, modality: str, result: Dict[str, Any], styles):
         story.append(Paragraph(f"GOLD Stage: {gold}", styles['Normal']))
         story.append(Paragraph(f"FEV1/FVC: {r.get('fev1_fvc_ratio', 'N/A')}", styles['Normal']))
 
+        # The values the spirometer measured.  They come first and they
+        # are the measurement; the ones of the model are an estimate and
+        # are labelled as such, so a reader cannot mistake one for the
+        # other.
+        measured = r.get("measured_values") or {}
+        if measured:
+            story.append(Spacer(1, 6))
+            story.append(Paragraph("Measured at the spirometer", styles['Heading3']))
+            mv_data = [["Parameter", "Value"]]
+            for k, v in measured.items():
+                if isinstance(v, (int, float)) and not isinstance(v, bool):
+                    mv_data.append([_xml_escape(str(k).replace("_", " ")), f"{v:.2f}"])
+            if len(mv_data) > 1:
+                table = Table(mv_data, colWidths=[2*inch, 2*inch])
+                table.setStyle(TableStyle([
+                    ('BACKGROUND', (0, 0), (-1, 0), colors.grey),
+                    ('TEXTCOLOR', (0, 0), (-1, 0), colors.whitesmoke),
+                    ('GRID', (0, 0), (-1, -1), 1, colors.black)
+                ]))
+                story.append(table)
+
         pred_vals = r.get("predicted_values", {})
         if pred_vals:
             story.append(Spacer(1, 6))
-            story.append(Paragraph("Predicted Values (z-scores)", styles['Heading3']))
-            pv_data = [["Parameter", "z-score"]]
+            story.append(
+                Paragraph("The model's estimate (not measured)", styles['Heading3'])
+            )
+            pv_data = [["Parameter", "Estimate"]]
             for k, v in pred_vals.items():
-                pv_data.append([k, f"{v:.2f}"])
+                if isinstance(v, (int, float)) and not isinstance(v, bool):
+                    pv_data.append([_xml_escape(str(k).replace("_", " ")), f"{v:.2f}"])
             table = Table(pv_data, colWidths=[2*inch, 2*inch])
             table.setStyle(TableStyle([
                 ('BACKGROUND', (0, 0), (-1, 0), colors.grey),
@@ -267,6 +292,11 @@ def _add_modality_to_pdf(story, modality: str, result: Dict[str, Any], styles):
                 ('GRID', (0, 0), (-1, -1), 1, colors.black)
             ]))
             story.append(table)
+
+        note = r.get("clinical_note")
+        if note:
+            story.append(Spacer(1, 6))
+            story.append(Paragraph(f"<i>{_xml_escape(str(note))}</i>", styles['Normal']))
 
     elif modality == "fusion":
         fused = result.get("results", {}).get("fused_results", {})

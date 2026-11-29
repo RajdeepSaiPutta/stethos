@@ -56,6 +56,22 @@ MODALITY_TITLES = {
 #: The order the modalities appear in the report.
 MODALITY_ORDER = list(MODALITY_TITLES)
 
+#: The spirometry parameters a spirometer measures, with their units.
+#: Only the parameters that are actually in the record are written out -
+#: a parameter that was not measured is missing, not zero.
+_SPIROMETRY_UNITS = (
+    ("FVC", "L", "L"),
+    ("FEV1", "L", "L"),
+    ("FEV1_FVC", "", "1"),
+    ("PEF", "L/s", "L/s"),
+    ("FEF25", "L/s", "L/s"),
+    ("FEF50", "L/s", "L/s"),
+    ("FEF75", "L/s", "L/s"),
+    ("FEF25_75", "L/s", "L/s"),
+    ("PIF", "L/s", "L/s"),
+    ("FIVC", "L", "L"),
+)
+
 
 def _now() -> Tuple[str, str]:
     now = datetime.datetime.now()
@@ -153,6 +169,16 @@ def _measurements_for(modality: str, r: Dict[str, Any]) -> List[Any]:
         text(r.get("pattern"), "Pattern")
         text(r.get("gold_stage"), "GOLD stage")
         num(r.get("fev1_fvc_ratio"), "", None, "FEV1/FVC")
+        # The values the spirometer measured.  They are the measurement;
+        # the ones of the model are an estimate and belong in a different
+        # place, not in the same list of numbers.
+        measured = r.get("measured_values") or {}
+        for name, unit, units_code in _SPIROMETRY_UNITS:
+            if name in measured:
+                num(measured[name], unit, units_code, name.replace("_", " "))
+        note = r.get("clinical_note")
+        if note:
+            text(note, "Clinical note")
     elif modality == "fusion":
         fused = r.get("fused_results") or {}
         text(fused.get("risk_level"), "Risk level")
