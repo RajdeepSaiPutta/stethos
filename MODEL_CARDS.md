@@ -12,7 +12,7 @@ _Generated on 2026-11-29 from `python/models/`._
 | `adherence_v1` | Recognises inhaler actuation, inhalation and exhalation in a recording | DPI-Watch: An Inhaler Sound Dataset (Zenodo 15221786) | yes (DPI-Watch (Zenodo 15221786), split by subject) |
 | `breath_v1` | Classifies a lung-sound recording as normal, crackle, wheeze or both | synthetic lung sounds (10 000 generated waveforms) | **no** (synthetic training data) |
 | `ct_emphysema_v1` | emphysema subtype classification + severity regression | Computed Tomography Emphysema Database (University of Copenhagen) | yes (Computed Tomography Emphysema Database, patient-wise split) |
-| `ct_quant_v1` | lung segmentation + parenchymal tissue quantification | TotalSegmentator v2.0.1 (Zenodo record 10047263 / 10047292) | yes (TotalSegmentator v2.0.1, patient-wise split) |
+| `ct_quant_v2` | lung segmentation + parenchymal tissue quantification | TotalSegmentator v2.0.1 (Zenodo record 10047263 / 10047292) | yes (TotalSegmentator v2.0.1, patient-wise split) |
 | `cxr_classifier_v1` | Fourteen CheXNet-style pathology classes on a chest radiograph | synthetic radiographs (5 000 generated images) | **no** (synthetic training data) |
 | `cxr_segmenter_v1` | Lung, heart and trachea segmentation of a chest radiograph | synthetic radiographs with generated masks | **no** (synthetic training data) |
 | `fusion_v1` | One risk level from breath, chest X-ray, spirometry and clinical features | synthetic combinations of the three synthetic modalities | **no** (synthetic training data) |
@@ -161,11 +161,11 @@ _Generated on 2026-11-29 from `python/models/`._
 - Slice-level labels: the model classifies the dominant pattern of the slice, not the extent of emphysema in the whole lung.
 - Not validated for contrast-enhanced or low-dose CT.
 
-## `ct_quant_v1`
+## `ct_quant_v2`
 
 **Task.** lung segmentation + parenchymal tissue quantification
 
-**File.** `python/models/ct_quant_v1.onnx`
+**File.** `python/models/ct_quant_v2.onnx`
 
 **Resident VRAM.** 2048 MB
 
@@ -179,13 +179,26 @@ _Generated on 2026-11-29 from `python/models/`._
 **Clinical validation.**
 
 - yes — TotalSegmentator v2.0.1, patient-wise split
+- at full resolution on 12 held-out scans: lung Dice 0.968 on average
 
 **Measured performance.**
 
 | measure | value |
 | --- | --- |
-| best validation metric | 0.8327 |
-| epochs completed | 25 |
+| best validation metric | 0.8692 |
+| held-out scans validated at full resolution | 12 |
+| volume-level lung Dice (mean) | 0.9680 |
+| volume-level lung Dice (median) | 0.9800 |
+| volume-level lung Dice (worst) | 0.9240 |
+| volume-level lung Dice (best) | 0.9840 |
+| volume-level lung volume error, mL (mean) | 19.7080 |
+| volume-level lung volume error, mL (worst) | 265.8000 |
+| volume-level false positive, mL (mean) | 138.3580 |
+| volume-level false negative, mL (mean) | 118.6500 |
+| volume-level LAV % error (mean) | 0.4080 |
+| volume-level GG % error (mean) | 0.5800 |
+| volume-level mean-HU error (mean) | -6.3580 |
+| epochs completed | 39 |
 | licence | CC BY 4.0 |
 | training data | TotalSegmentator v2.0.1 (Zenodo record 10047263 / 10047292) |
 | citation | Wasserthal S, et al. TotalSegmentator: robust lung and airway segmentation. Radiology: Artificial Intelligence 2023. |
@@ -194,6 +207,7 @@ _Generated on 2026-11-29 from `python/models/`._
 
 - Tissue labels are derived from HU bands inside the expert lung mask, not from an expert reading of the parenchyma - the model learns the quantitative CT conventions, not a radiologist's pattern judgement.
 - Single-centre public CT cohort; not validated on contrast-enhanced, low-dose or reconstruction-kernel-different scanners.
+- The lung mask is cleaned after the network: it is intersected with the patient envelope and small components are dropped. A scan with an unusual anatomy (a pneumothorax, a chest drain, a large pleural effusion) can lose lung that the envelope does not contain.
 - Reports a voxel-level estimate; every result has to be reviewed against the original images before it enters a clinical report.
 
 ## `cxr_classifier_v1`

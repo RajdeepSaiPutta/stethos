@@ -72,6 +72,149 @@ async fn run_inference(
 }
 
 #[command]
+async fn run_inference_data(
+    modality: String,
+    data: serde_json::Value,
+    options: Option<serde_json::Value>,
+) -> Result<serde_json::Value, String> {
+    // The same as run_inference, but the data travels with the request
+    // instead of being read from a file.  The live spirometry session
+    // uses this: the measurement is already in the front end and does
+    // not have to be written to disk before it can be interpreted.
+    let client = reqwest::Client::new();
+    for _ in 0..30 {
+        if let Ok(resp) = client.get("http://127.0.0.1:8765/health").send().await {
+            if resp.status().is_success() {
+                break;
+            }
+        }
+        tokio::time::sleep(tokio::time::Duration::from_millis(500)).await;
+    }
+
+    let resp = client
+        .post("http://127.0.0.1:8765/inference")
+        .json(&serde_json::json!({
+            "modality": modality,
+            "input_path": "",
+            "data": data,
+            "options": options.unwrap_or_default(),
+        }))
+        .timeout(std::time::Duration::from_secs(180))
+        .send()
+        .await
+        .map_err(|e| format!("Failed to connect to sidecar: {}", e))?;
+    let json: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
+    Ok(json)
+}
+
+// ---------------------------------------------------------------------------
+// Spirometry devices
+// ---------------------------------------------------------------------------
+
+/// The serial ports of this machine, plus the synthetic test signal.
+#[command]
+async fn spirometry_ports() -> Result<serde_json::Value, String> {
+    let client = reqwest::Client::new();
+    let resp = client
+        .get("http://127.0.0.1:8765/spirometry/ports")
+        .timeout(std::time::Duration::from_secs(10))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    let json: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
+    Ok(json)
+}
+
+/// Start reading a spirometer.
+#[command]
+async fn spirometry_start(settings: serde_json::Value) -> Result<serde_json::Value, String> {
+    let client = reqwest::Client::new();
+    let resp = client
+        .post("http://127.0.0.1:8765/spirometry/start")
+        .json(&settings)
+        .timeout(std::time::Duration::from_secs(15))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    let json: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
+    Ok(json)
+}
+
+/// Read the samples of the running capture and hand them to the window.
+///
+/// The sidecar streams the samples over server-sent events; this command
+/// forwards them as Tauri events, which the window always receives - a
+/// webview cannot be relied on to open a cross-origin event stream of
+/// its own.
+#[command]
+async fn spirometry_stream(app: AppHandle) -> Result<(), String> {
+    let client = reqwest::Client::new();
+    let mut response = client
+        .get("http://127.0.0.1:8765/spirometry/stream")
+        .send()
+        .await
+        .map_err(|e| format!("Failed to connect to sidecar: {}", e))?;
+
+    tauri::async_runtime::spawn(async move {
+        use tauri::Emitter;
+        let mut buffer = String::new();
+        loop {
+            let chunk = match response.chunk().await {
+                Ok(Some(chunk)) => chunk,
+                Ok(None) => break,
+                Err(error) => {
+                    let _ = app.emit(
+                        "spirometry-error",
+                        format!("the capture stream failed: {}", error),
+                    );
+                    break;
+                }
+            };
+            buffer.push_str(&String::from_utf8_lossy(&chunk));
+
+            // The sidecar sends one event per line: "data: {...}\n\n".
+            while let Some(position) = buffer.find("\n\n") {
+                let block: String = buffer.drain(..position + 2).collect();
+                for line in block.lines() {
+                    let Some(payload) = line.strip_prefix("data:") else {
+                        continue;
+                    };
+                    let trimmed = payload.trim();
+                    if trimmed.is_empty() {
+                        continue;
+                    }
+                    match serde_json::from_str::<serde_json::Value>(trimmed) {
+                        Ok(value) => {
+                            let _ = app.emit("spirometry-sample", value);
+                        }
+                        Err(error) => {
+                            tracing::warn!("unreadable sample from the sidecar: {}", error);
+                        }
+                    }
+                }
+            }
+        }
+        let _ = app.emit("spirometry-ended", ());
+    });
+
+    Ok(())
+}
+
+/// Stop reading the spirometer.
+#[command]
+async fn spirometry_stop() -> Result<serde_json::Value, String> {
+    let client = reqwest::Client::new();
+    let resp = client
+        .post("http://127.0.0.1:8765/spirometry/stop")
+        .timeout(std::time::Duration::from_secs(10))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    let json: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
+    Ok(json)
+}
+
+#[command]
 async fn run_fusion_inference(
     inputs: serde_json::Value,
 ) -> Result<serde_json::Value, String> {
@@ -198,11 +341,16 @@ fn main() {
             sidecar_health_check,
             python_health_check,
             run_inference,
+            run_inference_data,
             run_fusion_inference,
             export_report,
             list_models,
             set_device,
-            download_model
+            download_model,
+            spirometry_ports,
+            spirometry_start,
+            spirometry_stream,
+            spirometry_stop
         ])
         .setup(|app| {
             let handle = app.handle().clone();

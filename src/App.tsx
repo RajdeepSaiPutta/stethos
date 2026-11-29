@@ -401,6 +401,70 @@ export function App() {
     }
   }
 
+  /**
+   * Runs a modality on data the front end already holds - the live
+   * spirometry session measures the test itself and hands the numbers
+   * over without a file in between.
+   */
+  const runModalityInferenceData = async (
+    modality: string,
+    data: Record<string, any>,
+    options: Record<string, any> = {},
+    label = 'live session',
+  ) => {
+    setIsProcessing(true)
+    try {
+      const result = await invoke<ModalityResult>('run_inference_data', {
+        modality,
+        data,
+        options,
+      })
+      setModalityResults(prev => {
+        const next = { ...prev, [modality]: result }
+        modalityResultsRef.current = next
+        return next
+      })
+
+      if (result?.success) {
+        try {
+          addStudy({
+            id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+            at: Date.now(),
+            modality: modality as any,
+            patient_id: patientContext.patient_id || 'unassigned',
+            file_name: label,
+            ok: true,
+            summary: summarizeResult(modality, result),
+            probabilities: ((): Record<string, number> | undefined => {
+              const p = extractProbabilities(modality, result.results)
+              return p ?? undefined
+            })(),
+            detail: result.results,
+            duration_ms: result.inference_time_ms,
+          })
+        } catch (e) { console.error('history record failed', e) }
+      }
+
+      const newer = modalityResultsRef.current
+      const successes = FUSION_MODALITIES.filter((m) => newer[m]?.success).length
+      if (successes >= 2 && (FUSION_MODALITIES as readonly string[]).includes(modality)) {
+        await runFusion(modality, result)
+      }
+      return result
+    } catch (e) {
+      console.error('Inference failed:', e)
+      const err = e instanceof Error ? e.message : String(e)
+      setModalityResults(prev => {
+        const next = { ...prev, [modality]: { modality, success: false, error: err } as ModalityResult }
+        modalityResultsRef.current = next
+        return next
+      })
+      throw e
+    } finally {
+      setIsProcessing(false)
+    }
+  }
+
   const runFusion = async (newModality?: string, newResult?: ModalityResult) => {
     // read from the always-current ref, not a possibly-stale closure
     const merged = newModality && newResult
@@ -481,6 +545,15 @@ export function App() {
     } catch (e) {
       console.error('[handleFileSelect] openDialog error:', e)
     }
+  }
+
+  const handleDataSelect = async (
+    modality: string,
+    data: Record<string, any>,
+    options: Record<string, any> = {},
+    label = 'live session',
+  ) => {
+    await runModalityInferenceData(modality, data, options, label)
   }
 
   const exportReport = async (format: 'pdf' | 'fhir' | 'dicom-sr' | 'json') => {
@@ -739,6 +812,7 @@ export function App() {
                 result={modalityResults.breath}
                 patientContext={patientContext}
                 onRun={handleFileSelect}
+                onRunData={handleDataSelect}
                 isProcessing={isProcessing}
               />
               <div className="border-t border-[var(--border-soft)] p-4">
@@ -763,6 +837,7 @@ export function App() {
               result={modalityResults.cxr}
               patientContext={patientContext}
               onRun={handleFileSelect}
+              onRunData={handleDataSelect}
               isProcessing={isProcessing}
             />
           )}
@@ -776,6 +851,7 @@ export function App() {
               result={modalityResults.spirometry}
               patientContext={patientContext}
               onRun={handleFileSelect}
+              onRunData={handleDataSelect}
               isProcessing={isProcessing}
             />
           )}
@@ -789,6 +865,7 @@ export function App() {
               result={modalityResults.ct_emphysema}
               patientContext={patientContext}
               onRun={handleFileSelect}
+              onRunData={handleDataSelect}
               isProcessing={isProcessing}
             />
           )}
@@ -802,6 +879,7 @@ export function App() {
               result={modalityResults.ct_quant}
               patientContext={patientContext}
               onRun={handleFileSelect}
+              onRunData={handleDataSelect}
               isProcessing={isProcessing}
             />
           )}
@@ -815,6 +893,7 @@ export function App() {
               result={modalityResults.sleep_staging}
               patientContext={patientContext}
               onRun={handleFileSelect}
+              onRunData={handleDataSelect}
               isProcessing={isProcessing}
             />
           )}
@@ -828,6 +907,7 @@ export function App() {
               result={modalityResults.adherence}
               patientContext={patientContext}
               onRun={handleFileSelect}
+              onRunData={handleDataSelect}
               isProcessing={isProcessing}
             />
           )}
@@ -841,6 +921,7 @@ export function App() {
               result={modalityResults.prognostication}
               patientContext={patientContext}
               onRun={handleFileSelect}
+              onRunData={handleDataSelect}
               isProcessing={isProcessing}
             />
           )}
@@ -854,6 +935,7 @@ export function App() {
               result={modalityResults.classical_cv}
               patientContext={patientContext}
               onRun={handleFileSelect}
+              onRunData={handleDataSelect}
               isProcessing={isProcessing}
             />
           )}

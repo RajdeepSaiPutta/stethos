@@ -1,5 +1,5 @@
 import { useState, useCallback, useId } from 'react'
-import { Save, RotateCcw, AlertCircle } from 'lucide-react'
+import { Save, RotateCcw, AlertCircle, Radio } from 'lucide-react'
 
 interface SpirometryData {
   // Patient info
@@ -82,10 +82,13 @@ const PARAMETER_GROUPS = [
 export function SpirometryRecorder({
   onSave,
   onCancel,
+  onStartLive,
   initialData,
 }: {
   onSave: (data: SpirometryData, format: 'json' | 'csv') => void
   onCancel: () => void
+  /** Opens the live session, where the test is measured in the app. */
+  onStartLive?: () => void
   initialData?: Partial<SpirometryData>
 }) {
   const [data, setData] = useState<SpirometryData>({
@@ -165,7 +168,7 @@ export function SpirometryRecorder({
 
   return (
     <div className="flex-1 flex flex-col max-w-4xl mx-auto p-4">
-      <div className="mb-4 flex items-center justify-between">
+      <div className="mb-4 flex items-start justify-between gap-4">
         <div>
           <h2 className="text-[13px] font-medium text-white">Record Spirometry Test</h2>
           <p className="text-[11.5px] text-[var(--text-faint)] mt-0.5">
@@ -173,6 +176,12 @@ export function SpirometryRecorder({
           </p>
         </div>
         <div className="flex gap-2">
+          {onStartLive && (
+            <button onClick={onStartLive} className="btn-secondary text-[11px]">
+              <Radio className="w-3.5 h-3.5 mr-1.5" aria-hidden="true" />
+              Conduct the test here
+            </button>
+          )}
           <button onClick={onCancel} className="btn-ghost text-[11px]">
             Cancel
           </button>

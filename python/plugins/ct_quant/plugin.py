@@ -123,6 +123,157 @@ def _upsample(values: np.ndarray, order: int = 1) -> np.ndarray:
     return zoom(values, factors, order=order, mode="nearest", prefilter=False)
 
 
+def _patient_envelope(volume: np.ndarray) -> np.ndarray:
+    """The region **inside** the patient, computed one axial slice at a time.
+
+    The sliding window sees the air around the patient as well, and a
+    patch of that air is not what the network was trained on: it paints
+    lung outside the chest - twelve litres of it on a whole-body scan.
+    The envelope removes that air.
+
+    The envelope is built in **2D**, slice by slice, because in 3D the
+    lungs are connected to the outside air through the trachea, and a 3D
+    hole filling would leave the lungs out of the body.  In an axial
+    slice the chest wall closes around the lung, so a 2D hole filling
+    captures the lung and nothing else.  The body is the largest
+    connected component of the soft tissue, so the scanner table is not
+    mistaken for the patient.
+    """
+    from scipy.ndimage import binary_fill_holes, label
+
+    body = volume > -300.0
+    envelope = np.zeros(volume.shape, dtype=bool)
+    for z in range(volume.shape[2]):
+        sl = body[:, :, z]
+        if not sl.any():
+            continue
+        labels, count = label(sl)
+        if count > 1:
+            sizes = np.bincount(labels.ravel())
+            sizes[0] = 0
+            sl = labels == int(np.argmax(sizes))
+        envelope[:, :, z] = binary_fill_holes(sl)
+    return envelope
+
+
+def _pool_max(
+    values: np.ndarray, factors: Tuple[int, int, int] = OUTPUT_FACTORS
+) -> np.ndarray:
+    """Max-pool a native-grid array down to the model's output grid.
+
+    One output cell covers ``1 x 2 x 2`` native voxels, so a cell is
+    inside the patient when any of its native voxels is.
+    """
+    d, h, w = values.shape
+    fd, fh, fw = factors
+    blocks = values.reshape(d // fd, fd, h // fh, fh, w // fw, fw)
+    return blocks.max(axis=(1, 3, 5))
+
+
+def _pool_mean(
+    values: np.ndarray, factors: Tuple[int, int, int] = OUTPUT_FACTORS
+) -> np.ndarray:
+    """Mean-pool a native-grid array down to the model's output grid.
+
+    The pooling runs over strided views instead of a reshaped copy: a
+    whole-body CT is 200 million voxels, and a float32 copy of it would
+    cost 800 megabytes.
+    """
+    d, h, w = values.shape
+    fd, fh, fw = factors
+    out = np.zeros((d // fd, h // fh, w // fw), dtype=np.float32)
+    for i in range(fd):
+        for j in range(fh):
+            for k in range(fw):
+                out += values[i::fd, j::fh, k::fw]
+    out /= float(fd * fh * fw)
+    return out
+
+
+def _clean_lung_mask(
+    mask_prob: np.ndarray,
+    envelope: np.ndarray,
+    pooled_hu: np.ndarray,
+    threshold: float = 0.5,
+    min_component_ml: float = 20.0,
+    min_component_fraction: float = 0.15,
+) -> Tuple[np.ndarray, Dict[str, float]]:
+    """Turn the probability map into a mask a clinician can trust.
+
+    Three steps, all of them standard in lung segmentation:
+
+    1. threshold the probability,
+    2. keep what is inside the patient,
+    3. drop the connected components that are too small, too faint or too
+       solid to be a lung.
+
+    The component filter is what keeps the sliding window from painting
+    the abdomen of a trauma scan as lung: one false-positive window
+    covers a whole 96 mm cube, and without the filter those cubes add up
+    to litres of "lung" around the patient.
+    """
+    from scipy.ndimage import label
+
+    mask = mask_prob > threshold
+    inside = _pool_max(envelope)
+    constrained = mask & inside
+    report: Dict[str, float] = {
+        "threshold": float(threshold),
+        "components_raw": 0.0,
+        "components_kept": 0.0,
+        "voxels_raw": float(mask.sum()),
+        "voxels_kept": float(constrained.sum()),
+    }
+    if not constrained.any():
+        # The envelope found no patient - keep the raw prediction rather
+        # than reporting an empty lung.
+        report["components_kept"] = 0.0
+        return mask, report
+
+    labels, count = label(constrained)
+    if count <= 1:
+        report["components_raw"] = float(count)
+        report["components_kept"] = float(count)
+        return constrained, report
+
+    cell_ml = 0.001 * float(np.prod(OUTPUT_FACTORS))
+    sizes = np.bincount(labels.ravel(), minlength=count + 1)
+    sizes[0] = 0
+    # The mean attenuation of every component: lung is air, so a
+    # component that averages above -300 HU is soft tissue.  The sum is
+    # taken with one pass over the array - a comparison per component
+    # would be quadratic, and a whole-body CT has millions of voxels.
+    sums = np.bincount(
+        labels.ravel(), weights=pooled_hu.ravel().astype(np.float64), minlength=count + 1
+    )
+    mean_hu = (sums[1:] / np.maximum(sizes[1:], 1)).astype(np.float32)
+    volumes = sizes[1:] * cell_ml
+    largest = float(volumes.max())
+    keep = np.ones(count, dtype=bool)
+    for index in range(count):
+        volume_ml = float(volumes[index])
+        if volume_ml < min_component_ml:
+            keep[index] = False
+            continue
+        if mean_hu[index] > -300.0:
+            keep[index] = False
+            continue
+        if volume_ml < min_component_fraction * largest:
+            keep[index] = False
+
+    kept_ids = np.where(keep)[0] + 1
+    if len(kept_ids) == 0:
+        # Nothing survived: keep the largest component rather than
+        # reporting no lung at all.
+        kept_ids = np.array([int(np.argmax(volumes)) + 1])
+    cleaned = np.isin(labels, kept_ids)
+
+    report["components_raw"] = float(count)
+    report["components_kept"] = float(len(kept_ids))
+    report["voxels_kept"] = float(cleaned.sum())
+    return cleaned, report
+
+
 def _window_starts(length: int, patch: int, stride: int) -> List[int]:
     """Sliding-window start offsets that cover ``length`` completely."""
     if length <= patch:
@@ -165,7 +316,7 @@ class CTQuantPlugin(ModalityPlugin):
     #: ONNX backed plugins are loaded on first use, not at sidecar startup.
     lazy = True
 
-    def __init__(self, model_key: str = "ct_quant_v1", model_manager: Any = None):
+    def __init__(self, model_key: str = "ct_quant_v2", model_manager: Any = None):
         self.model_key = model_key
         self.model_manager = model_manager
         self._session = None
@@ -213,7 +364,13 @@ class CTQuantPlugin(ModalityPlugin):
         # The sliding window needs at least one full patch per axis and even
         # in-plane dimensions (the dense head halves them).
         volume = _pad_to(volume, _minimum_shape(volume.shape))
-        return {"volume": volume, "original_shape": tuple(volume.shape)}
+        return {
+            "volume": volume,
+            "original_shape": tuple(volume.shape),
+            # The spacing of the scan as it was read, so that a reference
+            # mask can be brought onto the same grid.
+            "spacing": spacing,
+        }
 
     def infer(self, preprocessed: Any, options: Dict[str, Any]) -> Dict[str, Any]:
         if self._session is None:
@@ -301,8 +458,27 @@ class CTQuantPlugin(ModalityPlugin):
         # The nearest-neighbour upsample is the right one here: one output
         # cell covers exactly 1 x 2 x 2 native voxels, and a linear
         # interpolation would erode the mask at every cell border.
-        lung = _upsample(mask_prob, order=0) > 0.5
+        #
+        # Before that, the probability map is cleaned up: the sliding
+        # window sees the air around the patient, and one false-positive
+        # window paints a whole 96 mm cube as lung.
+        envelope = _patient_envelope(volume)
+        pooled_hu = _pool_mean(volume)
+        cleaned, cleanup = _clean_lung_mask(
+            mask_prob,
+            envelope,
+            pooled_hu,
+            threshold=float(options.get("mask_threshold", 0.5) or 0.5),
+            min_component_ml=float(options.get("min_component_ml", 20.0) or 20.0),
+            min_component_fraction=float(
+                options.get("min_component_fraction", 0.15) or 0.15
+            ),
+        )
+        lung = _upsample(cleaned.astype(np.float32), order=0) > 0.5
         lung_voxels = int(lung.sum())
+        # The cleaned mask is written back so that the validation script
+        # measures the same mask the plugin reports.
+        raw_output["mask_clean"] = cleaned
         if lung_voxels == 0:
             return InferenceOutput(
                 modality=self.metadata.name,
@@ -353,7 +529,7 @@ class CTQuantPlugin(ModalityPlugin):
 
         # The attenuation the model predicts, as a cross-check against the
         # thresholded measurement.
-        model_lung = mask_prob > 0.5
+        model_lung = cleaned
         model_mean_hu = (
             float(predicted_hu[model_lung].mean()) if model_lung.any() else float("nan")
         )
@@ -380,7 +556,11 @@ class CTQuantPlugin(ModalityPlugin):
                     "Review against the original images before reporting."
                 ),
             },
-            metadata={"model": self.model_key, "voxel_size_mm": [1.0, 1.0, 1.0]},
+            metadata={
+                "model": self.model_key,
+                "voxel_size_mm": [1.0, 1.0, 1.0],
+                "mask_cleanup": cleanup,
+            },
         )
 
 
@@ -411,7 +591,7 @@ def _ground_glass_grade(gg_percent: float) -> str:
 
 
 def register_ct_quant_plugin(
-    model_key: str = "ct_quant_v1",
+    model_key: str = "ct_quant_v2",
     model_manager: Any = None,
 ) -> Optional[CTQuantPlugin]:
     """Register the CT quantitative plugin with the global registry."""

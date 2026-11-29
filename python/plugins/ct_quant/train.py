@@ -107,6 +107,8 @@ class CTQuantTrainer(BaseTrainer):
         gg_errors = []
         mean_hu_errors = []
         volume_errors = []
+        negative_predicted = 0.0
+        negative_total = 0.0
 
         with torch.no_grad():
             for batch in self.val_loader:
@@ -133,6 +135,18 @@ class CTQuantTrainer(BaseTrainer):
                 predicted_lung = mask_full > 0.5
                 true_lung = batch["lung"][:, 0] > 0
                 seg_confusion += _bincount_2d(true_lung, predicted_lung, 2)
+
+                # --- the false positives on the patches without lung ------
+                # This is the failure mode that shows up at the volume
+                # level: the sliding window sees the air around the
+                # patient, and one false-positive window paints a whole
+                # 96 mm cube as lung.  A patch that holds no lung at all
+                # must come back with no lung at all.
+                for sample in range(true_lung.shape[0]):
+                    if bool(true_lung[sample].any()):
+                        continue
+                    negative_predicted += float(predicted_lung[sample].sum())
+                    negative_total += float(true_lung[sample].numel())
 
                 # --- the clinical classes: threshold the real HU -----------
                 hu = batch["hu_raw"][:, 0]
@@ -227,7 +241,19 @@ class CTQuantTrainer(BaseTrainer):
         # score therefore weighs the lung segmentation against the tissue
         # classification, so a false positive costs as much as a wrong
         # tissue label.
-        metrics["clinical_score"] = 0.5 * metrics["tissue_dice"] + 0.5 * metrics["seg_dice"]
+        #
+        # The third term is the false-positive rate on the patches that
+        # hold no lung at all. It is the patch-level version of the
+        # volume-level failure: a model that answers "lung" on a patch of
+        # bowel gas or of the air around the patient is wrong, and the
+        # sliding window asks it about exactly that all day long.
+        negative_fp_rate = negative_predicted / max(negative_total, 1.0)
+        metrics["negative_fp_rate"] = float(negative_fp_rate)
+        metrics["clinical_score"] = (
+            0.4 * metrics["tissue_dice"]
+            + 0.3 * metrics["seg_dice"]
+            + 0.3 * (1.0 - negative_fp_rate)
+        )
         if hu_errors:
             errors = np.concatenate(hu_errors)
             metrics["hu_mae"] = float(errors.mean())

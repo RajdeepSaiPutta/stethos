@@ -94,7 +94,7 @@ def register_plugins(model_dir: Path):
 
     for key, register in (
         ("ct_emphysema_v1", register_ct_emphysema_plugin),
-        ("ct_quant_v1", register_ct_quant_plugin),
+        ("ct_quant_v2", register_ct_quant_plugin),
         ("sleep_staging_v1", register_sleep_staging_plugin),
         ("adherence_v1", register_adherence_plugin),
         ("prognostication_v1", register_prognostication_plugin),

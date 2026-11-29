@@ -42,13 +42,15 @@ device: auto
 
 # The checkpoint is selected on the *clinical* score instead of the tissue
 # Dice alone:
-#   0.5 * tissue Dice + 0.5 * lung-mask Dice
+#   0.4 * tissue Dice + 0.3 * lung-mask Dice + 0.3 * (1 - false positives
+#   on the patches that hold no lung at all)
 # The tissue Dice cannot punish a model that paints the body as lung — the
 # first corpus was built from lung-centred patches only, so the model never
 # saw a negative and hallucinated lung on a whole-volume sliding-window run
-# (10664 ml against an expert 7400 ml). The corpus now carries three
-# negative (non-lung) patches per volume and the selection metric weighs
-# the segmentation as well.
+# (10664 ml against an expert 7400 ml). The corpus now carries four negative
+# (non-lung) patches per volume, spread over the three kinds of "no lung"
+# that the sliding window meets (soft tissue, bowel gas, the air around the
+# patient), and the selection metric weighs the segmentation as well.
 #
 # The tissue Dice, the HU error and the clinical errors (LAV %, GG %, mean
 # HU, lung volume) are all logged alongside it.

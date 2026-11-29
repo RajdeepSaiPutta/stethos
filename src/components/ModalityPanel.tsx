@@ -3,6 +3,7 @@ import { Upload, Loader2, Download, Edit } from 'lucide-react'
 import { ConfidenceBadge } from './ConfidenceBadge'
 import { Xray3DViewer } from './Xray3DViewer'
 import { SpirometryRecorder } from './SpirometryRecorder'
+import { SpirometrySession } from './SpirometrySession'
 import { ClinicalResult } from './ClinicalResults'
 import {
   ClinicalOptionsForm,
@@ -26,18 +27,27 @@ interface ModalityPanelProps {
   result?: any
   patientContext?: { age?: number; sex?: string; height_cm?: number; weight_kg?: number; bmi?: number }
   onRun: (modality: string, filePath?: string, options?: Record<string, any>) => void
+  /**
+   * Runs a modality on data that the front end already has - the live
+   * spirometry session measures the test itself and hands the numbers
+   * over without writing a file first.
+   */
+  onRunData?: (modality: string, data: Record<string, any>, options?: Record<string, any>) => void
   isProcessing: boolean
 }
 
-export function ModalityPanel({ modality, icon: Icon, title, description, result, patientContext, onRun, isProcessing }: ModalityPanelProps) {
+export function ModalityPanel({ modality, icon: Icon, title, description, result, patientContext, onRun, onRunData, isProcessing }: ModalityPanelProps) {
   const [dragActive, setDragActive] = useState(false)
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
   const [show3D, setShow3D] = useState(true)
   const [showRecorder, setShowRecorder] = useState(false)
+  const [liveSession, setLiveSession] = useState(false)
   const [clinicalOptions, setClinicalOptions] = useState<ClinicalOptionState>(EMPTY_CLINICAL_OPTIONS)
 
   const handleRecorderSave = async (data: any, format: 'json' | 'csv') => {
-    // Create a blob and trigger download, then run inference on it
+    // Build the record, offer it as a file, and hand the numbers to the
+    // sidecar directly.  A blob URL is not a path the sidecar can read,
+    // so the inference runs on the data itself.
     const parameters: Record<string, number | undefined> = {
       FVC: parseFloat(data.FVC),
       FEV1: parseFloat(data.FEV1),
@@ -72,12 +82,12 @@ export function ModalityPanel({ modality, icon: Icon, title, description, result
         flow_insp: [] as number[],
       },
       parameters,
+      source: 'entered by hand',
     }
 
-    let filePath: string
+    let blob: Blob
     if (format === 'json') {
-      const blob = new Blob([JSON.stringify(jsonData, null, 2)], { type: 'application/json' })
-      filePath = URL.createObjectURL(blob)
+      blob = new Blob([JSON.stringify(jsonData, null, 2)], { type: 'application/json' })
     } else {
       const rows = [
         ['Parameter', 'Value', 'Unit'],
@@ -94,16 +104,34 @@ export function ModalityPanel({ modality, icon: Icon, title, description, result
         ]),
       ]
       const csv = rows.map(r => r.join(',')).join('\n')
-      const blob = new Blob([csv], { type: 'text/csv' })
-      filePath = URL.createObjectURL(blob)
+      blob = new Blob([csv], { type: 'text/csv' })
     }
-    
+    const objectUrl = URL.createObjectURL(blob)
+    const anchor = document.createElement('a')
+    anchor.href = objectUrl
+    anchor.download = `spirometry_${jsonData.date}.${format}`
+    anchor.click()
+    setTimeout(() => URL.revokeObjectURL(objectUrl), 1000)
+
     setShowRecorder(false)
-    onRun(modality, filePath)
+    if (onRunData) {
+      onRunData(modality, jsonData, toOptionPayload(modality, clinicalOptions))
+    } else {
+      onRun(modality, objectUrl, toOptionPayload(modality, clinicalOptions))
+    }
+  }
+
+  /** The live session: the test is measured in the app and handed over. */
+  const handleSessionSave = (record: Record<string, any>) => {
+    setLiveSession(false)
+    if (onRunData) {
+      onRunData(modality, record, toOptionPayload(modality, clinicalOptions))
+    }
   }
 
   const handleRecorderCancel = () => {
     setShowRecorder(false)
+    setLiveSession(false)
   }
 
   // extension allow-list per modality — the source of truth for both the
@@ -434,12 +462,23 @@ export function ModalityPanel({ modality, icon: Icon, title, description, result
             <SpirometryRecorder
               onSave={handleRecorderSave}
               onCancel={handleRecorderCancel}
+              onStartLive={() => setLiveSession(true)}
               initialData={patientContext ? {
                 age: patientContext.age?.toString() || '',
                 sex: (patientContext.sex as 'M' | 'F' | 'O') || 'M',
                 height_cm: patientContext.height_cm?.toString() || '',
                 weight_kg: patientContext.weight_kg?.toString() || '',
               } : undefined}
+            />
+          </div>
+        )}
+
+        {liveSession && modality === 'spirometry' && (
+          <div className="w-full mt-4 animate-fade-in">
+            <SpirometrySession
+              patient={patientContext}
+              onSave={handleSessionSave}
+              onCancel={() => setLiveSession(false)}
             />
           </div>
         )}

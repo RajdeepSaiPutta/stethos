@@ -168,9 +168,12 @@ def evaluate_subject(
     output = plugin.postprocess(raw, {})
     elapsed = time.time() - started
 
-    # The predicted lung on the same 1 mm grid as the reference.
+    # The predicted lung on the same 1 mm grid as the reference. The
+    # plugin cleans the probability map up (the patient envelope and the
+    # component filter), and that cleaned mask is what it reports, so it
+    # is what has to be measured.
     volume = preprocessed["volume"]
-    mask = _upsample(raw["mask"], order=0) > 0.5
+    mask = _upsample(raw.get("mask_clean", raw["mask"]), order=0) > 0.5
     reference_1mm = _resample_isotropic(
         reference.astype(np.float32), spacing, order=0
     ) > 0.5
@@ -274,7 +277,7 @@ def main() -> int:
         default="",
         help="only score the scans whose study type contains this text (e.g. chest)",
     )
-    parser.add_argument("--model", default="ct_quant_v1")
+    parser.add_argument("--model", default="ct_quant_v2")
     parser.add_argument(
         "--out",
         default=str(REPO_ROOT / "runs" / "ct_quant" / "volume_validation.json"),

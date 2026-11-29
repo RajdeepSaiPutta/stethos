@@ -52,10 +52,10 @@ The usual causes, in order of frequency:
 The sidecar registers a plugin only when its model file is installed:
 
 ```
-INFO:ct_quant_v1 not installed - plugin not registered
+INFO:ct_quant_v2 not installed - plugin not registered
 ```
 
-That is not a crash — it means `python/models/ct_quant_v1.onnx` is missing
+That is not a crash — it means `python/models/ct_quant_v2.onnx` is missing
 from the installation. Check what the app sees:
 
 ```bash

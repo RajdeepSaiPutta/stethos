@@ -32,6 +32,29 @@ installed on — no account, no API key, no network call at inference time.
 The five clinical workstations are the models with a real cohort behind them.
 The four legacy models exercise the pipeline; their cards say so.
 
+### Conducting a spirometry test in the app
+
+The spirometry workstation does not only read a report somebody typed in —
+it **conducts the test**:
+
+- a spirometer that is plugged into the machine is read over the serial
+  port (the protocol is in [`docs/SPIROMETRY_DEVICES.md`](docs/SPIROMETRY_DEVICES.md));
+- a flow file that was recorded earlier can be played back, and there is a
+  synthetic test signal so the whole workflow can be tried out without any
+  hardware;
+- every forced expiration is found and **graded the way the ATS/ERS 2019
+  standard says** (A–F, with the back-extrapolated volume), the artefacts
+  in the signal are reported, and the repeatability of the session is
+  checked (three maneuvers of grade A or B, the two best FVCs and FEV₁
+  within 150 mL, the two best ratios within 0.05);
+- the technician accepts or rejects each effort, and the best accepted
+  effort is the one that is reported.
+
+The **numbers are measured**; the obstruction pattern and the GOLD stage
+come from a model that was trained on synthetic traces and is **not
+clinically validated** — the app says so on the screen and in the
+exported record.
+
 ### The 3D viewer
 
 - **quad MPR**: axial / sagittal / coronal / 3D volume

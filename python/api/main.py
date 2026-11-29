@@ -4,9 +4,10 @@ Local-only inference API for the stethos desktop shell.
 
 from fastapi import FastAPI, HTTPException, UploadFile, File, Form
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel
 from typing import Dict, Any, Optional, List
+import asyncio
 import sys
 import uvicorn
 import logging
@@ -21,6 +22,7 @@ from plugins.base.model_manager import ModelManager
 from plugins.breath import register_breath_plugin
 from plugins.cxr import register_cxr_plugin
 from plugins.spirometry import register_spirometry_plugin
+from plugins.spirometry.device import CaptureSettings, SpirometerCapture
 from plugins.fusion import register_fusion_plugin
 from plugins.fhir_export import export_fhir_from_stethos
 from plugins.uncertainty import create_breath_uq, create_cxr_uq, create_spirometry_uq
@@ -42,7 +44,15 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:1420", "http://localhost:8765", "tauri://localhost"],
+    allow_origins=[
+        "http://localhost:1420",
+        "http://localhost:8765",
+        "http://127.0.0.1:8765",
+        "tauri://localhost",
+        # The Windows webview uses this origin, the macOS and Linux ones
+        # the tauri:// one above.
+        "http://tauri.localhost",
+    ],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -262,7 +272,13 @@ async def unload_models():
 # Request/Response models
 class InferenceRequest(BaseModel):
     modality: str
-    input_path: str
+    #: A file on this machine.  Empty when the data travels inline.
+    input_path: str = ""
+    #: The data itself, for the modalities whose input is a record
+    #: rather than a file - the live spirometry session, for instance,
+    #: which the front end has just measured and does not want to write
+    #: to disk before it can be interpreted.
+    data: Optional[Any] = None
     options: Dict[str, Any] = {}
     patient_id: Optional[str] = None
     study_id: Optional[str] = None
@@ -330,6 +346,100 @@ async def set_device(request: DeviceRequest):
         registry.load(name, DEVICE)
     return await health_check()
 
+# ---------------------------------------------------------------------------
+# Spirometry devices
+#
+# The sidecar owns the serial port and hands the samples to the front end
+# over server-sent events.  Everything happens on the machine; nothing
+# leaves it.
+# ---------------------------------------------------------------------------
+
+#: The capture that is running, if any.
+SPIROMETER_CAPTURE: Optional["SpirometerCapture"] = None
+
+
+class SpirometerStartRequest(BaseModel):
+    port: str = "demo"
+    baud: int = 9600
+    column: int = 0
+    pattern: Optional[str] = None
+    scale: float = 1.0
+    sample_rate: float = 100.0
+    label: str = ""
+
+
+@app.get("/spirometry/ports")
+async def spirometry_ports():
+    """The serial ports of this machine, plus the synthetic test signal."""
+    return {"ports": SpirometerCapture.list_ports()}
+
+
+@app.post("/spirometry/start")
+async def spirometry_start(request: SpirometerStartRequest):
+    global SPIROMETER_CAPTURE
+    if SPIROMETER_CAPTURE is not None and SPIROMETER_CAPTURE.running:
+        raise HTTPException(status_code=409, detail="a capture is already running")
+    settings = CaptureSettings(
+        port=request.port,
+        baud=request.baud,
+        column=request.column,
+        pattern=request.pattern,
+        scale=request.scale,
+        sample_rate=request.sample_rate,
+        label=request.label,
+    )
+    capture = SpirometerCapture(settings=settings)
+    try:
+        info = capture.start(settings)
+    except Exception as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+    SPIROMETER_CAPTURE = capture
+    logger.info(
+        "spirometry capture started on %s at %d baud", request.port, request.baud
+    )
+    return info
+
+
+@app.post("/spirometry/stop")
+async def spirometry_stop():
+    global SPIROMETER_CAPTURE
+    if SPIROMETER_CAPTURE is not None:
+        SPIROMETER_CAPTURE.stop()
+        SPIROMETER_CAPTURE = None
+    return {"stopped": True}
+
+
+@app.get("/spirometry/stream")
+async def spirometry_stream():
+    """The samples of the running capture, as server-sent events."""
+    capture = SPIROMETER_CAPTURE
+    if capture is None:
+        raise HTTPException(status_code=409, detail="no capture is running")
+
+    async def events():
+        loop = asyncio.get_running_loop()
+        iterator = capture.stream()
+        while True:
+            item = await loop.run_in_executor(None, _next_or_none, iterator)
+            if item is None:
+                break
+            yield f"data: {json.dumps(item)}\n\n"
+
+    return StreamingResponse(
+        events(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+def _next_or_none(iterator):
+    """The next item of the blocking generator, or None when it is done."""
+    try:
+        return next(iterator)
+    except StopIteration:
+        return None
+
+
 # List available models
 @app.get("/models")
 async def list_models():
@@ -365,6 +475,7 @@ async def run_inference(request: InferenceRequest):
     input_data = InferenceInput(
         modality=request.modality,
         data_path=request.input_path,
+        data=request.data,
         options=request.options,
         patient_id=request.patient_id,
         study_id=request.study_id,

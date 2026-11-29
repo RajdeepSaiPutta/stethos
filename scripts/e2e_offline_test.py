@@ -344,6 +344,79 @@ def run(skip_slow: bool = False) -> Report:
             else:
                 report.fail(f"{modality}: {result.get('error')}")
 
+        # -- 4b. the live spirometry session -----------------------------------
+        # The session measures the test in the front end and hands the
+        # numbers over without a file in between.  The sidecar has to
+        # read that inline data.
+        live_record = {
+            "date": "2026-11-29",
+            "age": 68,
+            "sex": "M",
+            "height_cm": 172.0,
+            "weight_kg": 78.0,
+            "parameters": {
+                "FVC": 2.9,
+                "FEV1": 1.7,
+                "FEV1_FVC": 0.586,
+                "PEF": 8.5,
+                "FEF25_75": 3.1,
+            },
+            "flow_volume": {
+                "volume_exp": [0.0, 0.5, 1.5, 2.9],
+                "flow_exp": [0.0, 8.5, 6.0, 2.0],
+                "volume_insp": [],
+                "flow_insp": [],
+            },
+            "quality": {"grade": "A"},
+            "maneuvers": [],
+            "source": "live session",
+        }
+        response = client.post(
+            "/inference",
+            json={
+                "modality": "spirometry",
+                "input_path": "",
+                "data": live_record,
+                "options": {},
+                "patient_id": patient["patient_id"],
+            },
+        )
+        if response.status_code != 200:
+            report.fail(
+                f"the live spirometry session: HTTP {response.status_code} - {response.text[:200]}"
+            )
+        else:
+            result = response.json()
+            if not result.get("success"):
+                report.fail(f"the live spirometry session: {result.get('error')}")
+            else:
+                results = result.get("results", {})
+                measured = results.get("measured_values", {})
+                if abs(measured.get("FVC", 0) - 2.9) > 0.01:
+                    report.fail(
+                        "the live spirometry session: the measured FVC did not reach the sidecar"
+                    )
+                else:
+                    report.ok("the live spirometry session reached the sidecar")
+                if not results.get("clinical_note"):
+                    report.fail(
+                        "the live spirometry session: the result carries no note about the "
+                        "synthetic training data"
+                    )
+                else:
+                    report.ok("the result says that the model is not clinically validated")
+
+        # -- 4c. the device endpoints ------------------------------------------
+        response = client.get("/spirometry/ports")
+        if response.status_code != 200:
+            report.fail(f"/spirometry/ports returned {response.status_code}")
+        else:
+            ports = response.json().get("ports", [])
+            if any(port.get("device") == "demo" for port in ports):
+                report.ok("the device list offers the synthetic signal")
+            else:
+                report.fail("the device list does not offer the synthetic signal")
+
         # -- 5. the FHIR bundle ----------------------------------------------
         fhir = client.post(
             "/export/fhir",

@@ -61,6 +61,16 @@ hiddenimports = [
     "onnxruntime.capi.onnxruntime_pybind11_state",
     "tifffile",
     "pyedflib",
+    # The serial port of a spirometer. The list_ports backend is
+    # different on every platform, and PyInstaller's hook does not
+    # always find it.
+    "serial",
+    "serial.tools",
+    "serial.tools.list_ports",
+    "serial.tools.list_ports_linux",
+    "serial.tools.list_ports_windows",
+    "serial.tools.list_ports_osx",
+    "serial.urlhandler.protocol_socket",
 ]
 
 # Only the ONNX graphs and their metadata sidecars are shipped. The

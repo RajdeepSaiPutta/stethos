@@ -93,6 +93,30 @@ def metrics_table(metrics: Dict[str, Any]) -> List[str]:
         ("val_gg_percent_mae", "validation GG % MAE"),
         ("val_mean_hu_mae", "validation mean-HU MAE"),
         ("val_tissue_dice", "validation tissue Dice"),
+        ("volume_validation_scans", "held-out scans validated at full resolution"),
+        ("volume_validation_dice_mean", "volume-level lung Dice (mean)"),
+        ("volume_validation_dice_median", "volume-level lung Dice (median)"),
+        ("volume_validation_dice_min", "volume-level lung Dice (worst)"),
+        ("volume_validation_dice_max", "volume-level lung Dice (best)"),
+        (
+            "volume_validation_volume_error_ml_mean",
+            "volume-level lung volume error, mL (mean)",
+        ),
+        (
+            "volume_validation_volume_error_ml_max",
+            "volume-level lung volume error, mL (worst)",
+        ),
+        (
+            "volume_validation_false_positive_ml_mean",
+            "volume-level false positive, mL (mean)",
+        ),
+        (
+            "volume_validation_false_negative_ml_mean",
+            "volume-level false negative, mL (mean)",
+        ),
+        ("volume_validation_lav_error_mean", "volume-level LAV % error (mean)"),
+        ("volume_validation_gg_error_mean", "volume-level GG % error (mean)"),
+        ("volume_validation_mean_hu_error_mean", "volume-level mean-HU error (mean)"),
         ("test_macro_f1", "held-out test macro-F1"),
         ("test_accuracy", "held-out test accuracy"),
         ("test_cohen_kappa", "held-out test Cohen's kappa"),
@@ -179,6 +203,12 @@ def main() -> int:
             lines.append(
                 f"- yes — {escape(card.get('validation_cohort') or 'a public cohort')}"
             )
+            volume = (card.get("metrics") or {}).get("volume_validation_dice_mean")
+            if volume is not None:
+                lines.append(
+                    f"- at full resolution on {card['metrics'].get('volume_validation_scans', '?')} "
+                    f"held-out scans: lung Dice {float(volume):.3f} on average"
+                )
         else:
             lines.append(
                 f"- **no** — {escape(card.get('validation_reason') or 'the model was not validated on measured patient data')}"

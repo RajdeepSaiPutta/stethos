@@ -1,6 +1,6 @@
 {
   "name": "ct_quant",
-  "version": "1",
+  "version": "2",
   "modality": "ct",
   "task": "lung segmentation + parenchymal tissue quantification",
   "input": {
@@ -71,20 +71,34 @@
     "dataset": "TotalSegmentator v2.0.1 (Zenodo record 10047263 / 10047292)",
     "license": "CC BY 4.0",
     "citation": "Wasserthal S, et al. TotalSegmentator: robust lung and airway segmentation. Radiology: Artificial Intelligence 2023.",
-    "best_metric": 0.8327284552912936,
-    "epochs_completed": 25,
-    "config_hash": "3e429d3ab90de9d2",
-    "git_commit": "5ce5b3860ed94c19ca6f13ac9ddddaa9c2783a34"
+    "best_metric": 0.869173314921567,
+    "epochs_completed": 39,
+    "config_hash": "805388574ed6e49f",
+    "git_commit": "c1be504d0e0a8797d63d04ac4c076c2b3f833854",
+    "volume_validation_scans": 12,
+    "volume_validation_dice_mean": 0.968,
+    "volume_validation_dice_median": 0.98,
+    "volume_validation_dice_min": 0.924,
+    "volume_validation_dice_max": 0.984,
+    "volume_validation_volume_error_ml_mean": 19.708,
+    "volume_validation_volume_error_ml_max": 265.8,
+    "volume_validation_false_positive_ml_mean": 138.358,
+    "volume_validation_false_negative_ml_mean": 118.65,
+    "volume_validation_lav_error_mean": 0.408,
+    "volume_validation_gg_error_mean": 0.58,
+    "volume_validation_mean_hu_error_mean": -6.358
   },
   "limitations": [
     "Tissue labels are derived from HU bands inside the expert lung mask, not from an expert reading of the parenchyma - the model learns the quantitative CT conventions, not a radiologist's pattern judgement.",
     "Single-centre public CT cohort; not validated on contrast-enhanced, low-dose or reconstruction-kernel-different scanners.",
+    "The lung mask is cleaned after the network: it is intersected with the patient envelope and small components are dropped. A scan with an unusual anatomy (a pneumothorax, a chest drain, a large pleural effusion) can lose lung that the envelope does not contain.",
     "Reports a voxel-level estimate; every result has to be reviewed against the original images before it enters a clinical report."
   ],
   "clinical_validation": {
     "validated": true,
-    "cohort": "TotalSegmentator v2.0.1, patient-wise split"
+    "cohort": "TotalSegmentator v2.0.1, patient-wise split",
+    "volume_validation": "12 held-out test scans at full resolution: lung Dice 0.968 mean / 0.924 worst, lung volume error 20 mL mean / 266 mL worst"
   },
-  "exported_at": "2026-11-29T09:26:31+00:00",
+  "exported_at": "2026-11-29T09:47:47+00:00",
   "format": "onnx"
 }

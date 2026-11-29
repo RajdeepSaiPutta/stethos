@@ -42,3 +42,7 @@ pandas
 packaging
 pyinstaller
 pyedflib
+# The serial port of a spirometer. The sidecar reads the device; the
+# desktop shell never does, so this belongs to the sidecar and not to
+# the front end.
+pyserial>=3.5

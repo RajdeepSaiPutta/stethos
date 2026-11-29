@@ -28,10 +28,10 @@ from plugins.ct_quant.plugin import (  # noqa: E402
 )
 
 MODEL_DIR = REPO_ROOT / "python" / "models"
-ONNX_PATH = MODEL_DIR / "ct_quant_v1.onnx"
+ONNX_PATH = MODEL_DIR / "ct_quant_v2.onnx"
 
 requires_model = pytest.mark.skipif(
-    not ONNX_PATH.exists(), reason="ct_quant_v1.onnx is not installed"
+    not ONNX_PATH.exists(), reason="ct_quant_v2.onnx is not installed"
 )
 
 #: The extracted TotalSegmentator archive (the expert lung masks live there).
@@ -246,7 +246,7 @@ def test_the_quantification_runs_on_the_native_voxels():
 def test_plugin_is_registered():
     from plugins.base import registry
 
-    plugin = register_ct_quant_plugin(model_key="ct_quant_v1")
+    plugin = register_ct_quant_plugin(model_key="ct_quant_v2")
     assert plugin is not None
     assert registry.get("ct_quant") is plugin
     assert plugin.metadata.name == "ct_quant"
@@ -264,7 +264,7 @@ def test_plugin_quantifies_a_known_mask():
     from plugins.base.model_manager import ModelManager
 
     manager = ModelManager(MODEL_DIR)
-    plugin = CTQuantPlugin(model_key="ct_quant_v1", model_manager=manager)
+    plugin = CTQuantPlugin(model_key="ct_quant_v2", model_manager=manager)
     plugin.load_model()
 
     volume = np.full((20, 64, 64), 0.0, dtype=np.float32)
@@ -312,7 +312,7 @@ def test_plugin_finds_the_lung_in_a_real_scan(tmp_path):
         pytest.skip("the TotalSegmentator archive is not available")
 
     manager = ModelManager(MODEL_DIR)
-    plugin = CTQuantPlugin(model_key="ct_quant_v1", model_manager=manager)
+    plugin = CTQuantPlugin(model_key="ct_quant_v2", model_manager=manager)
     plugin.load_model()
 
     output = plugin.run_inference(

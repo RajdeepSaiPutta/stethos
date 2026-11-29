@@ -18,10 +18,12 @@ const libDir = join(here, '..', 'src', 'lib')
 
 let files = []
 try {
-  files = readdirSync(libDir)
-    .filter((name) => name.endsWith('.test.ts'))
+  // The tests live in the lib folder and in the folders below it: the
+  // spirometry flow analysis has its own folder with its own tests.
+  files = readdirSync(libDir, { recursive: true })
+    .filter((name) => String(name).endsWith('.test.ts'))
     .sort()
-    .map((name) => join(libDir, name))
+    .map((name) => join(libDir, String(name)))
 } catch (error) {
   console.error(`cannot read ${libDir}: ${error.message}`)
   process.exit(1)

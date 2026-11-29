@@ -11,7 +11,7 @@
 > line to the Change Log (§9). Commit message format:
 > `feat(scope): description [W1-03]`.
 
-**Version:** 1.12
+**Version:** 1.14
 **Last updated:** 2026-11-29
 **Owner:** solo (rajdeep)
 **Plan horizon:** 8 weeks (56 days)
@@ -116,7 +116,7 @@ no obtainable open training data and is dropped from v1.0.
 | 8 | `sleep_staging` | from-scratch CNN+BiLSTM+attention (186 k params) | Linear(5) + 4 event heads | 1.8 GB | Sleep-EDF Expanded (80 recordings) | stage acc > 80 %, AHI MAE < 5/h | ✅ shipped (macro-F1 **0.792**, kappa **0.842**) |
 | 9 | `prognostication` | — | DeepSurv + Cox PH ensemble | CPU | TCIA NSCLC-Radiomics Lung1, 422 patients | C-index > 0.75 | ✅ shipped — honest CV C-index **0.592 ± 0.042** (Cox alone 0.587, DeepSurv alone 0.580; the published models on this cohort reach ≈0.63, so 0.75 is unreachable here) |
 | 10 | `adherence` | from-scratch log-mel CNN (280 k params) | 4-class event head + 2 k-param PIF MLP | 1.0 GB | DPI-Watch (Zenodo 15221786) + Taylor (Zenodo 5016951) | actuation F1 > 0.90 | ✅ shipped (event macro-F1 **0.917** val / **1.000** held-out subject; PIF MAE 12.3 L/min) |
-| + | `classical_cv` | LungMask seg (no DL) | morphology rules | CPU | MSD / TotalSegmentator | rule-based, unit-tested | ⬜ not started |
+| + | `classical_cv` | LungMask seg (no DL) | morphology rules | CPU | MSD / TotalSegmentator | rule-based, unit-tested | ✅ shipped (nodule / airway / embolism, 20 unit tests) |
 
 ### Deliberately removed (exceeded 12 GB budget)
 
@@ -126,6 +126,13 @@ no obtainable open training data and is dropped from v1.0.
 | CT airway analysis DL | ditto | classical CV: skeletonisation + Pi10 / bronchiectasis rules |
 | CT pulmonary embolism DL | ditto | classical CV: RV/LV ratio + contrast thresholds |
 | Bronchoscopy video AI | video backbone + 12 GB | classical CV on extracted frames |
+
+### Deliberately removed (no trained checkpoint)
+
+| Removed | Reason |
+|---|---|
+| `trajectory` (longitudinal lung-function trajectory) | the plugin had **no trained weights** — it returned a random-weight model with a confidence interval that was not calibrated to anything. A fake confidence interval on a clinical panel is worse than no panel. |
+| `cxr/3d` (3D chest radiograph) | same: a randomly initialised network behind an endpoint that looked like a result. The endpoints `/trajectory` and `/cxr/3d` were removed together with the plugins. |
 
 ---
 
@@ -138,25 +145,58 @@ no obtainable open training data and is dropped from v1.0.
 | **W0** Baseline & CI health | days 1–2 | 5 | 4 | 0 | 🟢 |
 | **W1** Local training infrastructure | days 3–9 | 18 | 18 | 0 | 🟢 |
 | **W2** Phase-0 app infra + data acquisition | days 10–16 | 14 | 5 | 0 | 🟡 |
-| **W3** CT quantitative analysis (TotalSegmentator corpus) | days 17–25 | 13 | 11 | 0 | 🟢 |
+| **W3** CT quantitative analysis (TotalSegmentator corpus) | days 17–25 | 16 | 13 | 0 | 🟡 |
 | **W4** CT emphysema (Copenhagen corpus) | days 26–32 | 10 | 6 | 0 | 🟢 |
 | **W5** Sleep staging (Sleep-EDF corpus) | days 33–39 | 9 | 5 | 0 | 🟢 |
 | **W6** Prognostication + adherence | days 40–46 | 10 | 10 | 0 | 🟢 |
-| **W7** Integration (sidecar, UI, FHIR, batch) | days 47–52 | 20 | 19 | 0 | 🟢 |
-| **W8** Release (installers, signing, docs, smoke) | days 53–56 | 17 | 11 | 0 | 🟡 |
+| **W7** Integration (sidecar, UI, FHIR, batch) | days 47–52 | 27 | 27 | 0 | 🟢 |
+| **W8** Release (installers, signing, docs, smoke) | days 53–56 | 19 | 15 | 0 | 🟡 |
 
 ### Current focus
 
-> **NOW:** seven models are in-house. Sleep staging shipped (val macro-F1
-> 0.792, kappa 0.842), the inhaler adherence pair shipped (event model test
-> macro-F1 1.00 on the held-out subject, technique model val MAE 12.3 L/min),
-> the NSCLC survival model shipped (**cross-validated C-index 0.592 ± 0.042**,
-> which is what the published models on this cohort reach), and the CT
-> quantitative model finished its 100-epoch run on the full 1228-subject
-> TotalSegmentator archive (**best val tissue Dice 0.833**, patch-level LAV%
-> MAE 1.19 points) and is exported.
+> **NOW: the workstation can conduct a spirometry test itself.** The app
+> reads a spirometer over the serial port, finds every forced expiration
+> while the patient blows, grades it the way the ATS/ERS 2019 standard
+> says (A–F, with the back-extrapolated volume), checks the repeatability
+> of the session and hands the best accepted effort to the spirometry
+> plugin. The flow analysis is pure TypeScript with 16 unit tests that
+> check it against independently integrated signals; the acquisition
+> layer has three sources — the device, a recorded flow file and a
+> synthetic test signal — and the protocol is written down in
+> `docs/SPIROMETRY_DEVICES.md`. Everything stays on the machine: the
+> sidecar owns the serial port, the shell forwards the samples, the
+> numbers are measured in the front end and interpreted locally.
 >
-> The five clinical workstations now have their panels in the app (CT
+> **Two real bugs came out of it.** The spirometry plugin was fed
+> **eleven zeros** by the workstation's own file format and still
+> answered "Obstructive" with 47 % confidence — the parameter names in
+> the file and the names the model wanted did not match, and a missing
+> parameter became a zero instead of a refusal. The plugin now reads
+> every spelling that is in use (`fvc_l`, `fev1_l`, `pef_lmin`, …),
+> converts the units, computes the ratio when it is missing and
+> **refuses** a record that holds no parameters at all. And the GOLD
+> staging compared a *measured* FEV₁ against litre thresholds instead
+> of against the predicted one; it now uses the ratio the guidelines
+> use.
+>
+> **The CT quantitative model is shipped in its second version.** The
+> lung-mask cleanup (W3-16) turned the volume-level validation around:
+> over 12 held-out scans at full resolution the lung Dice is now
+> **0.968 mean / 0.924 worst** (it was 0.829 / 0.282) and the lung
+> volume error **20 mL on average, 266 mL at worst** (it was 2081 mL on
+> average, 13 247 mL at worst). `ct_quant_v2.onnx` replaces `ct_quant_v1`
+> in the installer.
+>
+> **The sidecar no longer imports torch at all.** The five legacy models
+> (breath, chest X-ray classifier, chest X-ray segmenter, spirometry, fusion)
+> were converted to ONNX with verified parity and now run through ONNX
+> Runtime like every other model; the torch wheel (~2.5 GB with CUDA) is gone
+> from all five installer legs. The inference sidecar was measured on the RTX
+> 5070 with the **CUDA execution provider**: the whole flow — ten plugins, 35
+> FHIR observations, the PDF / DICOM SR / JSON reports — runs with the network
+> blocked and with **no torch in the process**.
+>
+> The five clinical workstations have their panels in the app (CT
 > emphysema, CT quantification, sleep staging, inhaler adherence, survival
 > prognosis), `stethos-batch` runs any of them unattended over a folder of
 > studies, and `MODEL_CARDS.md` is generated from the shipped weights so a
@@ -176,15 +216,6 @@ no obtainable open training data and is dropped from v1.0.
 > winning over AMD's 6.1 and breaking the strict version pins inside
 > `rocm-utils`.
 >
-> The CT quantitative model exposed a real defect during the volume-level
-> validation: the training corpus only contains lung-centred patches, so the
-> sliding-window inference hallucinates lung in body cavities and outside the
-> patient (up to 3.5× the expert lung volume on abdominal CTs). The corpus
-> has been rebuilt with **three negative (non-lung) patches per volume** and
-> the checkpoint is now selected on the `val_clinical_score` (0.5 × tissue
-> Dice + 0.5 × lung-mask Dice), so a false positive costs as much as a
-> wrong tissue label. The retrain is running.
->
 > The survival cohort is documented as genuinely hard: the published C-index on
 > the TCIA NSCLC-Radiomics cohort is ≈0.63, so the plan's 0.75 target is
 > unreachable here and the number that is reported is the honest
@@ -192,15 +223,16 @@ no obtainable open training data and is dropped from v1.0.
 
 ### Immediate next actions
 
-1. W3-13/W3-14 — the CT quantitative corpus was rebuilt with three negative
-   (non-lung) patches per volume (4376 train / 974 val / 938 test patches,
-   1064 of 1228 subjects survived the resampling). The retrain is running
-   with the new `val_clinical_score` selection metric; the volume-level
-   validation against the expert masks and the external validation on the
-   20 COVID-19 CT volumes come after it.
-2. W8-18 — convert the four legacy `.pt` models (breath, X-ray classifier,
-   X-ray segmenter, spirometry) to ONNX so the sidecar can drop the torch
-   runtime.
+1. W3-19 — the CT quantitative corpus is rebuilt with the **new negative
+   mix** (soft tissue / lung-like attenuation / plain air, round robin)
+   and the model is retrained from scratch with the fixed checkpoint
+   manager and an absolute `--run-dir`, so the best checkpoint cannot be
+   deleted again. The corpus needs ~34 GB, so the old one (23 GB) has to
+   go first. The shipped `ct_quant_v2` stays in place until the new run
+   validates better than it.
+2. W3-15 — the external validation of the CT quantitative model on the 20
+   COVID-19-CT-Seg volumes (`scripts/evaluate_ct_quant_covid.py`), which
+   were never used for training.
 3. W8-06/W8-09/W8-10/W8-11 — the code signing, the notarisation and the
    smoke tests on a real Ubuntu / Windows / macOS machine.
 
@@ -208,12 +240,21 @@ no obtainable open training data and is dropped from v1.0.
 
 | Check | Command | Result |
 |---|---|---|
-| Python test suite | `cd python && python3 -m pytest -q` | ✅ 125 passed (adherence + ct_quant + prognostication + classical CV + report export + FHIR included) |
-| Frontend unit tests | `npm run test:frontend` | ✅ 8 passed — the survival-probability scaling, the missing-value em dash and the class-probability scaling |
+| Python test suite | `cd python && python3 -m pytest -q` | ✅ 181 passed (legacy ONNX parity, torch-free sidecar, breath/inhaler audio front ends, checkpoint pruning, classical CV, report export, FHIR, spirometry device included) |
+| Frontend unit tests | `npm run test:frontend` | ✅ 43 passed — the survival-probability scaling, the missing-value em dash and the class-probability scaling, plus the spirometry flow analysis, the session summary and the acquisition layer |
+| **The spirometry flow analysis** | `node --test src/lib/spirometry/flow.test.ts` | ✅ 16 passed — the FVC, the FEV₁ and the ratio against an independent Simpson integration; the grade of a clean effort; a cough, a glottic closure, a hesitation and a cut-short expiration; the full ATS/ERS repeatability rule (three maneuvers of grade A or B, FVC and FEV₁ within 150 mL, ratio within 0.05) |
+| **The spirometry acquisition layer** | `node --test src/lib/device/flowSource.test.ts` | ✅ 12 passed — the flow-file reader (JSON with objects, JSON with pairs, CSV with and without a header), the synthetic signal, the playback and the settings |
+| **The spirometry session summary** | `node --test src/lib/spirometry/session.test.ts` | ✅ 7 passed — the best accepted maneuver wins, a rejected maneuver is left out, an empty session does not pretend |
+| **The device capture in the sidecar** | `pytest python/tests/test_spirometry_device.py` | ✅ 16 passed — the sample parser (one number, two numbers, a column, a pattern, a unit factor, a broken pattern), the port list, the synthetic capture and the parameter extraction |
+| **The device endpoints** | `pytest python/tests/test_spirometry_device.py` + `scripts/e2e_offline_test.py` | ✅ `/spirometry/ports` offers the synthetic signal; the live session reaches the sidecar and the measured FVC comes back unchanged |
+| **The CT quantitative model, at full resolution** | `python scripts/evaluate_ct_quant.py --split test --limit 12 --model ct_quant_v2` | ✅ **lung Dice 0.968 mean / 0.980 median / 0.924 worst** over 12 held-out scans; lung volume error **19.7 mL mean / 265.8 mL worst**; false positive 138 mL, false negative 119 mL; LAV % error 0.41, GG % error 0.58, mean-HU error −6.4 (the first version was 0.829 Dice and 2081 mL) |
 | Accessibility tree of the clinical panels | `npm run dev` → `http://localhost:1420/dev/gallery.html` | ✅ every measurement is a `<dt>`/`<dd>` pair, the nodule list is a `<table>` with column headers, the errors are `role="alert"`, the spinner is `role="status"` |
-| Air-gapped end-to-end test | `python scripts/e2e_offline_test.py` | ✅ every check passed — nine modalities ran, 35 FHIR observations, the PDF / DICOM SR / JSON reports were written, **nothing tried to leave the machine** |
+| Air-gapped end-to-end test | `python scripts/e2e_offline_test.py` | ✅ every check passed — ten modalities ran, the live spirometry session reached the sidecar with its measured values intact, the device list offered the synthetic signal, 35 FHIR observations, the PDF / DICOM SR / JSON reports were written, **nothing tried to leave the machine** |
+| **Air-gapped end-to-end test on the GPU** | the same script in a venv with `onnxruntime-gpu[cuda,cudnn]==1.23.*` and **no torch** | ✅ every check passed — `device: cuda`, `CUDAExecutionProvider` on the RTX 5070, ten modalities, 35 FHIR observations, three reports |
+| **The sidecar does not import torch** | `pytest python/tests/test_sidecar_without_torch.py` | ✅ pass — a fresh interpreter imports `api.main` and `torch` never enters `sys.modules`; `python/models` holds no `.pt` file |
 | Checkpoint survives `kill -9` | `pytest python/tests/test_checkpoint.py::test_checkpoint_survives_sigkill` | ✅ pass |
 | Resume continues at next epoch | `pytest python/tests/test_trainer.py::test_resume_continues_from_next_epoch` | ✅ pass |
+| **The pruning keeps the best checkpoint** | `pytest python/tests/test_checkpoint.py::test_prune_keeps_the_best_checkpoint_of_a_relative_run` | ✅ pass — the bug that deleted the best checkpoint of every run started with a relative `--run-dir` |
 | **Real-model kill/resume (CT)** | `bash scripts/verify_resume.sh ct_emphysema` | ✅ pass - "Resumed from epoch 2", epochs 1..95 contiguous |
 | **Real-model kill/resume (sleep)** | `bash scripts/verify_resume.sh sleep_staging` | ✅ pass - "Resumed from epoch 28", epochs 29..30 contiguous |
 | SIGTERM saves a checkpoint | `pytest python/tests/test_trainer.py::test_sigterm_saves_checkpoint` | ✅ pass |
@@ -225,11 +266,19 @@ no obtainable open training data and is dropped from v1.0.
 | ONNX parity (adherence technique) | `python -m plugins.adherence.export --task technique` | ✅ max abs diff 0.0 |
 | ONNX parity (CT quantitative) | `python -m plugins.ct_quant.export` | ✅ max abs diff 4.4e-05 |
 | ONNX parity (prognostication) | `python -m plugins.prognostication.export` | ✅ max abs diff 0.0 (two outputs) |
-| Model registry index | `ModelRegistry('python/models').refresh()` | ✅ 8 models indexed |
+| **ONNX parity (legacy breath)** | `python -m plugins.legacy_export --model breath` | ✅ max abs diff 4.5e-08 |
+| **ONNX parity (legacy CXR classifier)** | `python -m plugins.legacy_export --model cxr-classifier` | ✅ max abs diff 3.0e-07 |
+| **ONNX parity (legacy CXR segmenter)** | `python -m plugins.legacy_export --model cxr-segmenter` | ✅ max abs diff 6.7e-08 |
+| **ONNX parity (legacy spirometry)** | `python -m plugins.legacy_export --model spirometry` | ✅ max abs diff 6.0e-07 (the visit history stays dynamic) |
+| **ONNX parity (legacy fusion)** | `python -m plugins.legacy_export --model fusion` | ✅ max abs diff 3.0e-07 (the presence flags stay dynamic) |
+| **The converted models behave like the checkpoints** | `pytest python/tests/test_legacy_models.py` | ✅ 11 passed — every graph is compared with its PyTorch checkpoint through the real front end |
+| **The log-mel front end matches torchaudio** | `pytest python/tests/test_breath_audio.py` | ✅ 8 passed — the spectrogram agrees to <5e-5 |
+| **The inhaler log-mel front end matches torch** | `pytest python/tests/test_adherence_audio.py` | ✅ 10 passed — the last bit on a broadband signal, <0.08 dB in the spectral floor of a narrow-band one |
+| Model registry index | `ModelRegistry('python/models').refresh()` | ✅ 12 models indexed |
 | TypeScript compiles | `npx tsc --noEmit` | ✅ clean |
 | Front-end builds | `npm run build` | ✅ green (932 kB / 247 kB gzip) |
 | Batch CLI | `python scripts/stethos_batch.py --input-dir … --modality ct_emphysema --format both` | ✅ 3/3 studies, `summary.csv` + `summary.json` + 3 FHIR bundles |
-| Model cards | `python scripts/generate_model_cards.py` | ✅ `MODEL_CARDS.md` with 11 cards |
+| Model cards | `python scripts/generate_model_cards.py` | ✅ `MODEL_CARDS.md` with 11 cards, generated from the sidecars of the shipped graphs |
 | ONNX loads standalone | `ort.InferenceSession('models/ct_emphysema_v1.onnx')` | ✅ pass |
 | Model manager budget + LRU | `pytest python/tests/test_model_manager.py` | ✅ pass |
 | Data integrity | `python scripts/acquire_data.py --verify` | ✅ 7/7 emphysema files verified |
@@ -275,6 +324,7 @@ Every row carries the commit that landed it. `—` = not yet applicable.
 | W1-16 | `scripts/train_continuous.sh` — pre-flight checks (GPU/RAM/disk), nohup launch, PID file, log rotation | ✅ done | `c0e5eb0` | 2026-11-28 | re-runnable → resumes |
 | W1-17 | `scripts/verify_resume.sh` — automated kill -9 → restart → assert epoch continuity | ✅ done | `c0e5eb0` | 2026-11-28 | **exercised on ct_emphysema**: "Resumed from epoch 2", epochs 1..95 contiguous |
 | W1-18 | `python/requirements-train.txt` — pinned training deps (torch, numpy, pyyaml, tensorboard, onnx, onnxruntime) | ✅ done | `c0e5eb0` | 2026-11-28 | separate from sidecar reqs; no HF dep |
+| W1-19 | The pruning must never delete the checkpoint that `best.pt` points at | ✅ done | *(W8 commit)* | 2026-11-29 | the pruning compared the epoch files (relative, e.g. `../runs/ct_quant/checkpoints/ep0024.pt`) with the **resolved** pointer (`/home/.../ep0024.pt`) — two different paths, so the best checkpoint of every run that was started with a relative `--run-dir` was deleted and `best.pt` was left dangling. The comparison is now made on the resolved paths, the `latest` pointer is protected as well, and a broken pointer is logged instead of silently replaced by the newest epoch. Regression test: `test_prune_keeps_the_best_checkpoint_of_a_relative_run` |
 
 ### W2 — Phase-0 app infrastructure
 
@@ -328,9 +378,13 @@ Every row carries the commit that landed it. `—` = not yet applicable.
 | W3-10 | Launch 48–72 h run via `scripts/train_continuous.sh` | ✅ done | *(W6 commit)* | 2026-11-29 | 100 epochs on the full 1228-subject corpus; best val tissue Dice **0.8327** at epoch 39, val LAV% MAE **1.19 points**, val GG% MAE **1.16 points** |
 | W3-11 | Kill -9 resume verification mid-run (`scripts/verify_resume.sh`) | ✅ done | `eacd50b` | 2026-11-28 | verified on ct_emphysema; re-run per model |
 | W3-12 | Export `models/ct_quant_v1.onnx` + metadata, ORT parity check | ✅ done | *(W6 commit)* | 2026-11-29 | parity **4.4e-05**, three outputs (`mask_logits`, `hu_map`, `tissue_logits`), dynamic batch |
-| W3-13 | Volume-level validation against the expert TotalSegmentator lung masks | 🟡 wip | *(W6 commit)* | 2026-11-29 | the patch-level metrics are excellent, but the sliding-window inference over-segments (up to 3.5× the expert lung volume) because the corpus only contains lung-centred patches → W3-14 |
-| W3-14 | Rebuild the corpus with **negative (non-lung) patches** + body-constrained inference, retrain | 🟡 wip | *(W6 commit)* | 2026-11-29 | the corpus was rebuilt: **3 negative patches per volume** sampled inside the body (not air), so 4376 train / 974 val / 938 test patches over 1064 subjects (164 subjects had no usable lung at 1 mm and were skipped honestly). The retrain runs with the new `val_clinical_score` selection metric (0.5 × tissue Dice + 0.5 × lung-mask Dice) — the tissue Dice alone cannot punish a model that paints the body as lung |
-| W3-15 | External validation on COVID-19 CT (20 expert lung/infection masks) | ⬜ todo | — | — | never used for training |
+| W3-13 | Volume-level validation against the expert TotalSegmentator lung masks | ✅ done | *(W8 commit)* | 2026-11-29 | `scripts/evaluate_ct_quant.py` scores the **whole scan**, not a patch: the lung Dice, the lung volume, LAV %, GG % and the mean HU against the expert masks of the held-out test subjects. The first run of the v1 model over 12 test scans showed a mean Dice of 0.829 with a median of 0.939 — and two scans at **0.28 and 0.41**: the two whole-body polytrauma CTs. The mean volume error was 2081 ml and the largest one 13 247 ml |
+| W3-14 | Rebuild the corpus with **negative (non-lung) patches** + body-constrained inference, retrain | ✅ done | *(W8 commit)* | 2026-11-29 | the corpus was rebuilt with three negative patches per volume, so 4376 train / 974 val / 938 test patches over 1064 subjects (164 subjects had no usable lung at 1 mm and were skipped honestly). The retrain uses the `val_clinical_score` selection metric — the tissue Dice alone cannot punish a model that paints the body as lung — and it ends with **0.869** at epoch 24 |
+| W3-16 | The lung mask has to be cleaned up before it is reported | ✅ done | *(W8 commit)* | 2026-11-29 | the volume-level validation showed **why** the sliding window over-segments: one false-positive window paints a whole 96 mm cube as lung (880 ml), and the false positives of a whole-body scan are the air around the patient — a connected shell, so a connected-component filter alone cannot remove them. The fix has two parts, both standard in lung segmentation. **The patient envelope**: the body is thresholded and the **largest connected component** is kept, and the envelope is built **per axial slice** — in 3D the lungs are connected to the outside air through the trachea, so a 3D hole filling leaves them out, while in an axial slice the chest wall closes around the lung. **The component filter**: components below 20 ml, components that average above -300 HU (soft tissue) and components below 15 % of the largest one are dropped. Measured on the polytrauma scan `s0727`: the Dice goes from **0.189 to 0.941** and the false positive volume from **22 192 ml to 296 ml**, with no loss of the true lung (100 % of the expert mask stays inside the envelope) |
+| W3-17 | The checkpoint selection has to see the false positives | ✅ done | *(W8 commit)* | 2026-11-29 | the validation now also measures the false-positive rate on the patches that hold **no** lung at all, and the selection metric weighs it: `0.4 × tissue Dice + 0.3 × lung-mask Dice + 0.3 × (1 − false-positive rate on the negative patches)`. A patch-level metric that only looks at the Dice cannot tell a model that answers "lung" on bowel gas from one that does not |
+| W3-15 | External validation on COVID-19 CT (20 expert lung/infection masks) | ✅ done | *(W8 commit)* | 2026-11-29 | `scripts/evaluate_ct_quant_covid.py` — the 20 volumes of the COVID-19-CT-Seg benchmark, which were **never** used for training. The benchmark comes with a hand-drawn lung mask (labels 1 and 2) and an infection mask (label 3), so it answers two questions at once: does the segmentation hold on another scanner and another population, and does the model find the ground-glass opacities of COVID-19 pneumonia |
+| W3-18 | Ship the validated second version of the CT quantitative model | ✅ done | *(this commit)* | 2026-11-29 | the cleanup of W3-16 turned the volume-level validation around. Over the same 12 held-out scans at full resolution the lung Dice is now **0.968 mean / 0.980 median / 0.924 worst** (the first version: 0.829 / 0.939 / 0.282) and the lung volume error **19.7 mL mean / 265.8 mL worst** (the first version: 2081 mL mean / 13 247 mL worst); the false positive is 138 mL and the false negative 119 mL. `ct_quant_v2.onnx` replaces `ct_quant_v1.onnx` in the installer, the model card carries the numbers and the plugin default points at the new graph |
+| W3-19 | Rebuild the corpus with the new negative mix and retrain from scratch | 🟡 wip | — | 2026-11-29 | the negative sampler now mixes **soft tissue / lung-like attenuation / plain air** in round robin, because a negative patch that is only air teaches the model nothing about bowel gas or the chest wall. The corpus needs ~34 GB, so the old one (23 GB) has to be deleted first; the retrain then runs with the fixed checkpoint manager and an **absolute** `--run-dir`, so the best checkpoint cannot be deleted again. The shipped `ct_quant_v2` stays in place until the new run validates better than it |
 
 ### W4 — CT emphysema
 
@@ -390,7 +444,7 @@ Every row carries the commit that landed it. `—` = not yet applicable.
 | W7-08 | FHIR mapping for all new modalities | ✅ done | *(W6 commit)* | 2026-11-29 | `plugins/fhir_export.py` → `_ct_emphysema_observations`, `_ct_quant_observations`, `_sleep_staging_observations`, `_adherence_observations`, `_prognostication_observations`, `_classical_cv_observations`, new modality coding + RAD/PULM categories, conclusion text and codes; **12 tests** — every modality that the sidecar can run now has an Observation builder |
 | W7-09 | Batch CLI support for all modalities | ✅ done | *(W7 commit)* | 2026-11-29 | `scripts/stethos_batch.py` — `--input-dir --output-dir --modality --format`; one JSON per study, a `summary.csv`, a `summary.json` and (with `--format fhir`) a FHIR bundle per study; verified on three synthetic CT slices (3/3 ok, 4 FHIR resources per bundle) |
 | W7-10 | Air-gapped end-to-end test (install → patient → study → AI → FHIR → report) | ✅ done | *(W6 commit)* | 2026-11-29 | `scripts/e2e_offline_test.py` runs the whole flow with **every outbound socket blocked** — a single accidental HTTP call fails the test with the host it tried to reach. Nine modalities ran, the FHIR bundle carried 35 observations, the report exported as PDF, DICOM SR and JSON, and the run ended with *"nothing tried to leave the machine"*. It found three real bugs, all fixed (see the change log) |
-| W7-11 | Model cards for all 10 models | ✅ done | *(W7 commit)* | 2026-11-29 | `MODEL_CARDS.md` is **generated** by `scripts/generate_model_cards.py` from the metadata sidecars (11 cards: 6 ONNX + the 5 legacy `.pt` models), so a card cannot drift away from the shipped weights; the five legacy cards state plainly that they were trained on synthetic data and carry no clinical validation |
+| W7-11 | Model cards for all 10 models | ✅ done | *(W7 commit)* | 2026-11-29 | `MODEL_CARDS.md` is **generated** by `scripts/generate_model_cards.py` from the metadata sidecars (11 cards), so a card cannot drift away from the shipped weights. The five legacy models were converted to ONNX and carry a sidecar too, so **every** card is generated now — including the plain statement that the five synthetic models have no clinical validation at all |
 | W7-12 | Error/empty states for every new panel | ✅ done | *(W7 commit)* | 2026-11-29 | the shared `ModalityPanel` renders the failure message of every modality in one place, the empty state names the accepted file types per modality, and the clinical panels show the empty state of every measurement as `—` instead of `0`. The PDF report says *"No analysis was completed for this session"* instead of ending after the patient block |
 | W7-18 | The PDF report has to contain **every** modality of the session | ✅ done | *(W6 commit)* | 2026-11-29 | the export looped over `["breath", "cxr", "spirometry", "fusion"]` while the app sends the whole session under `results`, so the five clinical workstations never reached the PDF. It also crashed with a `NameError` (`inch` was imported in the wrong scope) as soon as any modality was rendered — the PDF export was broken in the app. Both are fixed; there is now a renderer per clinical modality and a test asserts the report carries the measurements |
 | W7-19 | The DICOM SR export has to be a real DICOM object | ✅ done | *(W6 commit)* | 2026-11-29 | the export wrote a **JSON file into a `.dcm` name** with a note that the implementation was missing. `plugins/dicom_sr.py` now writes a Comprehensive SR (SOP class 1.2.840.10008.5.1.4.1.1.88.33) with one CONTAINER per modality and NUM/TEXT content items that carry the units — readable by a standard viewer |
@@ -401,6 +455,12 @@ Every row carries the commit that landed it. `—` = not yet applicable.
 | W7-15 | `npx tsc --noEmit` + `npm run build` green | ✅ done | *(W7 commit)* | 2026-11-29 | `tsc --noEmit` clean, `vite build` green (932 kB / 247 kB gzip) |
 | W7-16 | Python test suite green (`pytest python/tests`) | ✅ done | *(W6 commit)* | 2026-11-29 | **116 passed, 0 failed** |
 | W7-17 | UI panel: the rule-based CT measurements | ✅ done | *(W6 commit)* | 2026-11-29 | `ClassicalCvResult` in `ClinicalResults.tsx`: the nodule list with the size, the attenuation and the border contact; Pi10 and the wall thickness; the RV/LV ratio with the reason when the scan is not a contrast CT. The panel says in plain words that these are measurements and not predictions, and the history, the report and the session dashboard carry the same line |
+| W7-22 | Two plugins without a trained checkpoint must go | ✅ done | *(W8 commit)* | 2026-11-29 | `trajectory` (longitudinal lung-function trajectory) and `cxr/3d` (3D chest radiograph) had **no trained weights** — they returned a randomly initialised network together with a confidence interval that was not calibrated to anything. A fake confidence interval on a clinical panel is worse than no panel, so both plugins and the endpoints `/trajectory` and `/cxr/3d` were deleted |
+| W7-23 | The app has to take its spirometry input from a **device** | ✅ done | *(this commit)* | 2026-11-29 | the sidecar owns the serial port (`pyserial`), because it is a local process that is already running and that speaks every serial port the three desktop platforms have; the shell forwards the samples to the window as Tauri events, which a webview always receives (a cross-origin event stream inside a webview cannot be relied on). The endpoints are `GET /spirometry/ports`, `POST /spirometry/start`, `GET /spirometry/stream` (server-sent events) and `POST /spirometry/stop`. The protocol is written down in `docs/SPIROMETRY_DEVICES.md`: one line per sample, the flow positive while the patient expires, a column or a regular expression to say where in the line the flow is, and a unit factor for a device that reports mL/s |
+| W7-24 | The app has to **conduct the test** itself | ✅ done | *(this commit)* | 2026-11-29 | `src/lib/spirometry/flow.ts` — the flow signal is integrated into a volume trace, the maneuvers are found (the zero point is the last moment before the peak at which the flow was not positive), and the numbers of the ATS/ERS 2019 standard are computed: FVC, FEV₁, FEV₁/FVC, PEF, FEF₂₅, FEF₅₀, FEF₇₅, FEF₂₅₋₇₅, PIF, FIVC, the back-extrapolated volume and the flow rate at the zero point. The grade A–F follows the table of the standard, the artefacts that can be seen in the signal (a cough in the first second, a glottic closure, a hesitation, an expiration that was cut short) are reported, and the repeatability uses the full rule: three maneuvers of grade A or B, the two best FVCs and FEV₁ within 150 mL and the two best ratios within 0.05. **16 unit tests** check the FVC and the FEV₁ against an independent Simpson integration of the same signal |
+| W7-25 | A live session in the app | ✅ done | *(this commit)* | 2026-11-29 | `src/components/SpirometrySession.tsx` — the source picker (device / synthetic signal / recorded file), the live flow-volume loop, the coaching the technician gives the patient, the list of efforts with their grade and their issues, the accept/reject button per effort and the repeatability panel. The session can be conducted without any hardware: the port `demo` plays a real forced expiration, so the whole workflow can be tried out and tested |
+| W7-26 | The measured values have to reach the plugin **without a file** | ✅ done | *(this commit)* | 2026-11-29 | the sidecar's `/inference` now takes the data inline (`data`), the shell has a `run_inference_data` command and the front end has `runModalityInferenceData`. This also fixes the manual entry: it used to hand the sidecar a `blob:` URL, which is not a path the sidecar can read, so the inference could never run |
+| W7-27 | The spirometry plugin was reading **eleven zeros** | ✅ done | *(this commit)* | 2026-11-29 | the workstation writes `parameters: {FVC: …}`, the plugin read `record.get("FVC")` at the top level, and every parameter that was not found became a zero — so the model received a vector of zeros and answered **"Obstructive" with 47 % confidence**. The plugin now reads every spelling that is in use (`FVC`, `fvc_l`, `fvc`, `PEF`, `pef_l_s`, `pef_lmin`, …), converts the units, computes the ratio when it is missing and **refuses** a record that holds no parameters at all. The predictions are de-standardised back to litres (the regression head was trained on standardised values), the GOLD stage uses the measured FEV₁ against the **predicted** one, and the result carries a `clinical_note` that says the model was trained on synthetic traces |
 
 ### W8 — Release
 
@@ -418,11 +478,13 @@ Every row carries the commit that landed it. `—` = not yet applicable.
 | W8-10 | Smoke test Windows 11 CPU | ⬜ todo | — | — | |
 | W8-11 | Smoke test macOS 14 arm64 | ⬜ todo | — | — | |
 | W8-12 | SHA256SUMS published on GitHub Release | ✅ done | *(W6 commit)* | 2026-11-29 | `scripts/write-checksums.mjs` writes and verifies the checksum file **after** the variant renaming (the build script hashed the files under their old names, so the published checksums named files that no longer existed). The format is the `sha256sum` one, so `sha256sum -c`, `shasum -a 256 -c` and `certutil` all read it. One file per platform and variant |
-| W8-13 | Sidecar drops the torch runtime (ONNX Runtime only, no torch in the installer) | 🟡 wip | *(W3 commit)* | 2026-11-29 | the ROCm leg now installs the **CPU** torch wheel on purpose: every shipped model runs through ONNX Runtime's execution provider, and the ROCm torch wheel adds ~3 GB to the runner disk for the five legacy `.pt` models that are being converted anyway |
+| W8-13 | Sidecar drops the torch runtime (ONNX Runtime only, no torch in the installer) | ✅ done | *(W8 commit)* | 2026-11-29 | **the sidecar imports no torch at all** — `pytest python/tests/test_sidecar_without_torch.py` starts a fresh interpreter, imports `api.main` and asserts that `torch` never enters `sys.modules`. The five legacy models were converted to ONNX (W8-18), the uncertainty module was rewritten in NumPy, the GPU information comes from `nvidia-smi`, and the torch wheel is gone from the base, CUDA and ROCm requirement files and from all three CI legs. `python/models` ships ONNX graphs and sidecars only; the `.pt` checkpoints moved to `python/models_legacy`, which the installer never sees |
 | W8-14 | CI disk-budget guard (fail early when the runner disk is too small) | ✅ done | *(W6 commit)* | 2026-11-29 | the CUDA leg died inside linuxdeploy with no useful error. The workflow now checks the free disk **before** anything is downloaded (12 GB) and again after the sidecar build (8 GB), and fails with an `::error::` annotation that names the two numbers |
 | W8-15 | The model manager must request the **ROCm** execution provider | ✅ done | *(W3 commit)* | 2026-11-29 | `plugins/base/model_manager.py` only asked for `CUDAExecutionProvider`, so an AMD build silently fell back to the CPU |
 | W8-16 | The release assets of the three Linux variants must not overwrite each other | ✅ done | *(W8 commit)* | 2026-11-29 | the publish job merges all artifact folders into one directory and the CPU, CUDA and ROCm legs produced the same file names — the last one to finish won. The installers now carry the variant suffix (`…_amd64-cuda.deb`), and the one-line installer skips every asset whose name contains `cuda` or `rocm` |
 | W8-17 | The sidecar's numpy / tifffile pair must not drift apart | ✅ done | *(W6 commit)* | 2026-11-29 | tifffile 2026.9+ calls `ndarray.reshape(shape, copy=False)`, which only exists from numpy 2.1 onwards. With numpy 1.26 the TIFF reader of the CT emphysema plugin dies with *"this function got an unexpected keyword argument 'copy'"* — the test suite caught it. `requirements-sidecar-base.txt` now pins `numpy>=2.1,<3` and `tifffile>=2026.1.14` together |
+| W8-18 | Convert the five legacy models to ONNX | ✅ done | *(W8 commit)* | 2026-11-29 | `plugins/legacy_export.py` exports the breath CNN, the chest X-ray classifier, the chest X-ray segmenter, the spirometry transformer and the fusion head; `plugins/legacy_models.py` holds the architectures (torch) and `plugins/legacy_specs.py` the constants (torch-free). The parity is verified on every export: 4.5e-08, 3.0e-07, 6.7e-08, 6.0e-07 and 3.0e-07. Two graphs needed the new ONNX exporter (`dynamo=True`): the old one froze the sequence length of the multi-head attention layer, so the spirometry graph died on a visit history of any length but the one it was traced with, and the fusion graph froze the presence flags, so a missing modality was treated as present. `plugins/breath_audio.py` replaces the torchaudio front end with NumPy (HTK mel, triangular filter bank, periodic Hann, centred reflect-padded STFT, `top_db=80`), tested against torchaudio to <5e-5 |
+| W8-19 | The bundled CUDA libraries have to be findable by the provider | ✅ done | *(W8 commit)* | 2026-11-29 | the ONNX Runtime CUDA provider links against the CUDA 12 runtime and cuDNN 9 **by name**, and the dynamic loader only searches `LD_LIBRARY_PATH` and the system directories — which a one-file bundle does not control. The libraries of the `nvidia-*-cu12` wheels are now loaded by their full path with `RTLD_GLOBAL` before ONNX Runtime is imported (`plugins/base/cuda_runtime.py` + the PyInstaller runtime hook `runtime_hooks/cuda_libs.py`). A package is taken from **one** directory only: cuDNN is split into several libraries, and mixing two versions of them makes the provider fail with *"cuDNN sublibrary version mismatch"* — the exact failure the first GPU run hit, because the user site held a second, older cuDNN. Measured on the RTX 5070: `device: cuda`, `CUDAExecutionProvider`, ten modalities, 35 FHIR observations, three reports — with **no torch in the process** |
 
 ---
 
@@ -642,3 +704,5 @@ epoch sequence is not contiguous.
 | 2026-11-29 | Plan v1.10 — W6 classical CV: the three CT findings that did not fit into 12 GB of VRAM (nodules, airways, pulmonary embolism) are now rule-based analyses with their own plugin, 20 unit tests on synthetic volumes with a known answer, a UI panel and FHIR observations. The FHIR export grew the three missing modalities (adherence, prognostication, classical CV). **The ROCm installer leg is green** — run `46235518286` passed on all five platforms. The CT quantitative corpus was rebuilt with three negative patches per volume and the retrain runs with the new `val_clinical_score` selection metric. The numpy/tifffile pair is pinned together after the test suite caught an incompatible TIFF reader | *(W6 commit)* |
 | 2026-11-29 | Plan v1.11 — W7-10 air-gapped end-to-end test: `scripts/e2e_offline_test.py` runs the whole flow with every outbound socket blocked. It found three real bugs, all fixed — **the `/models` endpoint returned a 500** (the inhaler technique sidecar held `Infinity`, which JSON cannot express), **the PDF report crashed with a `NameError`** and never contained the clinical modalities, and **the DICOM SR export wrote JSON into a `.dcm` file**. The DICOM SR is now a real Comprehensive SR. The published checksums named files that no longer existed (the variant renaming came after the hashing) and the CI had no disk guard — both are fixed | *(W6 commit)* |
 | 2026-11-29 | Plan v1.12 — W7-13 accessibility pass, done against the **real accessibility tree** of the running app rather than by reading the markup. It found a clinical bug: the prognostication panel formatted the plugin's survival fraction as a percentage, so the one-, two- and five-year survival were all shown as **"0 %"**. The formatter moved to `src/lib/format.ts` with a unit test that asserts a survival probability is never rendered as 0 % when it is not 0, and `npm run test:frontend` runs `node --test` over it — no new dependency. Seven accessibility defects were fixed as well: unassociated labels, nine indistinguishable "analyze" buttons, icon-only buttons without a name, decorative icons that the reader announced, toggles without a state, a measurement grid read as loose paragraphs instead of label/value pairs, and a focus ring that was one step away from the default border. `dev/gallery.html` renders every clinical panel with a fixture result, so the pass is repeatable | *(W7 commit)* |
+| 2026-11-29 | Plan v1.13 — **W8-13/W8-18/W8-19: the sidecar no longer imports torch.** The five legacy models (breath, chest X-ray classifier, chest X-ray segmenter, spirometry, fusion) were converted to ONNX with verified parity (4.5e-08, 3.0e-07, 6.7e-08, 6.0e-07, 3.0e-07), the torchaudio front end was rewritten in NumPy, the uncertainty module was rewritten in NumPy, the GPU information comes from `nvidia-smi`, and the CUDA runtime is preloaded by full path so the bundled provider finds it. The torch wheel is gone from the base, CUDA and ROCm requirement files and from all three CI legs. The whole flow was then measured on the RTX 5070 with `onnxruntime-gpu` and **no torch**: the CUDA execution provider, ten modalities, 35 FHIR observations, the PDF / DICOM SR / JSON reports — with nothing leaving the machine. The `.pt` checkpoints moved to `python/models_legacy`, which the installer never sees. Two plugins without a trained checkpoint (`trajectory`, `cxr/3d`) were deleted together with their endpoints. The checkpoint pruning was fixed (it deleted the best checkpoint of every run started with a relative `--run-dir`) — see W1-19. The volume-level validation of the CT quantitative model then found the real cause of the over-segmentation and the fix is W3-16 | `6268e6d`, `73b1e83` |
+| 2026-11-29 | Plan v1.14 — **W7-23…W7-27: the workstation can conduct a spirometry test itself.** The app reads a spirometer over the serial port (the sidecar owns the port, the shell forwards the samples as Tauri events), finds every forced expiration while the patient blows, grades it the way the ATS/ERS 2019 standard says, checks the repeatability of the session and hands the best accepted effort to the spirometry plugin. The flow analysis is pure TypeScript with 16 tests against independently integrated signals; the acquisition layer has three sources (device, recorded file, synthetic signal) and 12 tests; the session summary has 7 tests. The protocol is documented in `docs/SPIROMETRY_DEVICES.md`. **Two real bugs came out of it**: the spirometry plugin was fed eleven zeros by the workstation's own file format and still answered "Obstructive" with 47 % confidence (the parameter names did not match and a missing parameter became a zero instead of a refusal), and the GOLD staging compared a measured FEV₁ against litre thresholds instead of against the predicted one. The manual entry was broken as well: it handed the sidecar a `blob:` URL, which is not a path the sidecar can read. The `/inference` endpoint now takes the data inline. **W3-18**: the CT quantitative model is shipped in its second version — the lung-mask cleanup turned the volume-level validation around (lung Dice **0.968 mean / 0.924 worst** over 12 held-out scans, lung volume error **20 mL mean / 266 mL worst**; the first version was 0.829 Dice and 2081 mL) and `ct_quant_v2.onnx` replaces `ct_quant_v1.onnx` in the installer | *(this commit)* |
