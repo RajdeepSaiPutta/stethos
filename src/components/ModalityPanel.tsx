@@ -3,6 +3,13 @@ import { Upload, Loader2, Download, Edit } from 'lucide-react'
 import { ConfidenceBadge } from './ConfidenceBadge'
 import { Xray3DViewer } from './Xray3DViewer'
 import { SpirometryRecorder } from './SpirometryRecorder'
+import { ClinicalResult } from './ClinicalResults'
+import {
+  ClinicalOptionsForm,
+  EMPTY_CLINICAL_OPTIONS,
+  toOptionPayload,
+  type ClinicalOptionState,
+} from './ClinicalOptions'
 import {
   INSIDE_TAURI,
   isDuplicateDrop,
@@ -18,7 +25,7 @@ interface ModalityPanelProps {
   description: string
   result?: any
   patientContext?: { age?: number; sex?: string; height_cm?: number; weight_kg?: number; bmi?: number }
-  onRun: (modality: string, filePath?: string) => void
+  onRun: (modality: string, filePath?: string, options?: Record<string, any>) => void
   isProcessing: boolean
 }
 
@@ -27,6 +34,7 @@ export function ModalityPanel({ modality, icon: Icon, title, description, result
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
   const [show3D, setShow3D] = useState(true)
   const [showRecorder, setShowRecorder] = useState(false)
+  const [clinicalOptions, setClinicalOptions] = useState<ClinicalOptionState>(EMPTY_CLINICAL_OPTIONS)
 
   const handleRecorderSave = async (data: any, format: 'json' | 'csv') => {
     // Create a blob and trigger download, then run inference on it
@@ -104,6 +112,11 @@ export function ModalityPanel({ modality, icon: Icon, title, description, result
     breath: ['wav', 'mp3', 'flac'],
     cxr: ['dcm', 'dicom', 'png', 'jpg', 'jpeg'],
     spirometry: ['json', 'csv'],
+    ct_emphysema: ['dcm', 'dicom', 'nii', 'gz', 'npy', 'png', 'jpg', 'jpeg', 'tif', 'tiff'],
+    ct_quant: ['nii', 'gz', 'npy'],
+    sleep_staging: ['edf', 'csv', 'npy'],
+    adherence: ['wav', 'mp3', 'flac', 'npy'],
+    prognostication: ['nii', 'gz', 'npy', 'dcm', 'dicom', 'zip'],
   }
   const extOf = (name: string) => name.slice(name.lastIndexOf('.') + 1).toLowerCase()
   const isAllowedName = useCallback(
@@ -112,19 +125,25 @@ export function ModalityPanel({ modality, icon: Icon, title, description, result
     [modality],
   )
 
+  // the clinical options travel with every run of this modality
+  const runWithOptions = useCallback(
+    (path?: string) => onRun(modality, path, toOptionPayload(modality, clinicalOptions)),
+    [modality, clinicalOptions, onRun]
+  )
+
   const runFile = (name: string, path: string) => {
     if (!isAllowedName(name)) {
       alert(`Invalid file type for ${title}`)
       return
     }
-    onRun(modality, path)
+    runWithOptions(path)
   }
 
-  // keep the latest onRun in a ref so the native-drag subscription below is
-  // created once per mount instead of re-subscribing on every App re-render
-  // (mode of the active panel's inference callback)
-  const onRunRef = useRef(onRun)
-  onRunRef.current = onRun
+  // keep the latest run callback in a ref so the native-drag subscription
+  // below is created once per mount instead of re-subscribing on every App
+  // re-render (mode of the active panel's inference callback)
+  const runRef = useRef(runWithOptions)
+  runRef.current = runWithOptions
 
   // NATIVE drag and drop — the authoritative path in Tauri. The webview does
   // not inject File.path into DOM drop events on WebKitGTK (linux), so dropped
@@ -137,7 +156,7 @@ export function ModalityPanel({ modality, icon: Icon, title, description, result
         alert(`Invalid file type for ${title}`)
         return
       }
-      onRunRef.current(modality, paths[0])
+      runRef.current(paths[0])
     }, setDragActive)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [modality])
@@ -312,6 +331,13 @@ export function ModalityPanel({ modality, icon: Icon, title, description, result
           </div>
         )
 
+      case 'ct_emphysema':
+      case 'ct_quant':
+      case 'sleep_staging':
+      case 'adherence':
+      case 'prognostication':
+        return <ClinicalResult modality={modality} result={result} />
+
       default:
         return null
     }
@@ -330,7 +356,7 @@ export function ModalityPanel({ modality, icon: Icon, title, description, result
           <div className="w-full">
             <div className="panel p-4">{renderResult()}</div>
             <div className="flex gap-2 mt-4 flex-wrap">
-              <button onClick={() => onRun(modality)} className="btn-secondary">
+              <button onClick={() => runWithOptions()} className="btn-secondary">
                 <Upload className="w-3.5 h-3.5" /> New file
               </button>
               {modality === 'spirometry' && (
@@ -360,13 +386,11 @@ export function ModalityPanel({ modality, icon: Icon, title, description, result
               <Icon className="w-6 h-6 text-[var(--text-faint)]" strokeWidth={1.6} />
               <div>
                 <p className="text-[12.5px] text-[var(--text-muted)]">Drop a file here, or</p>
-                <button onClick={() => onRun(modality)} className="text-[12.5px] text-[var(--accent)] hover:underline mt-0.5">
+                <button onClick={() => runWithOptions()} className="text-[12.5px] text-[var(--accent)] hover:underline mt-0.5">
                   browse
                 </button>
                 <p className="mono text-[10px] text-[var(--text-faint)] mt-2">
-                  {modality === 'breath' ? 'wav · mp3 · flac' :
-                   modality === 'cxr' ? 'dcm · png · jpg' :
-                   'json · csv'}
+                  {(allowedExtensions[modality] || []).join(' · ')}
                 </p>
               </div>
               {previewUrl && (
@@ -378,6 +402,13 @@ export function ModalityPanel({ modality, icon: Icon, title, description, result
             </div>
           </div>
         )}
+
+        {/* the extra clinical inputs the workstation needs */}
+        <ClinicalOptionsForm
+          modality={modality}
+          state={clinicalOptions}
+          onChange={setClinicalOptions}
+        />
 
         {result?.error && (
           <div className="w-full mt-4 p-3" style={{ border: '1px solid rgba(209, 85, 85, 0.4)', borderRadius: 4, background: 'rgba(209, 85, 85, 0.08)' }}>

@@ -13,6 +13,11 @@ const MODALITY_LABEL: Record<string, string> = {
   cxr: 'x-ray',
   spirometry: 'spirometry',
   fusion: 'fusion',
+  ct_emphysema: 'ct emphysema',
+  ct_quant: 'ct quantification',
+  sleep_staging: 'sleep staging',
+  adherence: 'inhaler adherence',
+  prognostication: 'survival prognosis',
 }
 
 // chronological local history of every inference run recorded in this

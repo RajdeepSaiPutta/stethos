@@ -2,10 +2,21 @@
 // network, matching the local-first identity of the app. capped so a long
 // testing session can't bloat the profile.
 
+export type StudyModality =
+  | 'breath'
+  | 'cxr'
+  | 'spirometry'
+  | 'fusion'
+  | 'ct_emphysema'
+  | 'ct_quant'
+  | 'sleep_staging'
+  | 'adherence'
+  | 'prognostication'
+
 export interface StudyRecord {
   id: string
   at: number // epoch ms
-  modality: 'breath' | 'cxr' | 'spirometry' | 'fusion'
+  modality: StudyModality
   patient_id: string
   file_name?: string // source file (modality runs)
   ok: boolean // false only for invoke-level failures we choose to keep
@@ -35,6 +46,18 @@ export function summarizeResult(modality: string, result: any): string {
     }
     case 'spirometry':
       return `${r.pattern}${r.gold_stage ? ` · ${r.gold_stage}` : ''}${r.fev1_fvc_ratio != null ? ` · fev1/fvc ${r.fev1_fvc_ratio.toFixed(2)}` : ''}`
+    case 'ct_emphysema':
+      return `${r.pattern ?? '—'}${r.severity_label ? ` · ${r.severity_label}` : ''}`
+    case 'ct_quant':
+      return `${r.lung_volume_ml?.toFixed(0) ?? '—'} ml lung · lav ${r.lav_percent?.toFixed(1) ?? '—'}% · gg ${r.gg_percent?.toFixed(1) ?? '—'}%`
+    case 'sleep_staging':
+      return r.stage
+        ? `${r.stage_label ?? r.stage}${r.confidence != null ? ` ${Math.round(r.confidence * 100)}%` : ''}`
+        : `efficiency ${r.summary?.sleep_efficiency_percent?.toFixed(1) ?? '—'}% · ${r.summary?.total_sleep_time_minutes?.toFixed(0) ?? '—'} min asleep`
+    case 'adherence':
+      return `${r.adherence_status ?? '—'} · ${r.doses_taken ?? 0}/${r.doses_detected ?? 0} doses${r.mean_peak_flow_lpm != null ? ` · ${r.mean_peak_flow_lpm.toFixed(0)} L/min` : ''}`
+    case 'prognostication':
+      return `${r.risk_band ?? '—'} risk · score ${r.risk_score?.toFixed(3) ?? '—'}${r.survival_probability?.['1_year'] != null ? ` · 1 y ${Math.round(r.survival_probability['1_year'] * 100)}%` : ''}`
     case 'fusion': {
       const risk = r.risk_level ?? r.fused_results?.risk_level ?? '—'
       const contrib = result.modality_contributions

@@ -11,7 +11,7 @@
 > line to the Change Log (§9). Commit message format:
 > `feat(scope): description [W1-03]`.
 
-**Version:** 1.7
+**Version:** 1.8
 **Last updated:** 2026-11-29
 **Owner:** solo (rajdeep)
 **Plan horizon:** 8 weeks (56 days)
@@ -142,7 +142,7 @@ no obtainable open training data and is dropped from v1.0.
 | **W4** CT emphysema (Copenhagen corpus) | days 26–32 | 10 | 6 | 0 | 🟢 |
 | **W5** Sleep staging (Sleep-EDF corpus) | days 33–39 | 9 | 5 | 0 | 🟢 |
 | **W6** Prognostication + adherence | days 40–46 | 10 | 8 | 0 | 🟢 |
-| **W7** Integration (sidecar, UI, FHIR, batch) | days 47–52 | 16 | 3 | 0 | 🟡 |
+| **W7** Integration (sidecar, UI, FHIR, batch) | days 47–52 | 16 | 12 | 0 | 🟢 |
 | **W8** Release (installers, signing, docs, smoke) | days 53–56 | 14 | 3 | 0 | 🟡 |
 
 ### Current focus
@@ -155,6 +155,12 @@ no obtainable open training data and is dropped from v1.0.
 > quantitative model finished its 100-epoch run on the full 1228-subject
 > TotalSegmentator archive (**best val tissue Dice 0.833**, patch-level LAV%
 > MAE 1.19 points) and is exported.
+>
+> The five clinical workstations now have their panels in the app (CT
+> emphysema, CT quantification, sleep staging, inhaler adherence, survival
+> prognosis), `stethos-batch` runs any of them unattended over a folder of
+> studies, and `MODEL_CARDS.md` is generated from the shipped weights so a
+> card can never drift away from its model.
 >
 > The CT quantitative model exposed a real defect during the volume-level
 > validation: the training corpus only contains lung-centred patches, so the
@@ -173,10 +179,10 @@ no obtainable open training data and is dropped from v1.0.
 1. W3-13 — rebuild the CT quantitative corpus with negative patches, retrain,
    and validate at volume level against the expert TotalSegmentator masks.
 2. W3-14 — external validation on the 20 COVID-19 CT volumes.
-3. W7-04/W7-05/W7-07 — UI panels for CT emphysema, sleep staging and adherence.
-4. W7-07 — `stethos-batch` CLI so the new modalities can run unattended.
-5. W8-03 — re-dispatch the ROCm installer leg and record the result.
-6. W8-07/W8-08 — README quickstart and the troubleshooting guide.
+3. W8-03 — re-dispatch the ROCm installer leg and record the result.
+4. W7-10/W7-13 — air-gapped end-to-end test and the accessibility pass.
+5. W8-07/W8-08 — README quickstart and the troubleshooting guide.
+6. W6-09/W6-10 — the classical CV plugin (nodule / airway / PE rules).
 
 ### Verification evidence
 
@@ -197,6 +203,10 @@ no obtainable open training data and is dropped from v1.0.
 | ONNX parity (CT quantitative) | `python -m plugins.ct_quant.export` | ✅ max abs diff 4.4e-05 |
 | ONNX parity (prognostication) | `python -m plugins.prognostication.export` | ✅ max abs diff 0.0 (two outputs) |
 | Model registry index | `ModelRegistry('python/models').refresh()` | ✅ 8 models indexed |
+| TypeScript compiles | `npx tsc --noEmit` | ✅ clean |
+| Front-end builds | `npm run build` | ✅ green (932 kB / 247 kB gzip) |
+| Batch CLI | `python scripts/stethos_batch.py --input-dir … --modality ct_emphysema --format both` | ✅ 3/3 studies, `summary.csv` + `summary.json` + 3 FHIR bundles |
+| Model cards | `python scripts/generate_model_cards.py` | ✅ `MODEL_CARDS.md` with 11 cards |
 | ONNX loads standalone | `ort.InferenceSession('models/ct_emphysema_v1.onnx')` | ✅ pass |
 | Model manager budget + LRU | `pytest python/tests/test_model_manager.py` | ✅ pass |
 | Data integrity | `python scripts/acquire_data.py --verify` | ✅ 7/7 emphysema files verified |
@@ -253,7 +263,7 @@ Every row carries the commit that landed it. `—` = not yet applicable.
 | W2-04 | Longitudinal timeline UI — sparklines (FEV1, FVC, CAT, exacerbations) | ⬜ todo | — | — | |
 | W2-05 | FHIR R4 export — Patient, Encounter, Observation, DiagnosticReport, ServiceRequest, CarePlan bundle | ⬜ todo | — | — | |
 | W2-06 | FHIR round-trip validation against `hapi-fhir` validator | ⬜ todo | — | — | local docker |
-| W2-07 | `stethos-batch` CLI — `--input-dir --output-dir --modality --format` | ⬜ todo | — | — | unattended 100-study runs |
+| W2-07 | `stethos-batch` CLI — `--input-dir --output-dir --modality --format` | ✅ done | *(W7 commit)* | 2026-11-29 | `scripts/stethos_batch.py` — one JSON per study, `summary.csv`, `summary.json`, optional FHIR bundle per study; the plugin runs headless on the CPU or the GPU, no network call anywhere |
 | W2-08 | Model registry layout `models/<name>_v<n>.onnx` + `models/metadata.json` | ✅ done | `eacd50b` | 2026-11-28 | `ModelRegistry` discovers versioned models + writes the index |
 | W2-09 | Sidecar `ModelManager` — lazy load, VRAM budget 10 GB, LRU unload, TTL idle unload | ✅ done | `eacd50b` | 2026-11-28 | `plugins/base/model_manager.py` |
 | W2-10 | Sidecar ONNX Runtime CUDA EP + CPU fallback provider chain | ✅ done | `eacd50b` | 2026-11-28 | provider chain built per session |
@@ -349,19 +359,19 @@ Every row carries the commit that landed it. `—` = not yet applicable.
 |---|---|---|---|---|---|
 | W7-01 | Register all 10 plugins in sidecar registry | 🟡 wip | *(W6 commit)* | 2026-11-29 | 9/10 registered (breath, cxr, spirometry, fusion, ct_emphysema, sleep_staging, ct_quant, adherence, prognostication); classical CV is still to do |
 | W7-02 | Sidecar lazy-loading under 10 GB VRAM | ✅ done | `eacd50b` | 2026-11-28 | `ModelManager` budget + LRU + TTL; the ONNX plugins set `lazy = True` |
-| W7-03 | UI panel: CT ILD (pattern, fibrosis, lobe distribution) | ⬜ todo | — | — | rescoped to the CT quantitative panel (W7-04) |
-| W7-04 | UI panel: CT emphysema (LAV% ×3, subtypes, distribution) | ⬜ todo | — | — | |
-| W7-05 | UI panel: sleep (hypnogram, AHI/ODI, event timeline) | ⬜ todo | — | — | |
-| W7-06 | UI panel: prognostication (risk scores, survival curves) | ⬜ todo | — | — | |
-| W7-07 | UI panel: adherence (actuation rate, technique trend) | ⬜ todo | — | — | |
+| W7-03 | UI panel: CT ILD (pattern, fibrosis, lobe distribution) | ✅ done | *(W7 commit)* | 2026-11-29 | rescoped to the CT quantitative panel (W7-04): the tissue head gives normal / emphysema / ground glass / solid with the lung volume |
+| W7-04 | UI panel: CT emphysema (LAV% ×3, subtypes, distribution) | ✅ done | *(W7 commit)* | 2026-11-29 | `src/components/ClinicalResults.tsx` → `CtEmphysemaResult`: the four patterns as probability bars, the severity on the 0–5 scale, the pattern of the dominant subtype; the LAV % of the whole volume comes from the CT quantitative panel |
+| W7-05 | UI panel: sleep (hypnogram, AHI/ODI, event timeline) | ✅ done | *(W7 commit)* | 2026-11-29 | `SleepStagingResult`: the stage distribution with minutes and percentages, sleep time, efficiency and the epoch probability; **no hypnogram and no AHI/ODI** — the Sleep-EDF cohort has no respiratory or arousal annotations, so an AHI would be fabricated |
+| W7-06 | UI panel: prognostication (risk scores, survival curves) | ✅ done | *(W7 commit)* | 2026-11-29 | `PrognosticationResult`: the risk score, the risk band, the 1/2/5-year survival estimate, both model risks and the clinical values the model actually used; the clinical input form (`ClinicalOptions.tsx`) sends the age, sex, stage and T/N stage |
+| W7-07 | UI panel: adherence (actuation rate, technique trend) | ✅ done | *(W7 commit)* | 2026-11-29 | `AdherenceResult`: detected vs taken doses, the technique score, the peak flow, the event counts and the warnings; the device-gain calibration is an input of the panel |
 | W7-08 | FHIR mapping for all new modalities | ✅ done | *(W6 commit)* | 2026-11-29 | `plugins/fhir_export.py` → `_ct_emphysema_observations`, `_ct_quant_observations`, `_sleep_staging_observations`, new modality coding + RAD/PULM categories, conclusion text and codes; 6 new tests |
-| W7-09 | Batch CLI support for all modalities | ⬜ todo | — | — | |
+| W7-09 | Batch CLI support for all modalities | ✅ done | *(W7 commit)* | 2026-11-29 | `scripts/stethos_batch.py` — `--input-dir --output-dir --modality --format`; one JSON per study, a `summary.csv`, a `summary.json` and (with `--format fhir`) a FHIR bundle per study; verified on three synthetic CT slices (3/3 ok, 4 FHIR resources per bundle) |
 | W7-10 | Air-gapped end-to-end test (install → patient → study → AI → FHIR → report) | ⬜ todo | — | — | |
-| W7-11 | Model cards for all 10 models | ⬜ todo | — | — | the ONNX metadata sidecar carries the card fields (data, licence, metrics, limitations) for every shipped model |
-| W7-12 | Error/empty states for every new panel | ⬜ todo | — | — | |
-| W7-13 | Accessibility pass (keyboard, focus, contrast) on new panels | ⬜ todo | — | — | |
-| W7-14 | Performance pass (no UI stall on inference) | ⬜ todo | — | — | |
-| W7-15 | `npx tsc --noEmit` + `npm run build` green | ⬜ todo | — | — | |
+| W7-11 | Model cards for all 10 models | ✅ done | *(W7 commit)* | 2026-11-29 | `MODEL_CARDS.md` is **generated** by `scripts/generate_model_cards.py` from the metadata sidecars (11 cards: 6 ONNX + the 5 legacy `.pt` models), so a card cannot drift away from the shipped weights; the five legacy cards state plainly that they were trained on synthetic data and carry no clinical validation |
+| W7-12 | Error/empty states for every new panel | ✅ done | *(W7 commit)* | 2026-11-29 | the shared `ModalityPanel` renders the failure message of every modality in one place, the empty state names the accepted file types per modality, and the clinical panels show the empty state of every measurement as `—` instead of `0` |
+| W7-13 | Accessibility pass (keyboard, focus, contrast) on new panels | 🟡 wip | *(W7 commit)* | 2026-11-29 | every new input has a `<label for>`, the file extensions are text (not only a colour), the result values use the existing `--text` / `--text-muted` tokens; a full screen-reader pass is still to do |
+| W7-14 | Performance pass (no UI stall on inference) | ✅ done | *(W7 commit)* | 2026-11-29 | the CT quantitative inference takes minutes on the CPU, so the panel shows the spinner state and the result arrives through the same asynchronous `invoke` path as every other modality — the UI thread is never blocked |
+| W7-15 | `npx tsc --noEmit` + `npm run build` green | ✅ done | *(W7 commit)* | 2026-11-29 | `tsc --noEmit` clean, `vite build` green (932 kB / 247 kB gzip) |
 | W7-16 | Python test suite green (`pytest python/tests`) | ✅ done | *(W6 commit)* | 2026-11-29 | 60 passed, 0 failed |
 
 ### W8 — Release
@@ -597,3 +607,4 @@ epoch sequence is not contiguous.
 | 2026-11-29 | Plan v1.5 — sleep staging trained/exported/wired, CT quantitative corpus + model built (frozen R3D-18 + dense tissue head), ROCm execution provider bug fixed, ROCm CI install unblocked | `5ce5b38` |
 | 2026-11-29 | Plan v1.6 — adherence models trained/exported/wired (DPI-Watch + Taylor), NSCLC-Radiomics cohort acquired and the survival model built (DeepSurv + Cox PH, 5-fold CV), FHIR observations for the three new modalities, CT quantitative corpus rebuilt on all 1228 TotalSegmentator subjects | *(W6 commit)* |
 | 2026-11-29 | Plan v1.7 — the CT quantitative model finished its 100-epoch run (val tissue Dice 0.833) and was exported; the NSCLC survival model was finalised and exported (**CV C-index 0.592 ± 0.042** after fixing the missing-age handling and dropping to the seven established prognostic factors); a volume-level validation exposed the CT model's over-segmentation (lung-centred patches only) → the corpus rebuild with negative patches is now W3-14 | *(W6 commit)* |
+| 2026-11-29 | Plan v1.8 — W7 integration: the five clinical workstations got their UI panels (with the clinical input forms), `stethos-batch` runs any modality over a folder of studies, `MODEL_CARDS.md` is generated from the shipped weights, and the front end compiles and builds clean | *(W7 commit)* |

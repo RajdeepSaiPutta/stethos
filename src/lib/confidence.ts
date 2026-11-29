@@ -25,7 +25,11 @@ export function extractProbabilities(
         ? results.pattern_probabilities
         : modality === 'fusion'
           ? results.pathology_probabilities
-          : null
+          : modality === 'ct_emphysema'
+            ? results.probabilities
+            : modality === 'sleep_staging'
+              ? results.probabilities
+              : null
   if (!raw || typeof raw !== 'object') return null
   const probs: Record<string, number> = {}
   let valid = false

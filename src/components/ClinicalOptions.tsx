@@ -1,0 +1,156 @@
+// The extra inputs the clinical workstations need besides the file.
+//
+// The survival model needs the patient's age and stage; the inhaler model
+// needs the microphone gain of the device it was recorded on. Both are
+// optional — the sidecar imputes a missing age with the training-cohort
+// median and the adherence model falls back to an uncalibrated estimate,
+// and both facts are shown in the result.
+
+import React from 'react'
+
+export interface ClinicalOptionState {
+  age: string
+  sex: string
+  stage: string
+  t_stage: string
+  n_stage: string
+  calibration: string
+}
+
+export const EMPTY_CLINICAL_OPTIONS: ClinicalOptionState = {
+  age: '',
+  sex: '',
+  stage: '',
+  t_stage: '',
+  n_stage: '',
+  calibration: '1.0',
+}
+
+const STAGES = ['I', 'II', 'III', 'IV', '']
+
+/** The option payload the sidecar expects, with the empty fields removed. */
+export function toOptionPayload(
+  modality: string,
+  state: ClinicalOptionState
+): Record<string, any> {
+  const payload: Record<string, any> = {}
+  if (modality === 'prognostication') {
+    if (state.age.trim()) payload.age = Number(state.age)
+    if (state.sex.trim()) payload.gender = state.sex.trim()
+    if (state.stage.trim()) payload.stage = state.stage.trim()
+    if (state.t_stage.trim()) payload.t_stage = Number(state.t_stage)
+    if (state.n_stage.trim()) payload.n_stage = Number(state.n_stage)
+  }
+  if (modality === 'adherence') {
+    const value = Number(state.calibration)
+    if (isFinite(value) && value > 0) payload.calibration = value
+  }
+  return payload
+}
+
+export function ClinicalOptionsForm({
+  modality,
+  state,
+  onChange,
+}: {
+  modality: string
+  state: ClinicalOptionState
+  onChange: (next: ClinicalOptionState) => void
+}) {
+  const set = (key: keyof ClinicalOptionState) => (event: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
+    onChange({ ...state, [key]: event.target.value })
+  }
+
+  if (modality === 'prognostication') {
+    return (
+      <div className="w-full mt-3 panel p-3 animate-fade-in">
+        <p className="section-title mb-2">clinical information</p>
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+          <div>
+            <label className="label" htmlFor="progn-age">age</label>
+            <input
+              id="progn-age"
+              className="input mono"
+              inputMode="numeric"
+              placeholder="—"
+              value={state.age}
+              onChange={set('age')}
+            />
+          </div>
+          <div>
+            <label className="label" htmlFor="progn-sex">sex</label>
+            <select id="progn-sex" className="input" value={state.sex} onChange={set('sex')}>
+              <option value="">—</option>
+              <option value="male">male</option>
+              <option value="female">female</option>
+              <option value="other">other</option>
+            </select>
+          </div>
+          <div>
+            <label className="label" htmlFor="progn-stage">stage</label>
+            <select id="progn-stage" className="input" value={state.stage} onChange={set('stage')}>
+              {STAGES.map((stage) => (
+                <option key={stage || 'none'} value={stage}>
+                  {stage || '—'}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="label" htmlFor="progn-t">T stage</label>
+            <input
+              id="progn-t"
+              className="input mono"
+              inputMode="numeric"
+              placeholder="—"
+              value={state.t_stage}
+              onChange={set('t_stage')}
+            />
+          </div>
+          <div>
+            <label className="label" htmlFor="progn-n">N stage</label>
+            <input
+              id="progn-n"
+              className="input mono"
+              inputMode="numeric"
+              placeholder="—"
+              value={state.n_stage}
+              onChange={set('n_stage')}
+            />
+          </div>
+        </div>
+        <p className="text-[10.5px] text-[var(--text-faint)] mt-2">
+          A missing age is imputed with the median of the training cohort, never with a zero.
+          The model needs the gross tumour volume, which it takes from the scan.
+        </p>
+      </div>
+    )
+  }
+
+  if (modality === 'adherence') {
+    return (
+      <div className="w-full mt-3 panel p-3 animate-fade-in">
+        <p className="section-title mb-2">device calibration</p>
+        <div className="flex items-end gap-2 flex-wrap">
+          <div className="w-40">
+            <label className="label" htmlFor="adherence-cal">gain factor</label>
+            <input
+              id="adherence-cal"
+              className="input mono"
+              inputMode="decimal"
+              placeholder="1.0"
+              value={state.calibration}
+              onChange={set('calibration')}
+            />
+          </div>
+          <p className="text-[10.5px] text-[var(--text-faint)] flex-1 min-w-[220px]">
+            The peak-flow estimate is proportional to the microphone gain. Use 1.0 for an
+            uncalibrated recording — the result then says so.
+          </p>
+        </div>
+      </div>
+    )
+  }
+
+  return null
+}

@@ -1,0 +1,394 @@
+// Result renderers for the five clinical workstations (CT emphysema, CT
+// quantification, sleep staging, inhaler adherence, survival prognosis).
+//
+// They are deliberately separate from the three original modalities: their
+// result shapes have nothing in common with a class probability vector, and
+// cramming them into one switch would only hide the differences.
+//
+// Every renderer states what the number means and what it does not mean. A
+// model card in the app is not decoration: the concordance index of the
+// survival model and the validation Dice of the CT model are the difference
+// between a measurement and a guess.
+
+import React from 'react'
+import type { ModalityResult } from '../lib/types'
+import { ConfidenceBadge } from './ConfidenceBadge'
+
+function fmt(value: unknown, digits = 1, suffix = ''): string {
+  if (typeof value !== 'number' || !isFinite(value)) return '—'
+  return `${value.toFixed(digits)}${suffix}`
+}
+
+function StatGrid({ items }: { items: Array<{ label: string; value: string; hint?: string }> }) {
+  if (items.length === 0) return null
+  return (
+    <div
+      className="grid grid-cols-2 sm:grid-cols-4 gap-px"
+      style={{ background: 'var(--border-soft)', border: '1px solid var(--border-soft)' }}
+    >
+      {items.map((item) => (
+        <div key={item.label} className="bg-[var(--panel)] p-2.5">
+          <p className="text-[9.5px] uppercase tracking-wider text-[var(--text-faint)]">{item.label}</p>
+          <p className="mono text-[13px] text-white mt-0.5">{item.value}</p>
+          {item.hint && <p className="text-[9.5px] text-[var(--text-faint)] mt-0.5">{item.hint}</p>}
+        </div>
+      ))}
+    </div>
+  )
+}
+
+function ProbabilityBars({
+  probabilities,
+  highlight,
+}: {
+  probabilities?: Record<string, number>
+  highlight?: string
+}) {
+  const entries = Object.entries(probabilities || {})
+  if (entries.length === 0) return null
+  return (
+    <div className="space-y-2.5">
+      {entries.map(([cls, prob]) => (
+        <div key={cls} className="flex items-center gap-3">
+          <span className="w-28 text-[11px] text-[var(--text-muted)] capitalize truncate">{cls.replace(/_/g, ' ')}</span>
+          <div className="flex-1 h-1 bg-[var(--inset)] overflow-hidden" style={{ borderRadius: 1 }}>
+            <div
+              className="h-full"
+              style={{
+                width: `${Math.max(0, Math.min(1, prob as number)) * 100}%`,
+                background: cls === highlight ? 'var(--accent)' : 'var(--border-bright)',
+              }}
+            />
+          </div>
+          <span className="mono text-right text-[11px] text-[var(--text)]">{((prob as number) * 100).toFixed(1)}%</span>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+function Note({ text }: { text?: string }) {
+  if (!text) return null
+  return (
+    <div className="p-3 inset-well">
+      <p className="text-[12px] text-[var(--text-muted)] leading-relaxed">{text}</p>
+    </div>
+  )
+}
+
+function Header({
+  headline,
+  badges,
+  result,
+  modality,
+}: {
+  headline: React.ReactNode
+  badges?: React.ReactNode
+  result: ModalityResult
+  modality: string
+}) {
+  return (
+    <div className="flex items-baseline gap-3 flex-wrap">
+      <span className="mono text-sm text-white">{headline}</span>
+      {badges}
+      <span className="badge">{fmt(result.inference_time_ms, 0, ' ms')}</span>
+      <ConfidenceBadge modality={modality} result={result} />
+    </div>
+  )
+}
+
+/* ------------------------------------------------------------------ */
+/* CT emphysema — slice-level pattern classification                    */
+/* ------------------------------------------------------------------ */
+
+export function CtEmphysemaResult({ result }: { result: ModalityResult }) {
+  const r = result.results || {}
+  const severity = typeof r.severity === 'number' ? r.severity : null
+  return (
+    <div className="space-y-4 animate-fade-in">
+      <Header
+        headline={r.pattern ?? '—'}
+        badges={
+          <>
+            {r.severity_label && (
+              <span className="badge badge-warning">severity {r.severity_label}</span>
+            )}
+            {typeof r.confidence === 'number' && (
+              <span className="badge">{(r.confidence * 100).toFixed(1)}%</span>
+            )}
+          </>
+        }
+        result={result}
+        modality="ct_emphysema"
+      />
+      <ProbabilityBars probabilities={r.probabilities} highlight={r.pattern} />
+      <StatGrid
+        items={[
+          { label: 'pattern', value: String(r.pattern ?? '—') },
+          { label: 'severity', value: severity != null ? severity.toFixed(2) : '—', hint: '0 – 5 scale' },
+        ]}
+      />
+      <Note text={r.clinical_note} />
+    </div>
+  )
+}
+
+/* ------------------------------------------------------------------ */
+/* CT quantification — lung volume, LAV %, GG %, mean HU                 */
+/* ------------------------------------------------------------------ */
+
+export function CtQuantResult({ result }: { result: ModalityResult }) {
+  const r = result.results || {}
+  const severity = r.severity || {}
+  const tissues = r.tissue_volumes || {}
+  const tissueRows = Object.entries(tissues).map(([name, info]: [string, any]) => ({
+    label: name.replace(/_/g, ' '),
+    value: fmt(info?.percent_of_lung, 1, ' %'),
+    hint: fmt(info?.volume_ml, 0, ' ml'),
+  }))
+
+  return (
+    <div className="space-y-4 animate-fade-in">
+      <Header
+        headline={`${fmt(r.lung_volume_ml, 0, ' ml')} lung`}
+        badges={
+          <>
+            {severity.emphysema && <span className="badge badge-warning">emphysema {severity.emphysema}</span>}
+            {severity.ground_glass && <span className="badge badge-info">GG {severity.ground_glass}</span>}
+          </>
+        }
+        result={result}
+        modality="ct_quant"
+      />
+      <StatGrid
+        items={[
+          { label: 'lung volume', value: fmt(r.lung_volume_ml, 0, ' ml') },
+          { label: 'LAV %', value: fmt(r.lav_percent, 1, ' %'), hint: 'below −950 HU' },
+          { label: 'GG %', value: fmt(r.gg_percent, 1, ' %'), hint: '−700 to −250 HU' },
+          { label: 'mean HU', value: fmt(r.mean_hu, 0), hint: 'inside the lung' },
+        ]}
+      />
+      {tissueRows.length > 0 && (
+        <div className="space-y-2">
+          <p className="section-title">tissue distribution</p>
+          <StatGrid items={tissueRows} />
+        </div>
+      )}
+      <Note text={r.clinical_note} />
+    </div>
+  )
+}
+
+/* ------------------------------------------------------------------ */
+/* Sleep staging — AASM stages over the night                           */
+/* ------------------------------------------------------------------ */
+
+const STAGE_LABEL: Record<string, string> = {
+  W: 'Wake',
+  N1: 'N1 · light sleep',
+  N2: 'N2 · deep sleep',
+  N3: 'N3 · slow-wave sleep',
+  R: 'REM',
+}
+
+export function SleepStagingResult({ result }: { result: ModalityResult }) {
+  const r = result.results || {}
+  const summary = r.summary || {}
+  const percent = summary.stage_percent || {}
+  const minutes = summary.stage_minutes || {}
+  const stages = Object.keys(percent)
+
+  return (
+    <div className="space-y-4 animate-fade-in">
+      <Header
+        headline={
+          r.stage
+            ? `${r.stage_label || STAGE_LABEL[r.stage] || r.stage}`
+            : `${fmt(summary.sleep_efficiency_percent, 1, ' %')} sleep efficiency`
+        }
+        badges={
+          r.stage && typeof r.confidence === 'number' ? (
+            <span className="badge">{(r.confidence * 100).toFixed(1)}%</span>
+          ) : null
+        }
+        result={result}
+        modality="sleep_staging"
+      />
+      <StatGrid
+        items={[
+          { label: 'epochs', value: fmt(summary.epochs, 0), hint: '30 s each' },
+          { label: 'sleep time', value: fmt(summary.total_sleep_time_minutes, 0, ' min') },
+          { label: 'efficiency', value: fmt(summary.sleep_efficiency_percent, 1, ' %') },
+          { label: 'recording', value: fmt(summary.total_recording_minutes, 0, ' min') },
+        ]}
+      />
+      {stages.length > 0 && (
+        <div className="space-y-2">
+          <p className="section-title">stage distribution</p>
+          <div className="space-y-2.5">
+            {stages.map((stage) => (
+              <div key={stage} className="flex items-center gap-3">
+                <span className="w-28 text-[11px] text-[var(--text-muted)] truncate">
+                  {STAGE_LABEL[stage] || stage}
+                </span>
+                <div className="flex-1 h-1 bg-[var(--inset)] overflow-hidden" style={{ borderRadius: 1 }}>
+                  <div
+                    className="h-full"
+                    style={{
+                      width: `${Math.max(0, Math.min(100, percent[stage] as number))}%`,
+                      background: stage === 'W' ? 'var(--border-bright)' : 'var(--accent)',
+                    }}
+                  />
+                </div>
+                <span className="mono text-right text-[11px] text-[var(--text)] w-16">
+                  {fmt(percent[stage], 1, ' %')}
+                </span>
+                <span className="mono text-right text-[10px] text-[var(--text-faint)] w-14">
+                  {fmt(minutes[stage], 0, ' m')}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+      {r.probabilities && Object.keys(r.probabilities).length > 0 && (
+        <div className="space-y-2">
+          <p className="section-title">epoch probability</p>
+          <ProbabilityBars probabilities={r.probabilities} highlight={r.stage} />
+        </div>
+      )}
+      <Note text={r.clinical_note} />
+    </div>
+  )
+}
+
+/* ------------------------------------------------------------------ */
+/* Inhaler adherence — doses, technique, peak flow                      */
+/* ------------------------------------------------------------------ */
+
+export function AdherenceResult({ result }: { result: ModalityResult }) {
+  const r = result.results || {}
+  const counts = r.event_counts || {}
+  const warnings = Array.isArray(r.warnings) ? r.warnings : []
+
+  return (
+    <div className="space-y-4 animate-fade-in">
+      <Header
+        headline={r.adherence_status ?? '—'}
+        badges={
+          typeof r.technique_score === 'number' ? (
+            <span className="badge badge-info">technique {r.technique_score.toFixed(0)}/100</span>
+          ) : null
+        }
+        result={result}
+        modality="adherence"
+      />
+      <StatGrid
+        items={[
+          { label: 'doses detected', value: fmt(r.doses_detected, 0) },
+          { label: 'doses taken', value: fmt(r.doses_taken, 0) },
+          { label: 'peak flow', value: fmt(r.mean_peak_flow_lpm, 1, ' L/min'), hint: 'calibrated estimate' },
+          { label: 'technique score', value: fmt(r.technique_score, 0, ' /100') },
+        ]}
+      />
+      <div className="space-y-2">
+        <p className="section-title">detected events</p>
+        <div className="flex flex-wrap gap-1.5">
+          {Object.entries(counts).map(([name, count]) => (
+            <span key={name} className="badge">
+              {name} {fmt(count as number, 0)}
+            </span>
+          ))}
+          {Object.keys(counts).length === 0 && (
+            <span className="text-[11px] text-[var(--text-faint)]">no events detected</span>
+          )}
+        </div>
+      </div>
+      {warnings.length > 0 && (
+        <div className="space-y-1.5">
+          <p className="section-title">warnings</p>
+          {warnings.map((warning: string, index: number) => (
+            <p key={index} className="text-[11.5px]" style={{ color: 'var(--warn)' }}>
+              {warning}
+            </p>
+          ))}
+        </div>
+      )}
+      <Note text={r.clinical_note} />
+    </div>
+  )
+}
+
+/* ------------------------------------------------------------------ */
+/* Survival prognosis — risk score, survival probability                */
+/* ------------------------------------------------------------------ */
+
+export function PrognosticationResult({ result }: { result: ModalityResult }) {
+  const r = result.results || {}
+  const survival = r.survival_probability || {}
+  const band = r.risk_band
+  const bandBadge =
+    band === 'high' ? 'badge-danger' : band === 'intermediate' ? 'badge-warning' : 'badge-success'
+
+  return (
+    <div className="space-y-4 animate-fade-in">
+      <Header
+        headline={`risk ${fmt(r.risk_score, 3)}`}
+        badges={
+          <>
+            {band && <span className={bandBadge}>{band} risk</span>}
+            {r.has_tumour === false && <span className="badge badge-warning">no tumour in the scan</span>}
+          </>
+        }
+        result={result}
+        modality="prognostication"
+      />
+      <StatGrid
+        items={[
+          { label: '1-year survival', value: fmt(survival['1_year'], 0, ' %'), hint: 'model estimate' },
+          { label: '2-year survival', value: fmt(survival['2_year'], 0, ' %'), hint: 'model estimate' },
+          { label: '5-year survival', value: fmt(survival['5_year'], 0, ' %'), hint: 'model estimate' },
+          { label: 'age used', value: fmt(r.age, 0, ' yr'), hint: 'median if missing' },
+        ]}
+      />
+      <StatGrid
+        items={[
+          { label: 'stage group', value: fmt(r.stage_group, 0) },
+          { label: 'tumour volume', value: fmt(r.gtv_volume_ml, 0, ' ml') },
+          { label: 'cox risk', value: fmt(r.cox_ph_log_risk, 3) },
+          { label: 'deepsurv risk', value: fmt(r.deep_surv_log_risk, 3) },
+        ]}
+      />
+      <Note text={r.clinical_note} />
+    </div>
+  )
+}
+
+/* ------------------------------------------------------------------ */
+/* Dispatch                                                             */
+/* ------------------------------------------------------------------ */
+
+export function ClinicalResult({ modality, result }: { modality: string; result: ModalityResult }) {
+  switch (modality) {
+    case 'ct_emphysema':
+      return <CtEmphysemaResult result={result} />
+    case 'ct_quant':
+      return <CtQuantResult result={result} />
+    case 'sleep_staging':
+      return <SleepStagingResult result={result} />
+    case 'adherence':
+      return <AdherenceResult result={result} />
+    case 'prognostication':
+      return <PrognosticationResult result={result} />
+    default:
+      return null
+  }
+}
+
+export const CLINICAL_MODALITIES = [
+  'ct_emphysema',
+  'ct_quant',
+  'sleep_staging',
+  'adherence',
+  'prognostication',
+] as const

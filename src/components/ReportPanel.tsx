@@ -37,13 +37,27 @@ export function ReportPanel({ patientContext, modalityResults, fusionResult, onE
   const spiro = modalityResults.spirometry?.results
   const fusion = fusionResult?.fused_results
 
+  // one line per modality — the summary the report shows next to the name
+  const FINDING_LINE: Record<string, string> = {
+    breath: `Prediction: ${breath?.prediction ?? '—'}${typeof breath?.confidence === 'number' ? ` · ${Math.round(breath.confidence)}% confidence` : ''}`,
+    cxr: `Findings: ${cxr?.positive_findings?.length ? cxr.positive_findings.join(', ') : 'none significant'}`,
+    spirometry: `Pattern: ${spiro?.pattern ?? '—'}${spiro?.gold_stage ? ` · ${spiro.gold_stage}` : ''}`,
+    ct_emphysema: `Pattern: ${modalityResults.ct_emphysema?.results?.pattern ?? '—'}${modalityResults.ct_emphysema?.results?.severity_label ? ` · ${modalityResults.ct_emphysema.results.severity_label}` : ''}`,
+    ct_quant: `Lung volume: ${modalityResults.ct_quant?.results?.lung_volume_ml?.toFixed(0) ?? '—'} ml · LAV ${modalityResults.ct_quant?.results?.lav_percent?.toFixed(1) ?? '—'}% · GG ${modalityResults.ct_quant?.results?.gg_percent?.toFixed(1) ?? '—'}% · mean ${modalityResults.ct_quant?.results?.mean_hu?.toFixed(0) ?? '—'} HU`,
+    sleep_staging: modalityResults.sleep_staging?.results?.stage
+      ? `Stage: ${modalityResults.sleep_staging.results.stage_label ?? modalityResults.sleep_staging.results.stage}`
+      : `Sleep efficiency: ${modalityResults.sleep_staging?.results?.summary?.sleep_efficiency_percent?.toFixed(1) ?? '—'}% · ${modalityResults.sleep_staging?.results?.summary?.total_sleep_time_minutes?.toFixed(0) ?? '—'} min asleep`,
+    adherence: `Doses: ${modalityResults.adherence?.results?.doses_taken ?? '—'}/${modalityResults.adherence?.results?.doses_detected ?? '—'} taken · ${modalityResults.adherence?.results?.adherence_status ?? '—'}${modalityResults.adherence?.results?.mean_peak_flow_lpm != null ? ` · ${modalityResults.adherence.results.mean_peak_flow_lpm.toFixed(0)} L/min` : ''}`,
+    prognostication: `Risk: ${modalityResults.prognostication?.results?.risk_band ?? '—'} (score ${modalityResults.prognostication?.results?.risk_score?.toFixed(3) ?? '—'})${modalityResults.prognostication?.results?.survival_probability?.['1_year'] != null ? ` · 1-year survival ${Math.round(modalityResults.prognostication.results.survival_probability['1_year'] * 100)}%` : ''}`,
+  }
+
   return (
     <div className="space-y-6 animate-fade-in max-w-4xl">
       <div className="panel">
         <div className="panel-header">
           <h3 className="panel-title">Report Summary</h3>
           <span className="badge">
-            {completed.length}/3 modalities complete
+            {completed.length} modality{completed.length === 1 ? '' : 's'} complete
           </span>
         </div>
 
@@ -72,11 +86,9 @@ export function ReportPanel({ patientContext, modalityResults, fusionResult, onE
               <div key={mod} className="flex items-start gap-2.5 inset-well p-3">
                 <CheckCircle className="w-3.5 h-3.5 mt-0.5 flex-shrink-0" style={{ color: 'var(--good)' }} />
                 <div className="flex-1 min-w-0">
-                  <p className="text-[12px] text-[var(--text)] capitalize">{mod.replace('_', ' ')}</p>
+                  <p className="text-[12px] text-[var(--text)] capitalize">{mod.replace(/_/g, ' ')}</p>
                   <p className="text-[11px] text-[var(--text-muted)] mt-0.5 break-words">
-                    {mod === 'breath' && `Prediction: ${breath?.prediction ?? '—'}${typeof breath?.confidence === 'number' ? ` · ${Math.round(breath.confidence)}% confidence` : ''}`}
-                    {mod === 'cxr' && `Findings: ${cxr?.positive_findings?.length ? cxr.positive_findings.join(', ') : 'none significant'}`}
-                    {mod === 'spirometry' && `Pattern: ${spiro?.pattern ?? '—'}${spiro?.gold_stage ? ` · ${spiro.gold_stage}` : ''}`}
+                    {FINDING_LINE[mod] ?? '—'}
                     {r.inference_time_ms ? ` · ${r.inference_time_ms.toFixed(0)} ms` : ''}
                   </p>
                 </div>
@@ -97,7 +109,7 @@ export function ReportPanel({ patientContext, modalityResults, fusionResult, onE
               <div key={mod} className="flex items-start gap-2.5 p-3" style={{ border: '1px solid rgba(209,85,85,0.3)', borderRadius: 3, background: 'rgba(209,85,85,0.06)' }}>
                 <AlertCircle className="w-3.5 h-3.5 mt-0.5 flex-shrink-0" style={{ color: 'var(--bad)' }} />
                 <div>
-                  <p className="text-[12px] text-[var(--text)] capitalize">{mod.replace('_', ' ')} failed</p>
+                  <p className="text-[12px] text-[var(--text)] capitalize">{mod.replace(/_/g, ' ')} failed</p>
                   <p className="text-[11px] text-[var(--text-faint)] mt-0.5">{r.error || 'Unknown error'}</p>
                 </div>
               </div>

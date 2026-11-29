@@ -5,7 +5,7 @@ import { open as openDialog, save as saveDialog } from '@tauri-apps/plugin-dialo
 import {
   Mic2, Image, Activity, FileText,
   Layers, Settings2, PanelLeftOpen, PanelLeftClose, History,
-  Users, LayoutDashboard,
+  Users, LayoutDashboard, Scan, Boxes, Moon, Pill, TrendingUp,
 } from 'lucide-react'
 import { ModalityPanel } from './components/ModalityPanel'
 import { FusionPanel } from './components/FusionPanel'
@@ -48,13 +48,31 @@ interface PatientContext {
   comorbidities?: string[]
 }
 
-type View = 'dashboard' | 'breath' | 'cxr' | 'spirometry' | 'fusion' | 'history' | 'report' | 'models'
+type View =
+  | 'dashboard'
+  | 'breath'
+  | 'cxr'
+  | 'spirometry'
+  | 'ct_emphysema'
+  | 'ct_quant'
+  | 'sleep_staging'
+  | 'adherence'
+  | 'prognostication'
+  | 'fusion'
+  | 'history'
+  | 'report'
+  | 'models'
 
 const VIEW_TITLES: Record<View, string> = {
   dashboard: 'Session',
   breath: 'Breath Sounds',
   cxr: 'Chest X-Ray',
   spirometry: 'Spirometry',
+  ct_emphysema: 'CT Emphysema',
+  ct_quant: 'CT Quantification',
+  sleep_staging: 'Sleep Staging',
+  adherence: 'Inhaler Adherence',
+  prognostication: 'Survival Prognosis',
   fusion: 'Fusion',
   history: 'History & Compare',
   report: 'Report',
@@ -66,6 +84,22 @@ const MODALITIES = [
   { id: 'cxr', label: 'Chest X-Ray', icon: Image, hint: 'dcm · png · jpg' },
   { id: 'spirometry', label: 'Spirometry', icon: Activity, hint: 'json · csv' },
 ] as const
+
+// The five clinical workstations. They are separate from the three original
+// modalities because they are separate products: a CT volume, a whole night
+// of EEG and an inhaler recording are not variants of the same input.
+const CLINICAL_MODALITIES = [
+  { id: 'ct_emphysema', label: 'CT Emphysema', icon: Scan, hint: 'dcm · nii · npy' },
+  { id: 'ct_quant', label: 'CT Quantification', icon: Boxes, hint: 'nii · npy' },
+  { id: 'sleep_staging', label: 'Sleep Staging', icon: Moon, hint: 'edf · csv · npy' },
+  { id: 'adherence', label: 'Inhaler Adherence', icon: Pill, hint: 'wav · mp3 · flac' },
+  { id: 'prognostication', label: 'Survival Prognosis', icon: TrendingUp, hint: 'nii · dcm · zip' },
+] as const
+
+// The three modalities the fusion head was trained on. The five clinical
+// workstations are deliberately outside of it — mixing a CT volume into a
+// breath/x-ray/spirometry fusion would be a number without a model behind it.
+const FUSION_MODALITIES = ['breath', 'cxr', 'spirometry'] as const
 
 // every view except the three modality workspaces
 const OTHER_VIEWS: { id: View; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
@@ -203,7 +237,17 @@ export function App() {
           gpu_name: 'NVIDIA GeForce RTX 5070',
           gpu_memory_total_mb: 11843,
         })
-        setModelsLoaded({ breath: true, cxr: true, spirometry: true, fusion: true })
+        setModelsLoaded({
+          breath: true,
+          cxr: true,
+          spirometry: true,
+          fusion: true,
+          ct_emphysema: true,
+          ct_quant: true,
+          sleep_staging: true,
+          adherence: true,
+          prognostication: true,
+        })
         return true
       }
       let health: any
@@ -328,10 +372,12 @@ export function App() {
         } catch (e) { console.error('history record failed', e) }
       }
 
-      // Auto-run fusion once two modalities have results
+      // Auto-run fusion once two of the three fused modalities have results.
+      // The fusion head only knows breath, x-ray and spirometry, so the five
+      // clinical workstations never trigger it.
       const newer = modalityResultsRef.current
-      const successes = Object.values(newer).filter(r => r?.success).length
-      if (successes >= 2) {
+      const successes = FUSION_MODALITIES.filter((m) => newer[m]?.success).length
+      if (successes >= 2 && (FUSION_MODALITIES as readonly string[]).includes(modality)) {
         await runFusion(modality, result)
       }
       return result
@@ -357,7 +403,7 @@ export function App() {
       ? { ...modalityResultsRef.current, [newModality]: newResult }
       : modalityResultsRef.current
     const successfulModalities = Object.entries(merged)
-      .filter(([, r]) => r?.success)
+      .filter(([name, r]) => (FUSION_MODALITIES as readonly string[]).includes(name) && r?.success)
       .reduce<Record<string, ModalityResult>>((acc, [k, v]) => ({ ...acc, [k]: v as ModalityResult }), {})
 
     if (Object.keys(successfulModalities).length < 2) return
@@ -398,25 +444,34 @@ export function App() {
     }
   }
 
-  const handleFileSelect = async (modality: string, filePath?: string) => {
+  const handleFileSelect = async (
+    modality: string,
+    filePath?: string,
+    options: Record<string, any> = {}
+  ) => {
     console.log('[handleFileSelect] called with modality:', modality, 'filePath:', filePath)
     // dropped files arrive with an absolute path (tauri injects it) — skip the
     // dialog and run directly on them
     if (filePath) {
       console.log('[handleFileSelect] using dropped file path')
-      await runModalityInference(modality, filePath)
+      await runModalityInference(modality, filePath, options)
       return
     }
     const filters = {
       breath: [{ name: 'Audio', extensions: ['wav', 'mp3', 'flac'] }],
       cxr: [{ name: 'Images', extensions: ['dcm', 'dicom', 'png', 'jpg', 'jpeg'] }],
       spirometry: [{ name: 'Data', extensions: ['json', 'csv'] }],
+      ct_emphysema: [{ name: 'CT', extensions: ['dcm', 'dicom', 'nii', 'gz', 'npy', 'png', 'jpg', 'jpeg', 'tif', 'tiff'] }],
+      ct_quant: [{ name: 'CT volume', extensions: ['nii', 'gz', 'npy'] }],
+      sleep_staging: [{ name: 'EEG', extensions: ['edf', 'csv', 'npy'] }],
+      adherence: [{ name: 'Audio', extensions: ['wav', 'mp3', 'flac', 'npy'] }],
+      prognostication: [{ name: 'CT', extensions: ['nii', 'gz', 'npy', 'dcm', 'dicom', 'zip'] }],
     }
     try {
       const file = await openDialog({ filters: filters[modality as keyof typeof filters], multiple: false })
       console.log('[handleFileSelect] openDialog returned:', file)
       if (file) {
-        await runModalityInference(modality, Array.isArray(file) ? file[0] : file)
+        await runModalityInference(modality, Array.isArray(file) ? file[0] : file, options)
       }
     } catch (e) {
       console.error('[handleFileSelect] openDialog error:', e)
@@ -431,6 +486,10 @@ export function App() {
     if (filePath) {
       const data = {
         patient_context: patientContext,
+        // every result of this session — the clinical modalities included, so
+        // the exported report is the whole session and not the first three
+        // modalities of it
+        results: modalityResultsRef.current,
         breath: modalityResults.breath,
         cxr: modalityResults.cxr,
         spirometry: modalityResults.spirometry,
@@ -534,6 +593,19 @@ export function App() {
         <nav className="flex-1 px-1.5 py-2 space-y-0.5 overflow-y-auto">
           {sidebarOpen && <p className="px-2 pt-1 pb-1 text-[9.5px] uppercase tracking-widest text-[var(--text-faint)]">Modalities</p>}
           {MODALITIES.map(mod => (
+            <RailItem
+              key={mod.id}
+              icon={<mod.icon className="w-3.5 h-3.5" />}
+              label={mod.label}
+              hint={mod.hint}
+              active={view === mod.id}
+              expanded={sidebarOpen}
+              onClick={() => setView(mod.id as View)}
+            />
+          ))}
+
+          {sidebarOpen && <p className="px-2 pt-3 pb-1 text-[9.5px] uppercase tracking-widest text-[var(--text-faint)]">Clinical</p>}
+          {CLINICAL_MODALITIES.map(mod => (
             <RailItem
               key={mod.id}
               icon={<mod.icon className="w-3.5 h-3.5" />}
@@ -689,6 +761,71 @@ export function App() {
             />
           )}
 
+          {view === 'ct_emphysema' && (
+            <ModalityPanel
+              modality="ct_emphysema"
+              icon={Scan}
+              title="CT Emphysema Analysis"
+              description="Thoracic CT → emphysema pattern (normal, centrilobular, panlobular, paraseptal) and severity."
+              result={modalityResults.ct_emphysema}
+              patientContext={patientContext}
+              onRun={handleFileSelect}
+              isProcessing={isProcessing}
+            />
+          )}
+
+          {view === 'ct_quant' && (
+            <ModalityPanel
+              modality="ct_quant"
+              icon={Boxes}
+              title="CT Quantitative Analysis"
+              description="Whole CT volume → lung volume, LAV %, ground-glass % and mean attenuation."
+              result={modalityResults.ct_quant}
+              patientContext={patientContext}
+              onRun={handleFileSelect}
+              isProcessing={isProcessing}
+            />
+          )}
+
+          {view === 'sleep_staging' && (
+            <ModalityPanel
+              modality="sleep_staging"
+              icon={Moon}
+              title="Sleep Staging"
+              description="EEG epoch or whole night → AASM stages, sleep time and efficiency."
+              result={modalityResults.sleep_staging}
+              patientContext={patientContext}
+              onRun={handleFileSelect}
+              isProcessing={isProcessing}
+            />
+          )}
+
+          {view === 'adherence' && (
+            <ModalityPanel
+              modality="adherence"
+              icon={Pill}
+              title="Inhaler Adherence & Technique"
+              description="Inhaler recording → detected doses, doses taken and the inhalation technique."
+              result={modalityResults.adherence}
+              patientContext={patientContext}
+              onRun={handleFileSelect}
+              isProcessing={isProcessing}
+            />
+          )}
+
+          {view === 'prognostication' && (
+            <ModalityPanel
+              modality="prognostication"
+              icon={TrendingUp}
+              title="Survival Risk Stratification"
+              description="CT of a non-small-cell lung cancer → risk score and survival estimate."
+              result={modalityResults.prognostication}
+              patientContext={patientContext}
+              onRun={handleFileSelect}
+              isProcessing={isProcessing}
+            />
+          )}
+
           {view === 'fusion' && (
             <FusionPanel
               results={modalityResults}
@@ -827,6 +964,49 @@ function SessionView({
           })}
         </div>
 
+        {/* clinical workstations — the five in-house models that are not
+            variants of the three original modalities */}
+        <div style={{ borderTop: '1px solid var(--border-soft)' }}>
+          <p className="px-3.5 pt-3 pb-1 text-[9.5px] uppercase tracking-widest text-[var(--text-faint)]">
+            clinical workstations
+          </p>
+          {CLINICAL_MODALITIES.map((mod, i) => {
+            const r = modalityResults[mod.id]
+            return (
+              <div
+                key={mod.id}
+                className="table-row-hover flex items-center gap-3 px-3.5 py-2.5"
+                style={i > 0 ? { borderTop: '1px solid var(--border-soft)' } : undefined}
+              >
+                <mod.icon className="w-4 h-4 text-[var(--text-faint)] flex-shrink-0" />
+                <div className="w-36 flex-shrink-0">
+                  <p className="text-[12px]">{mod.label}</p>
+                  <p className="text-[9.5px] font-mono text-[var(--text-faint)]">{mod.hint}</p>
+                </div>
+                <div className="flex-1 min-w-0 text-[11px] text-[var(--text-muted)] truncate">
+                  {r?.error ? (
+                    <span className="text-[var(--bad)]">{r.error}</span>
+                  ) : r?.success ? (
+                    <ModalityPreview modality={mod.id} result={r} />
+                  ) : (
+                    <span className="text-[var(--text-faint)]">—</span>
+                  )}
+                </div>
+                {r?.success && r?.inference_time_ms && (
+                  <span className="font-mono text-[10px] text-[var(--text-faint)]">{r.inference_time_ms.toFixed(0)} ms</span>
+                )}
+                {r?.success && <span className="badge badge-success flex-shrink-0">done</span>}
+                <button
+                  onClick={() => onOpenView(mod.id as View)}
+                  className="btn-secondary flex-shrink-0"
+                >
+                  {r?.success ? 'open' : 'analyze'}
+                </button>
+              </div>
+            )
+          })}
+        </div>
+
         {/* fusion row */}
         <div className="flex items-center gap-3 px-3.5 py-2.5" style={{ borderTop: '1px solid var(--border-soft)' }}>
           <Layers className="w-4 h-4 text-[var(--text-faint)] flex-shrink-0" />
@@ -916,6 +1096,56 @@ function ModalityPreview({ modality, result }: { modality: string; result: Modal
           {r.pattern}
           {r.gold_stage && <span className="font-mono text-[var(--text-faint)]"> · {r.gold_stage}</span>}
           <span className="font-mono text-[var(--text-faint)]"> · fev1/fvc {r.fev1_fvc_ratio?.toFixed(2)}</span>
+        </span>
+      )
+    case 'ct_emphysema':
+      return (
+        <span>
+          {r.pattern ?? '—'}
+          {r.severity_label && <span className="font-mono text-[var(--text-faint)]"> · {r.severity_label}</span>}
+        </span>
+      )
+    case 'ct_quant':
+      return (
+        <span>
+          <span className="font-mono">{r.lung_volume_ml?.toFixed(0)} ml</span>
+          <span className="font-mono text-[var(--text-faint)]"> · lav {r.lav_percent?.toFixed(1)}%</span>
+          <span className="font-mono text-[var(--text-faint)]"> · gg {r.gg_percent?.toFixed(1)}%</span>
+        </span>
+      )
+    case 'sleep_staging':
+      return (
+        <span>
+          {r.stage
+            ? `${r.stage_label ?? r.stage}`
+            : `efficiency ${r.summary?.sleep_efficiency_percent?.toFixed(1)}%`}
+          {r.summary?.total_sleep_time_minutes != null && (
+            <span className="font-mono text-[var(--text-faint)]"> · {r.summary.total_sleep_time_minutes.toFixed(0)} min asleep</span>
+          )}
+        </span>
+      )
+    case 'adherence':
+      return (
+        <span>
+          {r.adherence_status ?? '—'}
+          <span className="font-mono text-[var(--text-faint)]">
+            {' '}· {r.doses_taken ?? 0}/{r.doses_detected ?? 0} doses
+          </span>
+          {r.mean_peak_flow_lpm != null && (
+            <span className="font-mono text-[var(--text-faint)]"> · {r.mean_peak_flow_lpm.toFixed(0)} L/min</span>
+          )}
+        </span>
+      )
+    case 'prognostication':
+      return (
+        <span>
+          <span className="font-mono">{r.risk_band ?? '—'} risk</span>
+          <span className="font-mono text-[var(--text-faint)]"> · score {r.risk_score?.toFixed(3)}</span>
+          {r.survival_probability?.['1_year'] != null && (
+            <span className="font-mono text-[var(--text-faint)]">
+              {' '}· 1 y {Math.round(r.survival_probability['1_year'] * 100)}%
+            </span>
+          )}
         </span>
       )
     default:
