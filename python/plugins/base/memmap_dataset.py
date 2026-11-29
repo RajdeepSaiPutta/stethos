@@ -224,12 +224,22 @@ class MemmapWriter:
         mode: str = "w+",
         shape_hint: Optional[Tuple[int, ...]] = None,
         total_elements: Optional[int] = None,
+        index_path: Optional[Path | str] = None,
     ):
         self.data_path = Path(data_path)
         self.data_path.parent.mkdir(parents=True, exist_ok=True)
         self.dtype = np.dtype(dtype)
-        self.index_path = self.data_path.with_name(
-            self.data_path.name.replace("_data.npy", "_index.json")
+        # The index normally sits next to the data with the ``_data`` part of
+        # the name replaced by ``_index``. A corpus that keeps more than one
+        # array per split (for example a second label array) has to say
+        # where its index goes, otherwise the index would overwrite the
+        # data file.
+        self.index_path = (
+            Path(index_path)
+            if index_path is not None
+            else self.data_path.with_name(
+                self.data_path.name.replace("_data.npy", "_index.json")
+            )
         )
         self.entries: List[MemmapIndexEntry] = []
         self._offset = 0

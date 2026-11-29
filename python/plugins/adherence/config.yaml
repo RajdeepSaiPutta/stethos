@@ -1,0 +1,45 @@
+# Training configuration for the inhaler adherence **event** model.
+#
+# The model is a compact 2-D CNN over a 64 x 128 log-mel spectrogram that
+# recognises the four events of an inhaler session: background, actuation,
+# inhalation and exhalation. There is no openly licensed pretrained backbone
+# for inhaler sounds, so it is trained from scratch - about 280 k
+# parameters, far below the 5 M budget.
+#
+# The corpus is small (about 700 training windows from five subjects), so
+# the batch size is 32 and the learning rate is modest.
+
+model_name: adherence_events
+epochs: 120
+batch_size: 32
+grad_accum: 1
+grad_checkpoint: false
+precision: fp16
+
+optimizer: adamw
+lr: 0.001
+weight_decay: 0.0001
+scheduler: cosine_warmup
+warmup_epochs: 5
+min_lr: 0.00001
+
+early_stopping_patience: 20
+early_stopping_min_delta: 0.002
+
+checkpoint_every: 1
+val_every: 1
+max_trainable_params: 5000000
+
+seed: 42
+num_workers: 2
+pin_memory: true
+output_dir: runs
+resume: auto
+log_every: 10
+use_tensorboard: true
+device: auto
+
+# The headline metric is the macro F1 over the four event classes on the
+# held-out subjects.
+metric: val_macro_f1
+metric_mode: max

@@ -1,0 +1,58 @@
+{
+  "name": "adherence_technique",
+  "version": "1",
+  "modality": "inhaler_audio",
+  "task": "Estimates the peak inspiratory flow (L/min) of an inhalation from its sound",
+  "input": {
+    "shape": [
+      65
+    ],
+    "dtype": "float32",
+    "features": [
+      "log of the acoustic envelope peak",
+      "normalised envelope shape resampled to 64 points"
+    ],
+    "envelope": "absolute value of the signal, low-pass filtered below 4 Hz and smoothed over 50 ms"
+  },
+  "outputs": {
+    "log_flow": "natural logarithm of the peak inspiratory flow in L/min"
+  },
+  "output_names": [
+    "log_flow"
+  ],
+  "input_names": [
+    "features"
+  ],
+  "vram_mb": 64,
+  "bands": {
+    "inadequate": [
+      0.0,
+      35.0
+    ],
+    "acceptable": [
+      35.0,
+      60.0
+    ],
+    "optimal": [
+      60.0,
+      Infinity
+    ]
+  },
+  "training": {
+    "dataset": "Inhaler audio and spirometry flow data, Taylor et al. (Zenodo 5016951)",
+    "license": "CC0 1.0",
+    "citation": "Taylor TE, Lacalle Muls H, Costello RW, Reilly RJ. Estimation of inhalation flow profile using audio-based methods to assess inhaler medication adherence. PLOS ONE 13(1):e0191330, 2018.",
+    "split": "by participant (14 train / 3 validation / 3 test participants)",
+    "best_metric": 12.641557520086115,
+    "epochs_completed": 59,
+    "config_hash": "21d92614808493ec",
+    "git_commit": "5ce5b3860ed94c19ca6f13ac9ddddaa9c2783a34"
+  },
+  "limitations": [
+    "The absolute flow estimate depends on the microphone gain of the device; a single reference inhalation on the patient's own device is needed to calibrate it (the plugin exposes that correction).",
+    "Twenty healthy adults performed the reference inhalations, so the model has not seen patients with airflow limitation.",
+    "Only one placebo Ellipta dry-powder inhaler was recorded."
+  ],
+  "exported_at": "2026-11-29T03:57:40+00:00",
+  "format": "onnx"
+}

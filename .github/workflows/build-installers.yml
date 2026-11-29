@@ -82,15 +82,35 @@ jobs:
             sudo apt-get update && sudo apt-get install -y wget gnupg2
             wget -qO - https://repo.radeon.com/rocm/rocm.gpg.key | sudo gpg --dearmor -o /usr/share/keyrings/rocm.gpg
             echo "deb [arch=amd64 signed-by=/usr/share/keyrings/rocm.gpg] https://repo.radeon.com/rocm/apt/6.1 jammy main" | sudo tee /etc/apt/sources.list.d/rocm.list
+            # Ubuntu jammy ships ROCm 5.x in its own archive (rocminfo
+            # 5.0.0-1, rocm-cmake 5.0.0-1). Those version numbers are
+            # *higher* than AMD's 6.1 ones (1.0.0.60100-82~22.04), so apt
+            # prefers the Ubuntu copies and the strict pins inside
+            # rocm-utils ("rocminfo (= 1.0.0.60100-82~22.04)") can no
+            # longer be satisfied. Pin the AMD repo for the ROCm packages.
+            # (printf instead of a heredoc: a heredoc body would have to sit
+            # at column 0, which is not valid inside a YAML block scalar.)
+            printf '%s\n' \
+              'Package: rocminfo rocm-cmake rocm-utils rocm-core rocm-device-libs comgr rocm-llvm hipcc rocblas rocsparse rocsolver rocrand rocfft hipblas hipsparse hipfft rccl rocm-smi-lib roctracer miopen-hip hip-runtime-amd hsa-rocr' \
+              'Pin: origin repo.radeon.com' \
+              'Pin-Priority: 1001' \
+              | sudo tee /etc/apt/preferences.d/rocm > /dev/null
             sudo apt-get update
-            # Runtime only: the PyTorch ROCm wheel and onnxruntime-rocm link
-            # against these. `rocm-dev` is not needed - it only adds the HIP
+            # Runtime only - this is exactly the set of shared objects that
+            # onnxruntime-rocm's provider library links against:
+            #   libamdhip64.so.7   -> hip-runtime-amd
+            #   libhsa-runtime64   -> hsa-rocr
+            #   libhipblas.so.3    -> hipblas
+            #   libhipfft.so.0     -> hipfft
+            #   librocm_smi64.so.1 -> rocm-smi-lib
+            #   libroctracer64.so.4-> roctracer
+            #   libMIOpen.so.1     -> miopen-hip
+            # `rocm-dev` is deliberately NOT installed: it only adds the HIP
             # compiler toolchain, which would add gigabytes to the build.
             sudo apt-get install -y --no-install-recommends \
-              hip-runtime-amd hsa-rocr rocm-core rocm-smi-lib rocm-utils \
-              comgr rocm-device-libs \
-              rocblas rocsparse rocsolver rocrand rocfft \
-              hipblas hipsparse hipfft rccl
+              hip-runtime-amd hsa-rocr rocm-core rocm-device-libs comgr \
+              hipblas hipsparse hipfft rocm-smi-lib roctracer miopen-hip \
+              rocblas rocsparse rocsolver rocrand rocfft rccl
             ROCM_DIR="$(ls -d /opt/rocm-* 2>/dev/null | head -1 || true)"
             if [ -n "$ROCM_DIR" ]; then
               echo "export PATH=${ROCM_DIR}/bin:$PATH" >> $GITHUB_ENV
@@ -118,8 +138,15 @@ jobs:
             python -m pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu121
             REQ="requirements-sidecar-cuda.txt"
           elif [ "${{ matrix.rocm }}" = "true" ]; then
-            echo "Installing ROCm torch..."
-            python -m pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/rocm6.1
+            # The ROCm build uses the CPU torch wheel on purpose: every
+            # shipped model runs through ONNX Runtime's ROCm execution
+            # provider, and the ROCm torch wheel adds ~3 GB to the runner
+            # disk (it bundles its own copy of the ROCm libraries) for the
+            # handful of legacy .pt models that are being converted to ONNX
+            # anyway (W8-13). The AMD runtime itself is installed above and
+            # shipped inside the bundle.
+            echo "Installing CPU torch (ONNX Runtime provides the ROCm EP)..."
+            python -m pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cpu
             REQ="requirements-sidecar-rocm.txt"
           else
             echo "Installing CPU torch..."

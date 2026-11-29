@@ -1,0 +1,45 @@
+# Training configuration for the inhaler **technique** model.
+#
+# The model predicts the peak inspiratory flow (L/min) of an inhalation
+# from the acoustic envelope of the recording - the audio-based flow
+# estimation method of Taylor et al. (PLOS ONE 2018). It is a tiny MLP
+# (about 2 k parameters) over 65 features: the logarithm of the envelope
+# peak plus the normalised envelope shape.
+#
+# The corpus is small (203 training inhalations from 14 participants), so
+# the batch size is 32 and the model is heavily regularised.
+
+model_name: adherence_technique
+epochs: 200
+batch_size: 32
+grad_accum: 1
+grad_checkpoint: false
+precision: fp16
+
+optimizer: adamw
+lr: 0.003
+weight_decay: 0.0005
+scheduler: cosine_warmup
+warmup_epochs: 10
+min_lr: 0.00001
+
+early_stopping_patience: 40
+early_stopping_min_delta: 0.5
+
+checkpoint_every: 1
+val_every: 1
+max_trainable_params: 5000000
+
+seed: 42
+num_workers: 2
+pin_memory: true
+output_dir: runs
+resume: auto
+log_every: 5
+use_tensorboard: true
+device: auto
+
+# The headline metric is the mean absolute error of the predicted peak
+# inspiratory flow, in litres per minute.
+metric: val_mae_lpm
+metric_mode: min

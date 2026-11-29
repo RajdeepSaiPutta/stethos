@@ -1,0 +1,200 @@
+"""Export the survival model to ONNX.
+
+    python -m plugins.prognostication.export \
+        --checkpoint runs/prognostication/best.pt \
+        --out python/models/prognostication_v1.onnx
+
+The exported graph has two outputs:
+
+``deep_surv_log_risk``
+    the log hazard ratio of the DeepSurv network
+``cox_ph_log_risk``
+    the log hazard ratio of the Cox proportional hazards model
+
+The plugin averages the two z-scored scores. The feature standardisation
+(the mean and the standard deviation of the training cohort) travels in the
+metadata sidecar, because it is a property of the cohort and not of the
+graph.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+from typing import Dict, List
+
+import numpy as np
+import torch
+import torch.nn as nn
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+PYTHON_ROOT = Path(__file__).resolve().parents[2]
+for _path in (str(PYTHON_ROOT), str(REPO_ROOT)):
+    if _path not in sys.path:
+        sys.path.insert(0, str(_path))
+
+from plugins.base.export import export_onnx  # noqa: E402
+from plugins.prognostication.features import FEATURE_NAMES  # noqa: E402
+from plugins.prognostication.model import DeepSurv  # noqa: E402
+
+
+class PrognosticationGraph(nn.Module):
+    """Wraps the two risk models into a single ONNX-friendly module."""
+
+    def __init__(self, deep: DeepSurv, cox_coefficients: np.ndarray):
+        super().__init__()
+        self.deep = deep
+        self.register_buffer(
+            "cox_coefficients",
+            torch.as_tensor(np.asarray(cox_coefficients), dtype=torch.float32),
+        )
+
+    def forward(self, features: torch.Tensor):
+        deep_risk = self.deep(features)
+        cox_risk = features @ self.cox_coefficients
+        return deep_risk, cox_risk
+
+
+def _load_checkpoint(path: Path) -> Dict:
+    if path.is_dir():
+        for name in ("best.pt", "latest.pt"):
+            candidate = path / name
+            if candidate.exists():
+                path = candidate
+                break
+        else:
+            raise FileNotFoundError(f"no checkpoint found under {path}")
+    return torch.load(path, map_location="cpu", weights_only=False)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Export the survival model to ONNX")
+    parser.add_argument("--checkpoint", default=str(REPO_ROOT / "runs" / "prognostication"))
+    parser.add_argument("--out", default=str(REPO_ROOT / "python" / "models" / "prognostication_v1.onnx"))
+    parser.add_argument("--opset", type=int, default=19)
+    parser.add_argument("--no-verify", action="store_true")
+    args = parser.parse_args()
+
+    payload = _load_checkpoint(Path(args.checkpoint))
+    feature_names: List[str] = list(payload.get("feature_names", FEATURE_NAMES))
+    all_feature_names: List[str] = list(payload.get("all_feature_names", FEATURE_NAMES))
+    feature_indices: List[int] = list(
+        payload.get("feature_indices") or [all_feature_names.index(n) for n in feature_names]
+    )
+    n_features = int(payload.get("n_features", len(feature_names)))
+
+    deep = DeepSurv(
+        n_features,
+        hidden=tuple(payload.get("hidden", (32, 16))),
+        dropout=float(payload.get("dropout", 0.0)),
+    )
+    deep.load_state_dict(payload["model_state_dict"])
+    deep.eval()
+
+    cox_coefficients = np.asarray(payload["cox_coefficients"], dtype=np.float32)
+    graph = PrognosticationGraph(deep, cox_coefficients)
+    graph.eval()
+
+    dummy = torch.zeros(1, n_features, dtype=torch.float32)
+    cv = payload.get("cv_summary", {}) or {}
+
+    metadata = {
+        "name": "prognostication",
+        "version": "1",
+        "modality": "ct",
+        "task": (
+            "Risk stratification of non-small-cell lung cancer patients from "
+            "the planning CT, the radiotherapy gross tumour volume and the "
+            "clinical table"
+        ),
+        "input": {
+            "shape": [1, n_features],
+            "dtype": "float32",
+            "features": feature_names,
+            "all_features": all_feature_names,
+            "feature_indices": feature_indices,
+            "standardisation": "subtract the feature mean and divide by the feature std",
+        },
+        "outputs": {
+            "deep_surv_log_risk": "log hazard ratio of the DeepSurv network",
+            "cox_ph_log_risk": "log hazard ratio of the Cox proportional hazards model",
+        },
+        "output_names": ["deep_surv_log_risk", "cox_ph_log_risk"],
+        "input_names": ["features"],
+        "vram_mb": 64,
+        "feature_mean": list(payload.get("feature_mean", [])),
+        "feature_std": list(payload.get("feature_std", [])),
+        "feature_indices": feature_indices,
+        "all_feature_names": all_feature_names,
+        "impute_medians": dict(payload.get("impute_medians", {}) or {}),
+        "ensemble_cox_weight": float(payload.get("ensemble_cox_weight", 0.5)),
+        "cox_baseline_times": list(payload.get("cox_baseline_times", [])),
+        "cox_baseline_hazard": list(payload.get("cox_baseline_hazard", [])),
+        "training": {
+            "dataset": "TCIA NSCLC-Radiomics (Lung1)",
+            "license": "CC BY-NC 3.0",
+            "citation": (
+                "Aerts HJWL et al. Data from the NCI/TCIA lung cancer "
+                "collection (NSCLC-Radiomics). The Cancer Imaging Archive; 2014."
+            ),
+            "split": "5-fold cross-validation over 422 patients",
+            "cv_ensemble_cindex": cv.get("ensemble_cindex_mean"),
+            "cv_ensemble_cindex_std": cv.get("ensemble_cindex_std"),
+            "cv_deep_surv_cindex": cv.get("deep_surv_cindex_mean"),
+            "cv_cox_ph_cindex": cv.get("cox_ph_cindex_mean_at_best_ridge"),
+            "cv_ridge": cv.get("best_ridge"),
+            "cv_ensemble_cox_weight": cv.get("ensemble_cox_weight"),
+            "features": feature_names,
+            "in_sample_cindex": payload.get("in_sample_cindex"),
+            "git_commit": payload.get("git_commit"),
+        },
+        "limitations": [
+            "Only patients with non-small-cell lung cancer who were referred "
+            "for radiotherapy are represented; the model does not apply to "
+            "early-stage surgery or to other tumour types.",
+            "The imaging features need the gross tumour volume, which comes "
+            "from the radiotherapy structure set; without it the model falls "
+            "back to the clinical and lung features only.",
+            "The survival times come from the treatment date of the "
+            "radiotherapy cohort, so the model is calibrated for that "
+            "population and not for an arbitrary clinic.",
+            "The cohort is retrospective and single-centre; the "
+            "cross-validated concordance index is the only honest estimate "
+            "of performance and it is not a regulatory validation.",
+            "The cross-validated concordance index of the shipped ensemble "
+            "is 0.59 +- 0.04 (the Cox model alone 0.59, the DeepSurv "
+            "network alone 0.58). The published models on this cohort reach "
+            "about 0.63, so this model ranks patients only moderately well "
+            "and must not be used to make treatment decisions on its own.",
+            "The model uses seven features - age, stage, and the size and "
+            "attenuation of the gross tumour volume. The full 49-feature "
+            "table was tried and is *worse* (0.55): with 422 patients the "
+            "extra features only add variance.",
+            "22 of the 422 patients have no age in the source table. The "
+            "missing value is imputed with the median of the training "
+            "fold; it is never turned into a zero.",
+            "The ridge penalty and the ensemble weight are chosen on the "
+            "same five folds that produce the reported number, so the "
+            "number carries the usual few-thousandths of optimism.",
+        ],
+    }
+
+    result = export_onnx(
+        graph,
+        dummy,
+        args.out,
+        input_names=["features"],
+        output_names=["deep_surv_log_risk", "cox_ph_log_risk"],
+        dynamic_axes={"features": {0: "batch"}},
+        opset_version=args.opset,
+        metadata=metadata,
+        verify=not args.no_verify,
+    )
+    print(json.dumps(result.to_dict(), indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

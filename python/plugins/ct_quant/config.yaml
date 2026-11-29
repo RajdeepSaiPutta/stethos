@@ -1,0 +1,47 @@
+# Training configuration for the CT quantitative model.
+#
+# The model is a frozen R3D-18 encoder with a small dense decoder that
+# predicts the lung mask, the local lung attenuation (mean HU per block) and
+# an auxiliary four-class tissue map. The encoder runs under no_grad, so no
+# activations are stored for it and the backward pass never reaches it - only
+# the decoder (~480 k parameters) is trained. That keeps the 12 GB card
+# comfortable even at 96^3 patches.
+#
+# Batch size 1 + gradient accumulation 16 gives an effective batch of 16
+# without ever holding 16 3D volumes in VRAM.
+
+model_name: ct_quant
+epochs: 100
+batch_size: 1
+grad_accum: 16
+grad_checkpoint: false
+precision: fp16
+
+optimizer: adamw
+lr: 0.0003
+weight_decay: 0.0001
+scheduler: cosine_warmup
+warmup_epochs: 5
+min_lr: 0.00001
+
+early_stopping_patience: 15
+early_stopping_min_delta: 0.002
+
+checkpoint_every: 1
+val_every: 1
+max_trainable_params: 5000000
+
+seed: 42
+num_workers: 4
+pin_memory: true
+output_dir: runs
+resume: auto
+log_every: 20
+use_tensorboard: true
+device: auto
+
+# The headline metric: the macro Dice over the four parenchymal tissue
+# classes, read off the predicted attenuation with the clinical HU
+# thresholds. The HU error (val_hu_mae) is logged alongside it.
+metric: val_tissue_dice
+metric_mode: max

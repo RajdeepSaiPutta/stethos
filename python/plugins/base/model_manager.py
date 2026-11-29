@@ -161,14 +161,23 @@ class ModelManager:
     # -- providers ---------------------------------------------------------
 
     def _providers(self) -> List[Any]:
+        """The execution providers to try, best first.
+
+        ONNX Runtime names the AMD provider ``ROCMExecutionProvider``; the
+        ROCm build of the sidecar has to ask for it explicitly, otherwise
+        every model would silently fall back to the CPU.
+        """
         try:
             import onnxruntime as ort
         except ImportError:
             return ["CPUExecutionProvider"]
         available = ort.get_available_providers()
         providers: List[Any] = []
-        if self.prefer_cuda and "CUDAExecutionProvider" in available:
-            providers.append(("CUDAExecutionProvider", {"device_id": 0}))
+        if self.prefer_cuda:
+            if "CUDAExecutionProvider" in available:
+                providers.append(("CUDAExecutionProvider", {"device_id": 0}))
+            if "ROCMExecutionProvider" in available:
+                providers.append(("ROCMExecutionProvider", {"device_id": 0}))
         providers.append("CPUExecutionProvider")
         return providers
 

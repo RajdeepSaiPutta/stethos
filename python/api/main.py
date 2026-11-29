@@ -29,6 +29,9 @@ from plugins.fhir_export import export_fhir_from_stethos
 from plugins.uncertainty import create_breath_uq, create_cxr_uq, create_spirometry_uq
 from plugins.ct_emphysema.plugin import register_ct_emphysema_plugin
 from plugins.sleep_staging.plugin import register_sleep_staging_plugin
+from plugins.ct_quant.plugin import register_ct_quant_plugin
+from plugins.adherence.plugin import register_adherence_plugin
+from plugins.prognostication.plugin import register_prognostication_plugin
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -117,7 +120,8 @@ cxr_3d_plugin = create_3d_cxr_plugin(str(MODEL_DIR / "cxr_3d_segmenter.pt") if (
 # a 10 GB budget (see plugins/base/model_manager.py).
 MODEL_MANAGER = ModelManager(MODEL_DIR, vram_budget_gb=10.0, idle_ttl_seconds=300.0)
 
-# CT emphysema / sleep staging (ONNX) - registered only when installed.
+# CT emphysema / sleep staging / CT quantitative analysis (ONNX) - registered
+# only when the model file is installed.
 if MODEL_MANAGER.registry.get("ct_emphysema_v1") is not None:
     register_ct_emphysema_plugin(model_key="ct_emphysema_v1", model_manager=MODEL_MANAGER)
 else:
@@ -127,6 +131,27 @@ if MODEL_MANAGER.registry.get("sleep_staging_v1") is not None:
     register_sleep_staging_plugin(model_key="sleep_staging_v1", model_manager=MODEL_MANAGER)
 else:
     logger.info("sleep_staging_v1 not installed - plugin not registered")
+
+if MODEL_MANAGER.registry.get("ct_quant_v1") is not None:
+    register_ct_quant_plugin(model_key="ct_quant_v1", model_manager=MODEL_MANAGER)
+else:
+    logger.info("ct_quant_v1 not installed - plugin not registered")
+
+if MODEL_MANAGER.registry.get("adherence_v1") is not None:
+    register_adherence_plugin(
+        model_key="adherence_v1",
+        technique_model_key="adherence_technique_v1",
+        model_manager=MODEL_MANAGER,
+    )
+else:
+    logger.info("adherence_v1 not installed - plugin not registered")
+
+if MODEL_MANAGER.registry.get("prognostication_v1") is not None:
+    register_prognostication_plugin(
+        model_key="prognostication_v1", model_manager=MODEL_MANAGER
+    )
+else:
+    logger.info("prognostication_v1 not installed - plugin not registered")
 
 # Register uncertainty quantifiers
 breath_uq = create_breath_uq()

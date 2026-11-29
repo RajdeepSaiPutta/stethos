@@ -72,6 +72,8 @@ def _ort_providers(prefer_cuda: bool = True) -> List[Any]:
     providers: List[Any] = []
     if prefer_cuda and "CUDAExecutionProvider" in available:
         providers.append(("CUDAExecutionProvider", {"device_id": 0}))
+    if prefer_cuda and "ROCMExecutionProvider" in available:
+        providers.append(("ROCMExecutionProvider", {"device_id": 0}))
     providers.append("CPUExecutionProvider")
     return providers
 

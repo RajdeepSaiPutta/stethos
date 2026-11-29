@@ -114,24 +114,39 @@ try:
 except Exception:  # pragma: no cover - build-time convenience only
     pass
 
-# Same idea for ROCm: the AMD runtime lives under /opt/rocm-<version>/lib.
-# The PyTorch ROCm wheel and onnxruntime-rocm link against these shared
-# objects, so they have to travel with the sidecar.
+# Ship the AMD runtime that onnxruntime-rocm links against. The libraries
+# live under /opt/rocm-<version>/lib and have to travel with the sidecar so
+# the installer works on a machine without a system-wide ROCm install.
+# The check is on the directory, not on the torch flavour: the ROCm build of
+# the sidecar may well use the CPU torch wheel (the ONNX models are what run
+# on the GPU), but it still needs these shared objects.
 try:
-    import torch
+    import glob
 
-    if getattr(getattr(torch, "version", None), "hip", None):
-        import glob
-
-        for rocm_root in sorted(glob.glob("/opt/rocm-*")):
-            lib_dir = Path(rocm_root) / "lib"
-            if not lib_dir.is_dir():
+    for rocm_root in sorted(glob.glob("/opt/rocm-*")):
+        lib_dir = Path(rocm_root) / "lib"
+        if not lib_dir.is_dir():
+            continue
+        for so in sorted(lib_dir.glob("*.so*")):
+            if so.is_symlink() or not so.is_file():
                 continue
-            for so in sorted(lib_dir.glob("*.so*")):
-                if so.is_symlink() or not so.is_file():
-                    continue
-                binaries.append((str(so), "rocm/lib"))
+            binaries.append((str(so), "rocm/lib"))
 except Exception:  # pragma: no cover - build-time convenience only
+    pass
+
+# The ROCm execution provider is a separate shared object inside the
+# onnxruntime package; PyInstaller's hook does not always pick it up.
+try:
+    import onnxruntime  # noqa: F401
+
+    import onnxruntime.capi as _capi
+
+    _capi_dir = Path(_capi.__file__).resolve().parent
+    for _provider in _capi_dir.glob("libonnxruntime_providers_rocm.so*"):
+        if _provider.is_symlink() or not _provider.is_file():
+            continue
+        binaries.append((str(_provider), "onnxruntime/capi"))
+except Exception:  # pragma: no cover - CPU-only build
     pass
 
 a = Analysis(

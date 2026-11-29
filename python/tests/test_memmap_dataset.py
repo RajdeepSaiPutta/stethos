@@ -49,6 +49,32 @@ def test_write_and_read_roundtrip(tmp_path):
     assert float(item["sample"].mean()) == pytest.approx(0.0, abs=1e-3)
 
 
+def test_second_array_needs_an_explicit_index_path(tmp_path):
+    """A corpus with a second array must not overwrite it with its index.
+
+    The default index name is derived from ``<split>_data.npy``; an array
+    called ``<split>_labels.npy`` would otherwise get its own index written
+    on top of it.
+    """
+    data_path = tmp_path / "train_data.npy"
+    labels_path = tmp_path / "train_labels.npy"
+    labels_index = tmp_path / "train_labels_index.json"
+
+    with MemmapWriter(data_path, dtype=np.float16) as writer:
+        writer.add(np.zeros((2, 2, 2), dtype=np.float32))
+    with MemmapWriter(
+        labels_path, dtype=np.uint8, index_path=labels_index
+    ) as writer:
+        writer.add(np.ones((2, 2, 2), dtype=np.uint8))
+
+    assert labels_path.exists()
+    assert labels_index.exists()
+    # The label array is still a readable memmap, not a JSON index.
+    labels = MemmapDataset(labels_path, labels_index, dtype=np.uint8)
+    assert len(labels) == 1
+    assert int(labels[0]["sample"].sum()) == 8
+
+
 def test_index_is_consistent_with_memmap(tmp_path):
     data_path = _write_corpus(tmp_path)
     entries = load_index(data_path.with_name("train_index.json"))

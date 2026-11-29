@@ -209,6 +209,60 @@ DATASETS: Dict[str, DatasetSpec] = {
         extract=True,
         approx_gb=3.3,
     ),
+    "dpi_watch": DatasetSpec(
+        name="dpi_watch",
+        description=(
+            "DPI-Watch: an inhaler sound dataset. 71 recordings (44.1 kHz) of "
+            "dry-powder-inhaler use from 7 adults, manually segmented into "
+            "actuation, inhalation and exhalation events, including technique "
+            "errors (missed actuation, weak or short inhalation). Used for "
+            "the inhaler adherence and technique model."
+        ),
+        modality="adherence",
+        license="Creative Commons Attribution 4.0 International (CC BY 4.0)",
+        citation=(
+            "Shariat Panah D, Franciosi A, McCarthy C, Hines A. DPI-Watch: An "
+            "Inhaler Sound Dataset. Zenodo; 2025. "
+            "https://doi.org/10.5281/zenodo.15221786"
+        ),
+        urls=[
+            "https://zenodo.org/api/records/15221786/files/DPI-Watch.zip/content",
+        ],
+        filenames={
+            "https://zenodo.org/api/records/15221786/files/DPI-Watch.zip/content": (
+                "DPI-Watch.zip"
+            ),
+        },
+        extract=True,
+        approx_gb=0.21,
+    ),
+    "inhaler_flow": DatasetSpec(
+        name="inhaler_flow",
+        description=(
+            "Inhaler audio and flow data from 20 healthy participants doing 15 "
+            "inhalations each through a placebo Ellipta DPI at five different "
+            "inspiratory flow rates. Each record carries the participant, the "
+            "flow-rate group, the spirometry flow signal and the acoustic "
+            "envelope - the reference for inhaler technique quality."
+        ),
+        modality="adherence",
+        license="CC0 1.0 Universal (public domain dedication)",
+        citation=(
+            "Taylor TE, Lacalle Muls H, Costello RW, Reilly RJ. Estimation of "
+            "inhalation flow profile using audio-based methods to assess "
+            "inhaler medication adherence. PLOS ONE 13(1):e0191330, 2018."
+        ),
+        urls=[
+            "https://zenodo.org/api/records/5016951/files/TAYLOR_INHALER_AUDIO_FLOW_DATA.mat/content",
+        ],
+        filenames={
+            "https://zenodo.org/api/records/5016951/files/TAYLOR_INHALER_AUDIO_FLOW_DATA.mat/content": (
+                "TAYLOR_INHALER_AUDIO_FLOW_DATA.mat"
+            ),
+        },
+        extract=False,
+        approx_gb=0.47,
+    ),
     "backbones": DatasetSpec(
         name="backbones",
         description=(

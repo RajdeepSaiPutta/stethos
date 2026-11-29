@@ -1,0 +1,29 @@
+# Prognostication (NSCLC survival) - training configuration
+#
+# The corpus is the feature table built by scripts/prepare_prognostication.py
+# from the TCIA NSCLC-Radiomics (Lung1) cohort.
+
+model:
+  name: prognostication
+  version: "1"
+  architecture: deep_surv
+  hidden: [32, 16]
+  dropout: 0.2
+  n_features: 22
+
+data:
+  corpus: data/processed/prognostication/features.csv
+  n_folds: 5
+  split: patient_wise
+
+training:
+  epochs: 300
+  learning_rate: 0.01
+  weight_decay: 0.001
+  batch_size: 64
+  ridge: 1.0
+  seed: 42
+
+metrics:
+  primary: c_index
+  target: 0.70

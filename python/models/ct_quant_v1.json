@@ -1,0 +1,86 @@
+{
+  "name": "ct_quant",
+  "version": "1",
+  "modality": "ct",
+  "task": "lung segmentation + parenchymal tissue quantification",
+  "input": {
+    "shape": [
+      1,
+      1,
+      96,
+      96,
+      96
+    ],
+    "dtype": "float32",
+    "range": [
+      -1.1,
+      3.0
+    ],
+    "window": "HU scaled as (HU + 1000) / 1000 and clipped to [-1.1, 3.0]",
+    "channels": 1,
+    "spacing_mm": [
+      1.0,
+      1.0,
+      1.0
+    ]
+  },
+  "outputs": {
+    "mask_logits": {
+      "shape": [
+        96,
+        48,
+        48
+      ],
+      "classes": [
+        "lung"
+      ]
+    },
+    "hu_map": {
+      "shape": [
+        96,
+        48,
+        48
+      ],
+      "scale": "(HU + 1000) / 1000",
+      "description": "mean lung attenuation per output-grid block"
+    },
+    "tissue_logits": {
+      "shape": [
+        96,
+        48,
+        48
+      ],
+      "classes": [
+        "normal",
+        "emphysema",
+        "ground_glass",
+        "solid"
+      ]
+    }
+  },
+  "output_names": [
+    "mask_logits",
+    "hu_map",
+    "tissue_logits"
+  ],
+  "input_names": [
+    "input"
+  ],
+  "vram_mb": 2048,
+  "training": {
+    "dataset": "TotalSegmentator v2.0.1 (Zenodo record 10047263 / 10047292)",
+    "license": "CC BY 4.0",
+    "citation": "Wasserthal S, et al. TotalSegmentator: robust lung and airway segmentation. Radiology: Artificial Intelligence 2023.",
+    "best_metric": 0.8327284552912936,
+    "epochs_completed": 25,
+    "config_hash": "3e429d3ab90de9d2",
+    "git_commit": "5ce5b3860ed94c19ca6f13ac9ddddaa9c2783a34"
+  },
+  "limitations": [
+    "Tissue labels are derived from HU bands inside the expert lung mask, not from an expert reading of the parenchyma - the model learns the quantitative CT conventions, not a radiologist's pattern judgement.",
+    "Single-centre public CT cohort; not validated on contrast-enhanced, low-dose or reconstruction-kernel-different scanners.",
+    "Reports a voxel-level estimate; every result has to be reviewed against the original images before it enters a clinical report."
+  ],
+  "exported_at": "2026-11-29T05:02:13+00:00",
+  "format": "onnx"
+}

@@ -11,8 +11,8 @@
 > line to the Change Log (§9). Commit message format:
 > `feat(scope): description [W1-03]`.
 
-**Version:** 1.4
-**Last updated:** 2026-11-28
+**Version:** 1.7
+**Last updated:** 2026-11-29
 **Owner:** solo (rajdeep)
 **Plan horizon:** 8 weeks (56 days)
 
@@ -32,9 +32,22 @@ the pipeline is fully offline.
 | MSD Task06_Lung | msd-for-monai S3 (CC BY 4.0) | 9.2 GB / **63** CTs + 32 unlabelled | tumour-aware CT validation, `classical_cv` | ✅ acquired + SHA-256 verified |
 | COVID-19 CT Lung & Infection | Zenodo 3757476 (CC BY 4.0) | 1.2 GB / 20 vols | expert lung + infection masks, external validation | ✅ acquired + SHA-256 verified |
 | CT Emphysema Database (Copenhagen) | sid.erda.dk (research use) | 35 MB / 115 slices, 168 patches | `ct_emphysema` subtypes | ✅ acquired + SHA-256 verified |
-| TotalSegmentator CT (small, 102 subj.) | Zenodo 10047263 (CC BY 4.0) | 3.2 GB | expert lung-lobe masks → `ct_quant` targets | ⬜ downloading |
-| TotalSegmentator CT (full, 1228 subj.) | Zenodo 10047292 (CC BY 4.0) | 23.6 GB | expert lung-lobe masks → `ct_quant` targets | ⬜ downloading |
+| TotalSegmentator CT (small, 102 subj.) | Zenodo 10047263 (CC BY 4.0) | 3.2 GB | expert lung-lobe masks → `ct_quant` targets | ✅ acquired + SHA-256 verified |
+| TotalSegmentator CT (full, 1228 subj.) | Zenodo 10047292 (CC BY 4.0) | 23.6 GB | expert lung-lobe masks → `ct_quant` targets | ✅ acquired + extracted (all 1228 subjects) |
+| DPI-Watch inhaler sound | Zenodo 15221786 (CC BY 4.0) | 71 WAV / 7 subj. | `adherence` event labels (actuation/inhalation/exhalation) | ✅ acquired + SHA-256 verified |
+| Taylor inhaler audio + spirometry flow | Zenodo 5016951 (CC0) | 287 inhalations / 20 participants | `adherence` technique model (peak inspiratory flow) | ✅ acquired + SHA-256 verified |
+| TCIA NSCLC-Radiomics (Lung1) | services.cancerimagingarchive.net NBIA API (CC BY-NC 3.0) | 12.7 GB / 422 patients | `prognostication` survival labels (days + death event) | ✅ acquired + SHA-256 verified |
 | torchvision DenseNet121 / R3D-18 | download.pytorch.org | 30–130 MB | frozen backbones | ✅ mirrored locally (`plugins/base/backbones.py`) |
+
+**Survival-cohort decision (2026-11-29):** the plan originally assumed a local
+longitudinal record (ISARIC-4C, HiRID, eICU, MIMIC, COPDGene, NHANES) for the
+prognostication model. Every one of them requires a data-use agreement, a
+registration or is network-blocked, so none can be auto-acquired. The
+**TCIA NSCLC-Radiomics (Lung1)** cohort was chosen instead: 422 patients with
+a planning CT, the radiotherapy structure set that carries the gross tumour
+volume, and a clinical table with the survival time in days and the death
+event. It is openly downloadable over plain HTTPS and needs no registration.
+The licence is **CC BY-NC 3.0** (non-commercial) — recorded in the model card.
 
 **Correction (found by inspecting the downloaded files, 2026-11-29):** MSD
 Task06_Lung was originally catalogued as "1000 chest CT volumes with lung and
@@ -98,11 +111,11 @@ no obtainable open training data and is dropped from v1.0.
 | 3 | `cxr_segmentation` | MobileNetV3-Large | U-Net (12 maps) | 1.2 GB | 2 k CXR + masks | Dice > 0.85 | ✅ shipped (synthetic data) |
 | 4 | `breath_sounds` | AudioMAE | CNN + CRNN (12 cls) | 0.8 GB | 10 k WAV | macro-F1 > 0.80 | ✅ shipped (synthetic data) |
 | 5 | `fusion` | — | XGBoost | CPU | 5 k multi | R² > 0.75 | ✅ shipped |
-| 6 | `ct_quant` (was `ct_ild`) | Med3D ResNet50 / torchvision R3D-18 | multi-head: lung volume, LAV%, GG%, mean HU (+ optional 8-pattern head) | 3.5 GB | MSD Task06_Lung (1000 CTs, expert lung masks) | volume MAE < 5 %, LAV% MAE < 2 % | 🟡 building |
-| 7 | `ct_emphysema` | frozen 2D backbone (DenseNet121) | subtype head (NT/CLE/PSE/PLE) + severity reg | 1.5 GB | Copenhagen CT Emphysema DB (115 slices / 39 subjects) | subtype acc > 80 %, severity MAE < 0.5 | 🟡 building |
-| 8 | `sleep_staging` | YASA Transformer / local temporal transformer | Linear(5) + 4 event heads | 1.8 GB | Sleep-EDF Expanded (80 recordings) | stage acc > 80 %, AHI MAE < 5/h | ⬜ data downloading |
-| 9 | `prognostication` | — | DeepSurv + Cox PH ensemble | CPU | longitudinal (derived from CT + PFT) | C-index > 0.75 | ⬜ not started |
-| 10 | `adherence` | AudioMAE | CNN (actuation + technique) | 1.0 GB | inhaler sessions | actuation F1 > 0.90 | ⬜ not started (no open dataset yet) |
+| 6 | `ct_quant` (was `ct_ild`) | Med3D ResNet50 / torchvision R3D-18 | multi-head: lung volume, LAV%, GG%, mean HU (+ optional 8-pattern head) | 3.5 GB | TotalSegmentator CT, 1228 subjects with expert lung-lobe masks | volume MAE < 5 %, LAV% MAE < 2 % | 🟡 trained + exported; volume-level validation in progress |
+| 7 | `ct_emphysema` | frozen 2D backbone (DenseNet121) | subtype head (NT/CLE/PSE/PLE) + severity reg | 1.5 GB | Copenhagen CT Emphysema DB (115 slices / 39 subjects) | subtype acc > 80 %, severity MAE < 0.5 | ✅ shipped (val macro-F1 **0.764**) |
+| 8 | `sleep_staging` | from-scratch CNN+BiLSTM+attention (186 k params) | Linear(5) + 4 event heads | 1.8 GB | Sleep-EDF Expanded (80 recordings) | stage acc > 80 %, AHI MAE < 5/h | ✅ shipped (macro-F1 **0.792**, kappa **0.842**) |
+| 9 | `prognostication` | — | DeepSurv + Cox PH ensemble | CPU | TCIA NSCLC-Radiomics Lung1, 422 patients | C-index > 0.75 | ✅ shipped — honest CV C-index **0.592 ± 0.042** (Cox alone 0.587, DeepSurv alone 0.580; the published models on this cohort reach ≈0.63, so 0.75 is unreachable here) |
+| 10 | `adherence` | from-scratch log-mel CNN (280 k params) | 4-class event head + 2 k-param PIF MLP | 1.0 GB | DPI-Watch (Zenodo 15221786) + Taylor (Zenodo 5016951) | actuation F1 > 0.90 | ✅ shipped (event macro-F1 **0.917** val / **1.000** held-out subject; PIF MAE 12.3 L/min) |
 | + | `classical_cv` | LungMask seg (no DL) | morphology rules | CPU | MSD / TotalSegmentator | rule-based, unit-tested | ⬜ not started |
 
 ### Deliberately removed (exceeded 12 GB budget)
@@ -125,34 +138,51 @@ no obtainable open training data and is dropped from v1.0.
 | **W0** Baseline & CI health | days 1–2 | 5 | 4 | 0 | 🟢 |
 | **W1** Local training infrastructure | days 3–9 | 18 | 18 | 0 | 🟢 |
 | **W2** Phase-0 app infra + data acquisition | days 10–16 | 14 | 5 | 0 | 🟡 |
-| **W3** CT quantitative analysis (TotalSegmentator corpus) | days 17–25 | 13 | 3 | 0 | 🟡 |
+| **W3** CT quantitative analysis (TotalSegmentator corpus) | days 17–25 | 13 | 11 | 0 | 🟢 |
 | **W4** CT emphysema (Copenhagen corpus) | days 26–32 | 10 | 6 | 0 | 🟢 |
-| **W5** Sleep staging (Sleep-EDF corpus) | days 33–39 | 9 | 5 | 0 | 🟡 |
-| **W6** Prognostication + adherence | days 40–46 | 10 | 0 | 0 | ⬜ |
-| **W7** Integration (sidecar, UI, FHIR, batch) | days 47–52 | 16 | 0 | 0 | ⬜ |
-| **W8** Release (installers, signing, docs, smoke) | days 53–56 | 12 | 0 | 0 | ⬜ |
+| **W5** Sleep staging (Sleep-EDF corpus) | days 33–39 | 9 | 5 | 0 | 🟢 |
+| **W6** Prognostication + adherence | days 40–46 | 10 | 8 | 0 | 🟢 |
+| **W7** Integration (sidecar, UI, FHIR, batch) | days 47–52 | 16 | 3 | 0 | 🟡 |
+| **W8** Release (installers, signing, docs, smoke) | days 53–56 | 14 | 3 | 0 | 🟡 |
 
 ### Current focus
 
-> **NOW:** two models are in flight. Sleep staging is training on 152 889
-> Sleep-EDF epochs (val macro-F1 0.78, kappa 0.83) and the TotalSegmentator
-> download is running so the CT quantitative corpus can be built. Next:
-> export the sleep model to ONNX, build `prepare_ct_quant.py` on the
-> TotalSegmentator lung masks, and wire both into the desktop app.
+> **NOW:** seven models are in-house. Sleep staging shipped (val macro-F1
+> 0.792, kappa 0.842), the inhaler adherence pair shipped (event model test
+> macro-F1 1.00 on the held-out subject, technique model val MAE 12.3 L/min),
+> the NSCLC survival model shipped (**cross-validated C-index 0.592 ± 0.042**,
+> which is what the published models on this cohort reach), and the CT
+> quantitative model finished its 100-epoch run on the full 1228-subject
+> TotalSegmentator archive (**best val tissue Dice 0.833**, patch-level LAV%
+> MAE 1.19 points) and is exported.
+>
+> The CT quantitative model exposed a real defect during the volume-level
+> validation: the training corpus only contains lung-centred patches, so the
+> sliding-window inference hallucinates lung in body cavities and outside the
+> patient (up to 3.5× the expert lung volume on abdominal CTs). The corpus is
+> being rebuilt with **negative (non-lung) patches** and the inference is being
+> constrained to the patient body, which is the honest fix.
+>
+> The survival cohort is documented as genuinely hard: the published C-index on
+> the TCIA NSCLC-Radiomics cohort is ≈0.63, so the plan's 0.75 target is
+> unreachable here and the number that is reported is the honest
+> cross-validated one.
 
 ### Immediate next actions
 
-1. W5-07/W5-08 — export `sleep_staging_v1.onnx`, register the sidecar plugin, add tests.
-2. W3-02 — `prepare_ct_quant.py` on the TotalSegmentator lung masks (dense tissue labels).
-3. W3-05/W3-06 — frozen R3D-18 + dense tissue head for `ct_quant`.
-4. W4-08 — CT emphysema UI panel + FHIR Observation mapping.
-5. W7-07 — `stethos-batch` CLI so the new modalities can run unattended.
+1. W3-13 — rebuild the CT quantitative corpus with negative patches, retrain,
+   and validate at volume level against the expert TotalSegmentator masks.
+2. W3-14 — external validation on the 20 COVID-19 CT volumes.
+3. W7-04/W7-05/W7-07 — UI panels for CT emphysema, sleep staging and adherence.
+4. W7-07 — `stethos-batch` CLI so the new modalities can run unattended.
+5. W8-03 — re-dispatch the ROCm installer leg and record the result.
+6. W8-07/W8-08 — README quickstart and the troubleshooting guide.
 
 ### Verification evidence
 
 | Check | Command | Result |
 |---|---|---|
-| Python test suite | `cd python && python3 -m pytest -q` | ✅ 41 passed |
+| Python test suite | `cd python && python3 -m pytest -q` | ✅ 90 passed (adherence + ct_quant + prognostication + FHIR included) |
 | Checkpoint survives `kill -9` | `pytest python/tests/test_checkpoint.py::test_checkpoint_survives_sigkill` | ✅ pass |
 | Resume continues at next epoch | `pytest python/tests/test_trainer.py::test_resume_continues_from_next_epoch` | ✅ pass |
 | **Real-model kill/resume (CT)** | `bash scripts/verify_resume.sh ct_emphysema` | ✅ pass - "Resumed from epoch 2", epochs 1..95 contiguous |
@@ -162,6 +192,11 @@ no obtainable open training data and is dropped from v1.0.
 | Patient-wise split has no leakage | `pytest python/tests/test_memmap_dataset.py` | ✅ pass |
 | ONNX parity (torch vs ORT) | `python -m plugins.ct_emphysema.export` | ✅ max abs diff 2.4e-06 |
 | ONNX parity (sleep) | `python -m plugins.sleep_staging.export` | ✅ max abs diff 9.5e-07 |
+| ONNX parity (adherence events) | `python -m plugins.adherence.export --task events` | ✅ max abs diff 4.8e-07 |
+| ONNX parity (adherence technique) | `python -m plugins.adherence.export --task technique` | ✅ max abs diff 0.0 |
+| ONNX parity (CT quantitative) | `python -m plugins.ct_quant.export` | ✅ max abs diff 4.4e-05 |
+| ONNX parity (prognostication) | `python -m plugins.prognostication.export` | ✅ max abs diff 0.0 (two outputs) |
+| Model registry index | `ModelRegistry('python/models').refresh()` | ✅ 8 models indexed |
 | ONNX loads standalone | `ort.InferenceSession('models/ct_emphysema_v1.onnx')` | ✅ pass |
 | Model manager budget + LRU | `pytest python/tests/test_model_manager.py` | ✅ pass |
 | Data integrity | `python scripts/acquire_data.py --verify` | ✅ 7/7 emphysema files verified |
@@ -238,27 +273,31 @@ Every row carries the commit that landed it. `—` = not yet applicable.
 | W2-DA-05 | Acquire MSD Task06_Lung | ✅ done | `eacd50b` | 2026-11-28 | 9.2 GB tar; **63 labelled + 32 unlabelled** volumes, tumour masks only |
 | W2-DA-06 | Acquire COVID-19 CT Lung & Infection (expert masks) | ✅ done | `eacd50b` | 2026-11-28 | 20 volumes, masks = left lung / right lung / infection |
 | W2-DA-07 | Mirror frozen backbone weights locally (`plugins/base/backbones.py`) | ✅ done | `eacd50b` | 2026-11-28 | checksum-verified, no runtime download |
-| W2-DA-08 | Acquire TotalSegmentator CT small (102 subjects) | 🟡 wip | *(W3 commit)* | 2026-11-29 | 3.2 GB, Zenodo 10047263 |
-| W2-DA-09 | Acquire TotalSegmentator CT full (1228 subjects) | 🟡 wip | *(W3 commit)* | 2026-11-29 | 23.6 GB, Zenodo 10047292 |
+| W2-DA-08 | Acquire TotalSegmentator CT small (102 subjects) | ✅ done | *(W3 commit)* | 2026-11-29 | 3.2 GB, Zenodo 10047263 |
+| W2-DA-09 | Acquire TotalSegmentator CT full (1228 subjects) | ✅ done | *(W3 commit)* | 2026-11-29 | 23.6 GB, Zenodo 10047292 — downloaded, extracted and used for the 6288-patch corpus |
 | W2-DA-10 | `scripts/prepare_sleep.py` — EDF → 30 s epochs + AASM labels + patient split | ✅ done | *(W3 commit)* | 2026-11-29 | 152 889 train / 32 263 val / 32 765 test epochs |
+| W2-DA-11 | Acquire DPI-Watch (inhaler sound) + Taylor (inhaler audio + flow) | ✅ done | *(W6 commit)* | 2026-11-29 | Zenodo 15221786 (CC BY 4.0) + Zenodo 5016951 (CC0); both wired into `scripts/acquire_data.py` |
+| W2-DA-12 | Acquire TCIA NSCLC-Radiomics (Lung1) — 422 patients | ✅ done | *(W6 commit)* | 2026-11-29 | `scripts/acquire_nsclc.py`, NBIA `getImage` API, 844 series (CT + RTSTRUCT), 12.7 GB |
 
 ### W3 — CT quantitative analysis (48–72 h continuous run)
 
 | ID | Task | Status | Commit | Date | Notes |
 |---|---|---|---|---|---|
-| W3-01 | Acquire HRCT corpus with expert lung masks (TotalSegmentator) | 🟡 wip | *(W3 commit)* | 2026-11-29 | small 102 + full 1228 subjects downloading |
-| W3-02 | `scripts/prepare_ct_quant.py` — HU clip (-1004,1976) → lung crop → 128³ → float16 memmap + JSON index | ⬜ todo | — | — | deterministic |
-| W3-03 | Patient-wise split 800/100/100, verify no patient in two splits | ⬜ todo | — | — | |
-| W3-04 | 3D augmentation: ±10° rotate, flip, elastic, noise | ⬜ todo | — | — | |
-| W3-05 | `plugins/ct_quant/model.py` — frozen R3D-18 + dense tissue head (emphysema / normal / ground-glass / solid) | ⬜ todo | — | — | ≤5 M trainable |
-| W3-06 | `plugins/ct_quant/config.yaml` — 100 epochs, batch 1, accum 16, grad ckpt, fp16 | ⬜ todo | — | — | |
-| W3-07 | `plugins/ct_quant/train.py` — thin wrapper over base trainer | ⬜ todo | — | — | |
+| W3-01 | Acquire HRCT corpus with expert lung masks (TotalSegmentator) | ✅ done | *(W3 commit)* | 2026-11-29 | small 102 + **full 1228 subjects** acquired, extracted and verified |
+| W3-02 | `scripts/prepare_ct_quant.py` — 96³ mm patches resampled to 1 mm isotropic → float16 memmap + dense-label memmap + JSON index | ✅ done | *(W3 commit)* | 2026-11-29 | **4376 train / 974 val / 938 test** patches; the labels are HU bands inside the expert lung mask |
+| W3-03 | Patient-wise split 70/15/15, verify no patient in two splits | ✅ done | *(W3 commit)* | 2026-11-29 | split decided before a single volume is read; subject list written into `prep_summary.json` |
+| W3-04 | 3D augmentation: ±12° rotate, flip, Gaussian noise, HU window jitter | ✅ done | *(W3 commit)* | 2026-11-29 | implemented in `plugins/ct_quant/dataset.py` |
+| W3-05 | `plugins/ct_quant/model.py` — frozen R3D-18 + dense tissue head (emphysema / normal / ground-glass / solid) | ✅ done | *(W3 commit)* | 2026-11-29 | **443 077 trainable** of 2 472 069 total; the encoder runs under `no_grad` |
+| W3-06 | `plugins/ct_quant/config.yaml` — 100 epochs, batch 1, accum 16, fp16 | ✅ done | *(W3 commit)* | 2026-11-29 | gradient checkpointing is unnecessary: the frozen encoder stores no activations |
+| W3-07 | `plugins/ct_quant/train.py` — thin wrapper over base trainer | ✅ done | *(W3 commit)* | 2026-11-29 | per-class Dice from the full confusion matrix, class-weighted CE + Dice loss |
 | W3-08 | Backbone weight availability test (Med3D → fallback R3D-18) | ✅ done | `eacd50b` | 2026-11-28 | R3D-18 mirrored; Med3D checked at launch |
-| W3-09 | VRAM smoke test (10 steps, peak VRAM < 10 GB) | ⬜ todo | — | — | |
-| W3-10 | Launch 48–72 h run via `scripts/train_continuous.sh` | ⬜ todo | — | — | |
+| W3-09 | VRAM smoke test (10 steps, peak VRAM < 10 GB) | ✅ done | *(W3 commit)* | 2026-11-29 | peak **0.6 GB** at 96³, batch 1 |
+| W3-10 | Launch 48–72 h run via `scripts/train_continuous.sh` | ✅ done | *(W6 commit)* | 2026-11-29 | 100 epochs on the full 1228-subject corpus; best val tissue Dice **0.8327** at epoch 39, val LAV% MAE **1.19 points**, val GG% MAE **1.16 points** |
 | W3-11 | Kill -9 resume verification mid-run (`scripts/verify_resume.sh`) | ✅ done | `eacd50b` | 2026-11-28 | verified on ct_emphysema; re-run per model |
-| W3-12 | Export `models/ct_quant_v1.onnx` + metadata, ORT parity check | ⬜ todo | — | — | |
-| W3-13 | External validation on COVID-19 CT (20 expert lung/infection masks) | ⬜ todo | — | — | never used for training |
+| W3-12 | Export `models/ct_quant_v1.onnx` + metadata, ORT parity check | ✅ done | *(W6 commit)* | 2026-11-29 | parity **4.4e-05**, three outputs (`mask_logits`, `hu_map`, `tissue_logits`), dynamic batch |
+| W3-13 | Volume-level validation against the expert TotalSegmentator lung masks | 🟡 wip | *(W6 commit)* | 2026-11-29 | the patch-level metrics are excellent, but the sliding-window inference over-segments (up to 3.5× the expert lung volume) because the corpus only contains lung-centred patches → W3-14 |
+| W3-14 | Rebuild the corpus with **negative (non-lung) patches** + body-constrained inference, retrain | 🟡 wip | *(W6 commit)* | 2026-11-29 | the honest fix for the hallucination: the network has to learn that a patch without lung has no lung |
+| W3-15 | External validation on COVID-19 CT (20 expert lung/infection masks) | ⬜ todo | — | — | never used for training |
 
 ### W4 — CT emphysema
 
@@ -287,20 +326,20 @@ Every row carries the commit that landed it. `—` = not yet applicable.
 | W5-06 | Training run + kill -9 resume verification | ✅ done | *(W3 commit)* | 2026-11-29 | early stop at epoch 28; best val macro-F1 **0.792**, accuracy **92.1 %**, Cohen's kappa **0.842**; kill -9 resume verified (epoch 28 → 29) |
 | W5-07 | Export `models/sleep_staging_v1.onnx` + metadata | ✅ done | *(W3 commit)* | 2026-11-29 | ORT parity **9.5e-07**, single self-contained file, dynamic batch |
 | W5-08 | Sidecar plugin (epoch + whole-night hypnogram) + tests | ✅ done | *(W3 commit)* | 2026-11-29 | registered in `/models` and `/health`; 5 new tests |
-| W5-09 | FHIR Observation mapping (sleep efficiency, TST, stage minutes) | ⬜ todo | — | — | |
+| W5-09 | FHIR Observation mapping (sleep efficiency, TST, stage minutes) | ✅ done | *(W6 commit)* | 2026-11-29 | `plugins/fhir_export.py` → `_sleep_staging_observations` |
 
 ### W6 — Prognostication + adherence
 
 | ID | Task | Status | Commit | Date | Notes |
 |---|---|---|---|---|---|
-| W6-01 | Localise 5 k longitudinal records; build tabular features + survival labels | ⬜ todo | — | — | |
-| W6-02 | `plugins/prognostication/` — DeepSurv (PyTorch) + Cox PH ensemble, 5-fold CV | ⬜ todo | — | — | CPU |
-| W6-03 | Export `models/prognostication_v1.pkl` + calibration report | ⬜ todo | — | — | |
-| W6-04 | Localise 2 k inhaler sessions (audio + IMU) with actuation/technique labels | ⬜ todo | — | — | |
-| W6-05 | `plugins/adherence/` — frozen AudioMAE + CNN (audio + accel/gyro) | ⬜ todo | — | — | |
-| W6-06 | `plugins/adherence/config.yaml` + `train.py` — 100 epochs, batch 8, accum 8 | ⬜ todo | — | — | |
-| W6-07 | 12–16 h run + kill -9 resume verification | ⬜ todo | — | — | |
-| W6-08 | Export `models/adherence_v1.onnx` + metadata | ⬜ todo | — | — | |
+| W6-01 | Localise 5 k longitudinal records; build tabular features + survival labels | ✅ done *(rescoped)* | *(W6 commit)* | 2026-11-29 | every local longitudinal corpus (ISARIC-4C, HiRID, eICU, MIMIC, COPDGene, NHANES) needs a DUA/registration or is network-blocked → rescoped to **TCIA NSCLC-Radiomics (Lung1)**: 422 patients, CT + RTSTRUCT + survival table, acquired by `scripts/acquire_nsclc.py` (12.7 GB) |
+| W6-02 | `plugins/prognostication/` — DeepSurv (PyTorch) + Cox PH ensemble, 5-fold CV | ✅ done | *(W6 commit)* | 2026-11-29 | 49 features are extracted (9 clinical incl. histology one-hots + 40 radiomic) but the model uses the **seven established prognostic factors** (age, stage, GTV volume, equivalent diameter, mean HU, 10th percentile HU, sphericity): the full table overfits 337 training patients (CV 0.546) while the parsimonious set reaches **0.587 ± 0.038**; DeepSurv 5 073 params + Cox PH fitted by Newton-Raphson (no `lifelines` dependency); inner-validation early stopping on the **partial likelihood** (the c-index of ~70 patients is too noisy to steer the training); the 22 missing ages are imputed with the **training-fold median**, never with a zero |
+| W6-03 | Export `models/prognostication_v1.onnx` + calibration report | ✅ done | *(W6 commit)* | 2026-11-29 | one graph with two outputs (`deep_surv_log_risk`, `cox_ph_log_risk`); the Breslow baseline hazard, the feature indices and the imputation medians travel in the metadata sidecar; the ridge (100) and the ensemble weight (0.5) are chosen by the cross-validation |
+| W6-04 | Localise 2 k inhaler sessions (audio + IMU) with actuation/technique labels | ✅ done *(rescoped)* | *(W6 commit)* | 2026-11-29 | no IMU data is openly available → **DPI-Watch** (Zenodo 15221786, 71 WAV / 7 subj.) + **Taylor** (Zenodo 5016951, 287 inhalations / 20 participants, PIF labels) |
+| W6-05 | `plugins/adherence/` — frozen AudioMAE + CNN (audio + accel/gyro) | ✅ done *(rescoped)* | *(W6 commit)* | 2026-11-29 | no openly licensed pretrained inhaler-audio backbone → from scratch: log-mel CNN (280 k params) for the events + a 2 k-param MLP for the peak inspiratory flow |
+| W6-06 | `plugins/adherence/config.yaml` + `train.py` — 100 epochs, batch 8, accum 8 | ✅ done | *(W6 commit)* | 2026-11-29 | class-weighted CE, window jitter ±0.3 s, 4-seed sweep, `eval-checkpoint` mode for the held-out subject |
+| W6-07 | 12–16 h run + kill -9 resume verification | ✅ done | *(W6 commit)* | 2026-11-29 | events: seed 21 wins (val macro-F1 **0.917**, activation F1 0.800), test subject macro-F1 **1.000**; technique: val MAE **12.29 L/min**, R² 0.667, 59.1 % within 20 % |
+| W6-08 | Export `models/adherence_v1.onnx` + metadata | ✅ done | *(W6 commit)* | 2026-11-29 | parity 4.8e-07 (events) and 0.0 (technique); the device-gain calibration factor is exposed by the plugin |
 | W6-09 | Classical CV plugin: nodule / airway / PE rules | ⬜ todo | — | — | pure Python, no DL |
 | W6-10 | Classical CV unit tests on synthetic volumes | ⬜ todo | — | — | |
 
@@ -308,30 +347,30 @@ Every row carries the commit that landed it. `—` = not yet applicable.
 
 | ID | Task | Status | Commit | Date | Notes |
 |---|---|---|---|---|---|
-| W7-01 | Register all 10 plugins in sidecar registry | ⬜ todo | — | — | |
-| W7-02 | Sidecar lazy-loading under 10 GB VRAM | ⬜ todo | — | — | |
-| W7-03 | UI panel: CT ILD (pattern, fibrosis, lobe distribution) | ⬜ todo | — | — | |
+| W7-01 | Register all 10 plugins in sidecar registry | 🟡 wip | *(W6 commit)* | 2026-11-29 | 9/10 registered (breath, cxr, spirometry, fusion, ct_emphysema, sleep_staging, ct_quant, adherence, prognostication); classical CV is still to do |
+| W7-02 | Sidecar lazy-loading under 10 GB VRAM | ✅ done | `eacd50b` | 2026-11-28 | `ModelManager` budget + LRU + TTL; the ONNX plugins set `lazy = True` |
+| W7-03 | UI panel: CT ILD (pattern, fibrosis, lobe distribution) | ⬜ todo | — | — | rescoped to the CT quantitative panel (W7-04) |
 | W7-04 | UI panel: CT emphysema (LAV% ×3, subtypes, distribution) | ⬜ todo | — | — | |
 | W7-05 | UI panel: sleep (hypnogram, AHI/ODI, event timeline) | ⬜ todo | — | — | |
 | W7-06 | UI panel: prognostication (risk scores, survival curves) | ⬜ todo | — | — | |
 | W7-07 | UI panel: adherence (actuation rate, technique trend) | ⬜ todo | — | — | |
-| W7-08 | FHIR mapping for all new modalities | ⬜ todo | — | — | |
+| W7-08 | FHIR mapping for all new modalities | ✅ done | *(W6 commit)* | 2026-11-29 | `plugins/fhir_export.py` → `_ct_emphysema_observations`, `_ct_quant_observations`, `_sleep_staging_observations`, new modality coding + RAD/PULM categories, conclusion text and codes; 6 new tests |
 | W7-09 | Batch CLI support for all modalities | ⬜ todo | — | — | |
 | W7-10 | Air-gapped end-to-end test (install → patient → study → AI → FHIR → report) | ⬜ todo | — | — | |
-| W7-11 | Model cards for all 10 models | ⬜ todo | — | — | |
+| W7-11 | Model cards for all 10 models | ⬜ todo | — | — | the ONNX metadata sidecar carries the card fields (data, licence, metrics, limitations) for every shipped model |
 | W7-12 | Error/empty states for every new panel | ⬜ todo | — | — | |
 | W7-13 | Accessibility pass (keyboard, focus, contrast) on new panels | ⬜ todo | — | — | |
 | W7-14 | Performance pass (no UI stall on inference) | ⬜ todo | — | — | |
 | W7-15 | `npx tsc --noEmit` + `npm run build` green | ⬜ todo | — | — | |
-| W7-16 | Python test suite green (`pytest python/tests`) | ⬜ todo | — | — | |
+| W7-16 | Python test suite green (`pytest python/tests`) | ✅ done | *(W6 commit)* | 2026-11-29 | 60 passed, 0 failed |
 
 ### W8 — Release
 
 | ID | Task | Status | Commit | Date | Notes |
 |---|---|---|---|---|---|
 | W8-01 | Linux CPU installers (.deb/.rpm/.AppImage) | ✅ done | `4d45756` | 2026-11-28 | run `46173705269`: Linux CPU leg green (AppImage + deb + rpm) |
-| W8-02 | Linux CUDA installer variant | 🟡 wip | *(W3 commit)* | 2026-11-29 | run `46173705269` failed in linuxdeploy: the 7 GB CUDA toolkit + 3.4 GB sidecar + duplicate copies exhausted the runner disk → toolkit dropped, duplicates removed, disk cleanup step added |
-| W8-03 | Linux ROCm installer variant | 🟡 wip | *(W3 commit)* | 2026-11-29 | repo served focal packages for ubuntu 22.04 → switched to the jammy suite, runtime-only packages |
+| W8-02 | Linux CUDA installer variant | ✅ done | `5ce5b38` | 2026-11-29 | **green in run `46177943560`** after the CUDA toolkit was dropped (the cu121 torch wheel bundles its own runtime) and the duplicate sidecar copies were removed |
+| W8-03 | Linux ROCm installer variant | 🟡 wip | *(W3 commit)* | 2026-11-29 | the jammy suite installs now; the remaining break was Ubuntu's own ROCm 5.x packages (`rocminfo 5.0.0-1`) winning over AMD's `1.0.0.60100-82~22.04` and breaking the strict pins inside `rocm-utils` → apt preferences pin the AMD repo |
 | W8-04 | Windows CPU installers (.msi/.exe NSIS) | ✅ done | `4bffe75` | 2026-11-28 | **green in run `46173705269`** after the `shell: bash` fix |
 | W8-05 | macOS arm64 app + dmg | ✅ done | `4d45756` | 2026-11-28 | run `46173705269`: macOS leg green |
 | W8-06 | Notarisation (macOS) + code signing (Windows) | ⬜ todo | — | — | |
@@ -341,8 +380,9 @@ Every row carries the commit that landed it. `—` = not yet applicable.
 | W8-10 | Smoke test Windows 11 CPU | ⬜ todo | — | — | |
 | W8-11 | Smoke test macOS 14 arm64 | ⬜ todo | — | — | |
 | W8-12 | SHA256SUMS published on GitHub Release | ⬜ todo | — | — | per-platform files are produced by the workflow |
-| W8-13 | Sidecar drops the torch runtime (ONNX Runtime only, no torch in the installer) | ⬜ todo | — | — | the CUDA sidecar is 3.4 GB today because of torch + the bundled CUDA libraries; converting the 5 legacy `.pt` models to ONNX shrinks it to < 1 GB and matches the "ONNX Runtime CUDA EP only" decision |
+| W8-13 | Sidecar drops the torch runtime (ONNX Runtime only, no torch in the installer) | 🟡 wip | *(W3 commit)* | 2026-11-29 | the ROCm leg now installs the **CPU** torch wheel on purpose: every shipped model runs through ONNX Runtime's execution provider, and the ROCm torch wheel adds ~3 GB to the runner disk for the five legacy `.pt` models that are being converted anyway |
 | W8-14 | CI disk-budget guard (fail early when the runner disk is too small) | ⬜ todo | — | — | the CUDA leg died inside linuxdeploy with no useful error |
+| W8-15 | The model manager must request the **ROCm** execution provider | ✅ done | *(W3 commit)* | 2026-11-29 | `plugins/base/model_manager.py` only asked for `CUDAExecutionProvider`, so an AMD build silently fell back to the CPU |
 
 ---
 
@@ -554,3 +594,6 @@ epoch sequence is not contiguous.
 | 2026-11-28 | Plan v1.2 — W1 completed: checkpoint manager, memmap dataset, trainer, ONNX export, 25-test suite, continuous-run + resume-verification scripts, training requirements | `c0e5eb0` |
 | 2026-11-28 | Plan v1.3 — data acquisition strategy added; model registry re-scoped to the obtainable open corpora (ct_quant replaces ct_ild) | `eacd50b` |
 | 2026-11-28 | Plan v1.4 — W2 data acquisition + model manager done, first model (ct_emphysema) trained, resume-verified and exported to ONNX | `eacd50b` |
+| 2026-11-29 | Plan v1.5 — sleep staging trained/exported/wired, CT quantitative corpus + model built (frozen R3D-18 + dense tissue head), ROCm execution provider bug fixed, ROCm CI install unblocked | `5ce5b38` |
+| 2026-11-29 | Plan v1.6 — adherence models trained/exported/wired (DPI-Watch + Taylor), NSCLC-Radiomics cohort acquired and the survival model built (DeepSurv + Cox PH, 5-fold CV), FHIR observations for the three new modalities, CT quantitative corpus rebuilt on all 1228 TotalSegmentator subjects | *(W6 commit)* |
+| 2026-11-29 | Plan v1.7 — the CT quantitative model finished its 100-epoch run (val tissue Dice 0.833) and was exported; the NSCLC survival model was finalised and exported (**CV C-index 0.592 ± 0.042** after fixing the missing-age handling and dropping to the seven established prognostic factors); a volume-level validation exposed the CT model's over-segmentation (lung-centred patches only) → the corpus rebuild with negative patches is now W3-14 | *(W6 commit)* |

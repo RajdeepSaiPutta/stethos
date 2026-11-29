@@ -73,9 +73,21 @@ echo "  log    : ${LOG}"
 echo "  pidfile: ${PIDFILE}"
 
 cd "$REPO_ROOT/python"
-nohup "$PYTHON_BIN" -m "plugins.${MODEL}.train" --config "$CONFIG" "$@" \
-  > "$REPO_ROOT/$LOG" 2>&1 &
+
+# ``setsid`` detaches the trainer from the controlling terminal's process
+# group. A plain ``nohup ... &`` still receives the SIGHUP/SIGTERM that a
+# closing shell (or a CI runner tearing down its job) sends to that group,
+# which would kill a 48 h run in its sleep. ``setsid`` puts the trainer in
+# its own session, so it survives.
+if command -v setsid >/dev/null 2>&1; then
+  setsid nohup "$PYTHON_BIN" -m "plugins.${MODEL}.train" --config "$CONFIG" "$@" \
+    > "$REPO_ROOT/$LOG" 2>&1 < /dev/null &
+else
+  nohup "$PYTHON_BIN" -m "plugins.${MODEL}.train" --config "$CONFIG" "$@" \
+    > "$REPO_ROOT/$LOG" 2>&1 < /dev/null &
+fi
 PID=$!
+disown "$PID" 2>/dev/null || true
 
 echo "$PID" > "$REPO_ROOT/$PIDFILE"
 echo "  pid    : ${PID}"

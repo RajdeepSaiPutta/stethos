@@ -45,9 +45,49 @@ class LOINC_CODES:
     RV = "19903-2"             # Residual volume
     DLCO = "20565-6"           # Diffusing capacity
 
+    # CT
+    CT_LUNG_PARENCHYMA = "37441-3"  # CT Lung parenchyma WO contrast
+    CT_CHEST = "24627-2"            # CT Chest
+    EMPHYSEMA_COPD_MDS = "45670-7"  # Emphysema or COPD [Minimum Data Set]
+
+    # Polysomnography
+    POLYSOMNOGRAPHY = "28633-6"   # Polysomnography (sleep) study
+    SLEEP_DURATION = "93832-4"    # Sleep duration
+    TIME_IN_BED = "103213-5"      # Duration in bed
+    DEEP_SLEEP_DURATION = "93831-6"
+    LIGHT_SLEEP_DURATION = "93830-8"
+    REM_SLEEP_DURATION = "93829-0"
+    AWAKE_DURATION = "103210-1"
+    SLEEP_LATENCY = "103212-7"    # Duration of falling asleep
+
     # Patterns
     OBSTRUCTIVE_PATTERN = "266937-2"
     RESTRICTIVE_PATTERN = "266938-0"
+
+
+#: Code system for the measurements that have no widely used LOINC code.
+#:
+#: The quantitative CT indices (LAV%, GG%, mean lung attenuation, CT lung
+#: volume) and the sleep efficiency have no established LOINC term. Rather
+#: than inventing a LOINC code, they are filed under a local code system
+#: that is documented in the resource itself. Everything else uses LOINC or
+#: SNOMED CT.
+LOCAL_CODE_SYSTEM = "http://stethos.local/CodeSystem"
+
+
+class LOCAL_CODES:
+    """Stethos-local codes for measurements LOINC does not cover."""
+
+    LAV_PERCENT = "ct-quant-lav-percent"
+    GG_PERCENT = "ct-quant-gg-percent"
+    SOLID_PERCENT = "ct-quant-solid-percent"
+    MEAN_LUNG_HU = "ct-quant-mean-lung-hu"
+    LUNG_VOLUME_ML = "ct-quant-lung-volume-ml"
+    EMPHYSEMA_PATTERN = "ct-emphysema-pattern"
+    EMPHYSEMA_SEVERITY = "ct-emphysema-severity"
+    SLEEP_EFFICIENCY = "sleep-efficiency"
+    SLEEP_STAGE_PERCENT = "sleep-stage-percent"
+    SLEEP_STAGE_MINUTES = "sleep-stage-minutes"
 
 
 class SNOMED_CODES:
@@ -129,7 +169,19 @@ class FHIRBundleBuilder:
             "breath": (LOINC_CODES.BREATH_SOUNDS, "Breath sounds auscultation"),
             "cxr": (LOINC_CODES.CHEST_XRAY, "Chest X-ray"),
             "spirometry": (LOINC_CODES.FVC, "Spirometry"),
-            "fusion": ("95416-6", "Multimodal respiratory risk assessment")
+            "fusion": ("95416-6", "Multimodal respiratory risk assessment"),
+            "ct_emphysema": (
+                LOINC_CODES.CT_LUNG_PARENCHYMA,
+                "CT Lung parenchyma WO contrast",
+            ),
+            "ct_quant": (
+                LOINC_CODES.CT_LUNG_PARENCHYMA,
+                "CT Lung parenchyma WO contrast",
+            ),
+            "sleep_staging": (
+                LOINC_CODES.POLYSOMNOGRAPHY,
+                "Polysomnography (sleep) study",
+            ),
         }
 
         code, display = modality_codes.get(modality, ("82575-2", "Respiratory assessment"))
@@ -147,8 +199,8 @@ class FHIRBundleBuilder:
             "category": [{
                 "coding": [{
                     "system": "http://terminology.hl7.org/CodeSystem/v2-0074",
-                    "code": "RAD" if modality == "cxr" else "PULM",
-                    "display": "Radiology" if modality == "cxr" else "Pulmonary"
+                    "code": "RAD" if modality in ("cxr", "ct_emphysema", "ct_quant") else "PULM",
+                    "display": "Radiology" if modality in ("cxr", "ct_emphysema", "ct_quant") else "Pulmonary"
                 }]
             }],
             "code": {
@@ -178,6 +230,16 @@ class FHIRBundleBuilder:
                 "display": "Chest X-ray"
             }]
 
+        if modality in ("ct_emphysema", "ct_quant", "sleep_staging"):
+            report["imagingStudy"] = [{
+                "reference": f"ImagingStudy/{uuid.uuid4()}",
+                "display": {
+                    "ct_emphysema": "CT chest",
+                    "ct_quant": "CT chest",
+                    "sleep_staging": "Polysomnography",
+                }.get(modality, "Imaging study"),
+            }]
+
         self.entries.append({"resource": report, "fullUrl": f"urn:uuid:{report_id}"})
         return report_id
 
@@ -197,6 +259,330 @@ class FHIRBundleBuilder:
             obs_ids.extend(self._cxr_observations(result, issued))
         elif modality == "spirometry":
             obs_ids.extend(self._spirometry_observations(result, issued))
+        elif modality == "ct_emphysema":
+            obs_ids.extend(self._ct_emphysema_observations(result, issued))
+        elif modality == "ct_quant":
+            obs_ids.extend(self._ct_quant_observations(result, issued))
+        elif modality == "sleep_staging":
+            obs_ids.extend(self._sleep_staging_observations(result, issued))
+
+        return obs_ids
+
+    # -- helpers ------------------------------------------------------------
+
+    def _add_observation(
+        self,
+        code: Dict[str, str],
+        subject_id: str,
+        encounter_id: str,
+        issued: datetime,
+        value_quantity: Optional[Dict[str, Any]] = None,
+        value_codeable: Optional[Dict[str, Any]] = None,
+        category: str = "imaging",
+        interpretation: Optional[Dict[str, str]] = None,
+        note: Optional[str] = None,
+        method: Optional[Dict[str, str]] = None,
+    ) -> str:
+        """Append one Observation resource and return its id."""
+        obs_id = str(uuid.uuid4())
+        obs: Dict[str, Any] = {
+            "resourceType": "Observation",
+            "id": obs_id,
+            "meta": {"profile": ["http://hl7.org/fhir/StructureDefinition/Observation"]},
+            "status": "final",
+            "category": [{
+                "coding": [{
+                    "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                    "code": category,
+                    "display": category.replace("-", " ").title(),
+                }]
+            }],
+            "code": {"coding": [code]},
+            "subject": {"reference": f"Patient/{subject_id}"},
+            "encounter": {"reference": f"Encounter/{encounter_id}"},
+            "effectiveDateTime": issued.isoformat() + "Z",
+            "issued": issued.isoformat() + "Z",
+        }
+        if value_quantity is not None:
+            obs["valueQuantity"] = value_quantity
+        if value_codeable is not None:
+            obs["valueCodeableConcept"] = value_codeable
+        if interpretation is not None:
+            obs["interpretation"] = [{"coding": [interpretation]}]
+        if method is not None:
+            obs["method"] = {"coding": [method]}
+        if note:
+            obs["note"] = [{"text": note}]
+        self.entries.append({"resource": obs, "fullUrl": f"urn:uuid:{obs_id}"})
+        return obs_id
+
+    @staticmethod
+    def _quantity(value: float, unit: str, code: str = "") -> Dict[str, Any]:
+        return {
+            "value": float(value),
+            "unit": unit,
+            "system": "http://unitsofmeasure.org",
+            "code": code or unit,
+        }
+
+    @staticmethod
+    def _local(code: str, display: str) -> Dict[str, str]:
+        return {"system": LOCAL_CODE_SYSTEM, "code": code, "display": display}
+
+    @staticmethod
+    def _loinc(code: str, display: str) -> Dict[str, str]:
+        return {"system": "http://loinc.org", "code": code, "display": display}
+
+    @staticmethod
+    def _snomed(code: str, display: str) -> Dict[str, str]:
+        return {"system": "http://snomed.info/sct", "code": code, "display": display}
+
+    # -- CT emphysema -------------------------------------------------------
+
+    def _ct_emphysema_observations(
+        self, result: Dict[str, Any], issued: datetime
+    ) -> List[str]:
+        """The emphysema pattern and its severity."""
+        r = result.get("results", {})
+        obs_ids = []
+
+        pattern = r.get("pattern")
+        if pattern:
+            obs_ids.append(
+                self._add_observation(
+                    code=self._local(
+                        LOCAL_CODES.EMPHYSEMA_PATTERN,
+                        "Emphysema pattern on chest CT",
+                    ),
+                    subject_id=self.patient_id,
+                    encounter_id=self.encounter_id,
+                    issued=issued,
+                    value_codeable={
+                        "coding": [self._snomed(SNOMED_CODES.COPD, "Emphysema")],
+                        "text": str(pattern),
+                    },
+                    interpretation={
+                        "system": "http://terminology.hl7.org/CodeSystem/v3-ObservationInterpretation",
+                        "code": "A",
+                        "display": "Abnormal",
+                    },
+                    note=(
+                        f"Model: {result.get('metadata', {}).get('model', 'ct_emphysema')}. "
+                        "Automated pattern label on a single CT slice; confirm on the "
+                        "full thin-section series."
+                    ),
+                    method=self._loinc(LOINC_CODES.CT_LUNG_PARENCHYMA, "CT Lung parenchyma WO contrast"),
+                )
+            )
+
+        severity = r.get("severity")
+        severity_label = r.get("severity_label")
+        if severity is not None:
+            obs_ids.append(
+                self._add_observation(
+                    code=self._local(
+                        LOCAL_CODES.EMPHYSEMA_SEVERITY,
+                        "Emphysema severity on chest CT (0-5)",
+                    ),
+                    subject_id=self.patient_id,
+                    encounter_id=self.encounter_id,
+                    issued=issued,
+                    value_quantity=self._quantity(float(severity), "score", "{score}"),
+                    note=f"Severity label: {severity_label}",
+                    method=self._loinc(LOINC_CODES.CT_LUNG_PARENCHYMA, "CT Lung parenchyma WO contrast"),
+                )
+            )
+
+        confidence = r.get("confidence")
+        if confidence is not None:
+            obs_ids.append(
+                self._add_observation(
+                    code=self._local(
+                        "ml-pattern-confidence", "Model confidence in the predicted pattern"
+                    ),
+                    subject_id=self.patient_id,
+                    encounter_id=self.encounter_id,
+                    issued=issued,
+                    value_quantity=self._quantity(100.0 * float(confidence), "%", "%"),
+                )
+            )
+
+        return obs_ids
+
+    # -- CT quantification --------------------------------------------------
+
+    def _ct_quant_observations(
+        self, result: Dict[str, Any], issued: datetime
+    ) -> List[str]:
+        """The quantitative CT indices: lung volume, LAV%, GG%, mean HU."""
+        r = result.get("results", {})
+        obs_ids = []
+        method = self._loinc(
+            LOINC_CODES.CT_LUNG_PARENCHYMA, "CT Lung parenchyma WO contrast"
+        )
+
+        lung_volume = r.get("lung_volume_ml")
+        if lung_volume is not None:
+            obs_ids.append(
+                self._add_observation(
+                    code=self._local(
+                        LOCAL_CODES.LUNG_VOLUME_ML, "CT-derived lung volume"
+                    ),
+                    subject_id=self.patient_id,
+                    encounter_id=self.encounter_id,
+                    issued=issued,
+                    value_quantity=self._quantity(float(lung_volume), "mL", "mL"),
+                    method=method,
+                )
+            )
+
+        lav = r.get("lav_percent")
+        if lav is not None:
+            obs_ids.append(
+                self._add_observation(
+                    code=self._local(
+                        LOCAL_CODES.LAV_PERCENT,
+                        "Percent low attenuation volume in the lung (below -950 HU)",
+                    ),
+                    subject_id=self.patient_id,
+                    encounter_id=self.encounter_id,
+                    issued=issued,
+                    value_quantity=self._quantity(float(lav), "%", "%"),
+                    note=(
+                        "LAV% - the emphysema index. Thresholded on the native 1 mm "
+                        "voxels inside the predicted lung mask."
+                    ),
+                    method=method,
+                )
+            )
+
+        gg = r.get("gg_percent")
+        if gg is not None:
+            obs_ids.append(
+                self._add_observation(
+                    code=self._local(
+                        LOCAL_CODES.GG_PERCENT,
+                        "Percent ground-glass volume in the lung (-700 to -250 HU)",
+                    ),
+                    subject_id=self.patient_id,
+                    encounter_id=self.encounter_id,
+                    issued=issued,
+                    value_quantity=self._quantity(float(gg), "%", "%"),
+                    note="GG% - the ground-glass burden.",
+                    method=method,
+                )
+            )
+
+        solid = r.get("solid_percent")
+        if solid is not None:
+            obs_ids.append(
+                self._add_observation(
+                    code=self._local(
+                        LOCAL_CODES.SOLID_PERCENT,
+                        "Percent solid-attenuation volume in the lung (at or above -250 HU)",
+                    ),
+                    subject_id=self.patient_id,
+                    encounter_id=self.encounter_id,
+                    issued=issued,
+                    value_quantity=self._quantity(float(solid), "%", "%"),
+                    method=method,
+                )
+            )
+
+        mean_hu = r.get("mean_hu")
+        if mean_hu is not None:
+            obs_ids.append(
+                self._add_observation(
+                    code=self._local(
+                        LOCAL_CODES.MEAN_LUNG_HU, "Mean lung attenuation"
+                    ),
+                    subject_id=self.patient_id,
+                    encounter_id=self.encounter_id,
+                    issued=issued,
+                    value_quantity=self._quantity(float(mean_hu), "HU", "[hnsf'U]"),
+                    note="Mean attenuation of the lung parenchyma.",
+                    method=method,
+                )
+            )
+
+        return obs_ids
+
+    # -- Sleep staging ------------------------------------------------------
+
+    def _sleep_staging_observations(
+        self, result: Dict[str, Any], issued: datetime
+    ) -> List[str]:
+        """Sleep duration, efficiency and the stage distribution."""
+        r = result.get("results", {})
+        summary = r.get("summary", {})
+        obs_ids = []
+
+        total_minutes = summary.get("total_sleep_time_minutes")
+        if total_minutes is not None:
+            obs_ids.append(
+                self._add_observation(
+                    code=self._loinc(LOINC_CODES.SLEEP_DURATION, "Sleep duration"),
+                    subject_id=self.patient_id,
+                    encounter_id=self.encounter_id,
+                    issued=issued,
+                    value_quantity=self._quantity(
+                        float(total_minutes) / 60.0, "h", "h"
+                    ),
+                    category="vital-signs",
+                    method=self._loinc(
+                        LOINC_CODES.POLYSOMNOGRAPHY, "Polysomnography (sleep) study"
+                    ),
+                )
+            )
+
+        efficiency = summary.get("sleep_efficiency_percent")
+        if efficiency is not None:
+            obs_ids.append(
+                self._add_observation(
+                    code=self._local(
+                        LOCAL_CODES.SLEEP_EFFICIENCY, "Sleep efficiency"
+                    ),
+                    subject_id=self.patient_id,
+                    encounter_id=self.encounter_id,
+                    issued=issued,
+                    value_quantity=self._quantity(float(efficiency), "%", "%"),
+                    category="vital-signs",
+                    note="Total sleep time as a percentage of the analysed recording time.",
+                    method=self._loinc(
+                        LOINC_CODES.POLYSOMNOGRAPHY, "Polysomnography (sleep) study"
+                    ),
+                )
+            )
+
+        stage_minutes = summary.get("stage_minutes", {})
+        stage_percent = summary.get("stage_percent", {})
+        stage_codes = {
+            "W": self._loinc(LOINC_CODES.AWAKE_DURATION, "Awakening duration"),
+            "N1": self._local("sleep-stage-n1", "N1 sleep stage duration"),
+            "N2": self._loinc(LOINC_CODES.LIGHT_SLEEP_DURATION, "Light sleep duration"),
+            "N3": self._loinc(LOINC_CODES.DEEP_SLEEP_DURATION, "Deep sleep duration"),
+            "REM": self._loinc(LOINC_CODES.REM_SLEEP_DURATION, "REM sleep duration"),
+        }
+        for stage, minutes in stage_minutes.items():
+            if minutes is None:
+                continue
+            code = stage_codes.get(stage) or self._local(
+                LOCAL_CODES.SLEEP_STAGE_MINUTES, f"{stage} sleep stage duration"
+            )
+            obs_ids.append(
+                self._add_observation(
+                    code=code,
+                    subject_id=self.patient_id,
+                    encounter_id=self.encounter_id,
+                    issued=issued,
+                    value_quantity=self._quantity(float(minutes), "min", "min"),
+                    category="vital-signs",
+                    note=f"{stage} accounted for {stage_percent.get(stage, 0)} % of the recording.",
+                    method=self._loinc(
+                        LOINC_CODES.POLYSOMNOGRAPHY, "Polysomnography (sleep) study"
+                    ),
+                )
+            )
 
         return obs_ids
 
@@ -423,12 +809,38 @@ class FHIRBundleBuilder:
         elif modality == "spirometry":
             pattern = r.get("pattern", "Normal")
             gold = r.get("gold_stage", "")
-            return f"Spirometry: {pattern} pattern{f' ({gold})' if gold else ''}. FEV1/FVC: {r.get('fev1_fvc_ratio', 'N/A'):.2f}"
+            ratio = r.get("fev1_fvc_ratio")
+            ratio_text = f"{ratio:.2f}" if isinstance(ratio, (int, float)) else "N/A"
+            return f"Spirometry: {pattern} pattern{f' ({gold})' if gold else ''}. FEV1/FVC: {ratio_text}"
 
         elif modality == "fusion":
             risk = r.get("fused_results", {}).get("risk_level", "Unknown")
             expl = r.get("explanation", "")
             return f"Multimodal fusion risk: {risk}. {expl}"
+
+        elif modality == "ct_emphysema":
+            return (
+                f"CT emphysema: {r.get('pattern', 'unknown')} pattern, severity "
+                f"{r.get('severity_label', 'N/A')} "
+                f"({r.get('confidence', 0):.0%} confidence). "
+                "Confirm on the full thin-section series."
+            )
+
+        elif modality == "ct_quant":
+            return (
+                f"Quantitative CT: lung volume {r.get('lung_volume_ml', 'N/A')} ml, "
+                f"LAV {r.get('lav_percent', 'N/A')} %, GG {r.get('gg_percent', 'N/A')} %, "
+                f"mean attenuation {r.get('mean_hu', 'N/A')} HU. "
+                "Review against the original images before reporting."
+            )
+
+        elif modality == "sleep_staging":
+            summary = r.get("summary", {})
+            return (
+                f"Sleep staging: {summary.get('total_sleep_time_minutes', 'N/A')} min asleep, "
+                f"efficiency {summary.get('sleep_efficiency_percent', 'N/A')} %. "
+                "Confirm against the full polysomnogram."
+            )
 
         return "Analysis complete."
 
@@ -451,6 +863,33 @@ class FHIRBundleBuilder:
                     "system": "http://snomed.info/sct",
                     "code": self._pathology_to_snomed(finding),
                     "display": finding
+                })
+
+        elif modality == "ct_emphysema":
+            pattern = r.get("pattern")
+            if pattern:
+                codes.append({
+                    "system": LOCAL_CODE_SYSTEM,
+                    "code": LOCAL_CODES.EMPHYSEMA_PATTERN,
+                    "display": f"Emphysema: {pattern}"
+                })
+
+        elif modality == "ct_quant":
+            severity = r.get("severity", {})
+            if severity.get("emphysema") and severity.get("emphysema") != "none":
+                codes.append({
+                    "system": "http://snomed.info/sct",
+                    "code": SNOMED_CODES.COPD,
+                    "display": "Emphysema"
+                })
+
+        elif modality == "sleep_staging":
+            summary = r.get("summary", {})
+            if summary.get("sleep_efficiency_percent", 100) < 85:
+                codes.append({
+                    "system": LOCAL_CODE_SYSTEM,
+                    "code": LOCAL_CODES.SLEEP_EFFICIENCY,
+                    "display": "Reduced sleep efficiency"
                 })
 
         return codes

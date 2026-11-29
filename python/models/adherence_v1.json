@@ -1,0 +1,49 @@
+{
+  "name": "adherence",
+  "version": "1",
+  "modality": "inhaler_audio",
+  "task": "Recognises inhaler actuation, inhalation and exhalation in a recording",
+  "input": {
+    "shape": [
+      1,
+      64,
+      128
+    ],
+    "dtype": "float32",
+    "sample_rate_hz": 16000,
+    "window_seconds": 2.0,
+    "representation": "log-mel spectrogram, 64 mel bands, 400-point FFT, 160-sample hop, amplitude normalised by the peak of the recording, decibels mapped from [-80, 0] dB onto [0, 1]"
+  },
+  "outputs": {
+    "event_logits": [
+      "background",
+      "activation",
+      "inhalation",
+      "exhalation"
+    ]
+  },
+  "output_names": [
+    "event_logits"
+  ],
+  "input_names": [
+    "mel"
+  ],
+  "vram_mb": 128,
+  "training": {
+    "dataset": "DPI-Watch: An Inhaler Sound Dataset (Zenodo 15221786)",
+    "license": "CC BY 4.0",
+    "citation": "Shariat Panah D, Franciosi A, McCarthy C, Hines A. DPI-Watch: An Inhaler Sound Dataset. Zenodo; 2025. https://doi.org/10.5281/zenodo.15221786",
+    "split": "by subject (5 train / 1 validation / 1 test subject)",
+    "best_metric": 0.9171733682031165,
+    "epochs_completed": 16,
+    "config_hash": "ba522712b673ba97",
+    "git_commit": "5ce5b3860ed94c19ca6f13ac9ddddaa9c2783a34"
+  },
+  "limitations": [
+    "Seven healthy adults using one dry-powder inhaler (Symbicort Turbuhaler) recorded in a quiet room; other inhalers, pMDIs and noisy environments are out of distribution.",
+    "A single 2 s window is classified at a time - a session report needs the model to be swept over the whole recording.",
+    "The model detects the sounds of an inhaler session; it cannot tell whether the patient actually inhaled the drug."
+  ],
+  "exported_at": "2026-11-29T03:57:35+00:00",
+  "format": "onnx"
+}
