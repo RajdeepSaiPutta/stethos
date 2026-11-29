@@ -402,44 +402,106 @@ def choose_negative_centres(
     seed: int,
     spacing: Tuple[float, float, float],
     patch_mm: float = PATCH_MM,
+    mix: Tuple[int, int, int] = (2, 1, 1),
 ) -> np.ndarray:
     """Pick centres for the patches that contain **no** lung.
 
-    The candidates are the voxels that are not lung but are still inside
-    the body of the patient - the mediastinum, the abdominal organs, the
-    chest wall. The air around the patient is left out on purpose: a patch
-    of pure air is not what the sliding window sees in a clinical scan, and
-    it would teach the network that "air = lung".
+    The sliding window of the inference covers the **whole** volume, so the
+    model has to see every kind of "no lung" there is. The negative
+    patches are therefore sampled from three kinds of place, in the
+    proportion ``mix``:
+
+    ``tissue`` (HU > -300)
+        the mediastinum, the abdominal organs, the chest wall - the soft
+        tissue that surrounds the lung.
+    ``lung-like`` (-950 <= HU <= -300)
+        bowel gas, stomach contents and the partial-volume edges between
+        an organ and the air around it. This is the attenuation of lung
+        in a place where there is no lung - the hardest negative there
+        is, and the one that keeps a stomach from being counted as a
+        lung.
+    ``air`` (HU < -950)
+        the space around the patient. The first corpus left it out on
+        purpose ("a patch of pure air is not what the sliding window
+        sees"), and that was wrong: the sliding window *does* see it, and
+        a model that has never seen a patch of pure air calls the air
+        around the patient lung - 12 litres of it on a whole-body scan.
+
+    A candidate is only used when its cube holds no lung at all.
     """
     native = [max(1, int(round(patch_mm / float(s)))) for s in spacing]
     half = [n // 2 for n in native]
-    body = hu > -300.0
-    candidates = body & ~lung
-    if not candidates.any():
-        return np.empty((0, 3), dtype=np.int64)
+    outside = ~lung
 
-    flat = np.flatnonzero(candidates.reshape(-1))
+    kinds = {
+        "tissue": outside & (hu > -300.0),
+        "lung_like": outside & (hu >= -950.0) & (hu <= -300.0),
+        "air": outside & (hu < -950.0),
+    }
+    wanted = {"tissue": mix[0], "lung_like": mix[1], "air": mix[2]}
+    total = sum(wanted.values()) or 1
+    quota = {name: max(0, int(round(count * number / total))) for name, number in wanted.items()}
+
     rng = np.random.default_rng(seed)
-    order = rng.permutation(flat.size)
+    shape = np.array(hu.shape)
+
+    def _pick(mask: np.ndarray, how_many: int) -> List[np.ndarray]:
+        """Up to ``how_many`` candidate centres of the given kind."""
+        if how_many <= 0 or not mask.any():
+            return []
+        flat = np.flatnonzero(mask.reshape(-1))
+        order = rng.permutation(flat.size)
+        found: List[np.ndarray] = []
+        for index in order:
+            coordinate = np.unravel_index(int(index), mask.shape)
+            low = np.array(coordinate) - np.array(half)
+            high = low + np.array(native)
+            if (low < 0).any() or (high > shape).any():
+                continue
+            # The cube must not contain any lung at all.
+            slices = tuple(slice(int(low[d]), int(high[d])) for d in range(3))
+            if lung[slices].any():
+                continue
+            found.append(np.asarray(coordinate, dtype=np.int64))
+            if len(found) >= how_many:
+                break
+        return found
+
+    # One pool per kind, so that a deficit of one kind can be handed to
+    # the others without one kind swallowing all of it.
+    pools = {
+        name: _pick(kinds[name], count)
+        for name in ("tissue", "lung_like", "air")
+    }
 
     chosen: List[np.ndarray] = []
-    shape = np.array(hu.shape)
-    for index in order:
-        coordinate = np.unravel_index(int(index), hu.shape)
-        low = np.array(coordinate) - np.array(half)
-        high = low + np.array(native)
-        if (low < 0).any() or (high > shape).any():
-            continue
-        # The cube must not contain any lung at all.
-        slices = tuple(slice(int(low[d]), int(high[d])) for d in range(3))
-        if lung[slices].any():
-            continue
-        chosen.append(np.asarray(coordinate, dtype=np.int64))
-        if len(chosen) >= count:
+    taken = {name: 0 for name in pools}
+    for name in ("tissue", "lung_like", "air"):
+        how_many = min(quota[name], len(pools[name]))
+        chosen.extend(pools[name][:how_many])
+        taken[name] = how_many
+
+    # The kinds that could not deliver hand their quota to the others -
+    # round robin, so that a volume without bowel gas does not end up
+    # with nothing but air.
+    missing = count - len(chosen)
+    while missing > 0:
+        progressed = False
+        for name in ("tissue", "lung_like", "air"):
+            if missing <= 0:
+                break
+            if taken[name] >= len(pools[name]):
+                continue
+            chosen.append(pools[name][taken[name]])
+            taken[name] += 1
+            missing -= 1
+            progressed = True
+        if not progressed:
             break
+
     if not chosen:
         return np.empty((0, 3), dtype=np.int64)
-    return np.stack(chosen, axis=0)
+    return np.stack(chosen[:count], axis=0)
 
 
 def main() -> int:
@@ -459,7 +521,17 @@ def main() -> int:
         help=(
             "patches per volume that contain no lung at all. They stop the "
             "sliding-window inference from hallucinating lung in the "
-            "mediastinum, the abdomen or the chest wall."
+            "mediastinum, the abdomen, the bowel or the air around the "
+            "patient."
+        ),
+    )
+    parser.add_argument(
+        "--negative-mix",
+        default="2,1,1",
+        help=(
+            "how the negative patches are spread over the three kinds of "
+            "'no lung': soft tissue, lung-like attenuation (bowel gas, "
+            "partial-volume edges) and plain air around the patient."
         ),
     )
     parser.add_argument("--patch-size", type=int, default=int(PATCH_MM))
@@ -602,9 +674,12 @@ def main() -> int:
             )
             written += 1
 
-        # The negative patches: cubes of body tissue without any lung.
+        # The negative patches: cubes without any lung.
         negatives = 0
         if args.negative_patches_per_volume > 0:
+            mix = tuple(int(part) for part in str(args.negative_mix).split(","))
+            if len(mix) != 3:
+                raise SystemExit("--negative-mix needs three numbers")
             negative_centres = choose_negative_centres(
                 hu,
                 lung,
@@ -612,6 +687,7 @@ def main() -> int:
                 zlib.crc32(subject.subject.encode()) % (2**31) + 1,
                 spacing,
                 float(args.patch_size),
+                mix=mix,
             )
             for index, centre in enumerate(negative_centres):
                 if negatives >= args.negative_patches_per_volume:
