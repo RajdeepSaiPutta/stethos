@@ -2,20 +2,19 @@
 # Kept out of `pyproject.toml` because the desktop app never imports these
 # in-process; they are only needed by PyInstaller.
 #
-# Install the CPU-only torch wheel so the bundle does not carry ~3 GB of CUDA
-# libraries that most end users cannot use:
-#
 #   python -m venv .venv-sidecar
 #   .venv-sidecar/bin/pip install -r requirements-sidecar.txt
+#
+# There is no torch here. Every shipped model runs through ONNX Runtime,
+# so the sidecar carries ONNX Runtime and not PyTorch: the CUDA wheel of
+# PyTorch alone is ~2.5 GB, and the models it would have run are five
+# small networks that ONNX Runtime runs just as well.
 #
 # The ONNX Runtime flavour is selected by the wrapper requirement files:
 #   requirements-sidecar.txt        -> CPU execution provider
 #   requirements-sidecar-cuda.txt   -> CUDA execution provider
 #   requirements-sidecar-rocm.txt   -> ROCm execution provider
-torch
-torchvision
-torchaudio
-
+#
 # numpy and tifffile are pinned together on purpose. tifffile 2026.9+
 # calls ``ndarray.reshape(shape, copy=False)``, which only exists from
 # numpy 2.1 onwards - with numpy 1.26 the TIFF reader of the CT emphysema
@@ -26,7 +25,6 @@ tifffile>=2026.1.14
 
 scipy
 scikit-image
-scikit-learn
 opencv-python-headless
 fastapi
 uvicorn[standard]

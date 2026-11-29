@@ -75,19 +75,26 @@ def _load_volume(path: str) -> Tuple[np.ndarray, Tuple[float, float, float]]:
 
 
 def _resample_isotropic(
-    volume: np.ndarray, spacing: Tuple[float, float, float], target: float = 1.0
+    volume: np.ndarray,
+    spacing: Tuple[float, float, float],
+    target: float = 1.0,
+    order: int = 1,
 ) -> np.ndarray:
     """Trilinearly resample a volume to isotropic spacing.
 
     A native voxel of 1.5 mm has to become 1.5 voxels of 1 mm, so the
     zoom factor is ``spacing / target`` - not the other way round.
+
+    ``order=0`` keeps a binary mask binary; it is used for the expert
+    masks, where interpolating would invent voxels that are neither
+    lung nor background.
     """
     from scipy.ndimage import zoom
 
     factors = [float(s) / target for s in spacing]
     if all(abs(f - 1.0) < 1e-3 for f in factors):
         return volume
-    return zoom(volume, factors, order=1, mode="nearest", prefilter=False)
+    return zoom(volume, factors, order=order, mode="nearest", prefilter=False)
 
 
 def _normalise(hu: np.ndarray) -> np.ndarray:

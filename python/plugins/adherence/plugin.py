@@ -39,7 +39,7 @@ from plugins.adherence.audio import (
     log_mel,
     resample,
 )
-from plugins.adherence.model import EVENT_INDEX, EVENT_NAMES, TECHNIQUE_BANDS
+from plugins.adherence.specs import EVENT_INDEX, EVENT_NAMES, TECHNIQUE_BANDS
 from plugins.base import InferenceInput, InferenceOutput, ModalityMetadata, ModalityPlugin
 
 logger = logging.getLogger(__name__)

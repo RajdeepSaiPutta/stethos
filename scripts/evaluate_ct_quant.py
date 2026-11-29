@@ -174,11 +174,16 @@ def evaluate_subject(
     reference_1mm = _resample_isotropic(
         reference.astype(np.float32), spacing, order=0
     ) > 0.5
-    if reference_1mm.shape != mask.shape:
-        height = min(mask.shape[1], reference_1mm.shape[1])
-        width = min(mask.shape[2], reference_1mm.shape[2])
-        mask = mask[:, :height, :width]
-        reference_1mm = reference_1mm[:, :height, :width]
+    if reference_1mm.shape != mask.shape or volume.shape != mask.shape:
+        # The resampling rounds the grid, so the three arrays can be one
+        # voxel apart. They are cropped to the shape they all share -
+        # including the HU volume, which is indexed with the mask.
+        depth = min(mask.shape[0], reference_1mm.shape[0], volume.shape[0])
+        height = min(mask.shape[1], reference_1mm.shape[1], volume.shape[1])
+        width = min(mask.shape[2], reference_1mm.shape[2], volume.shape[2])
+        mask = mask[:depth, :height, :width]
+        reference_1mm = reference_1mm[:depth, :height, :width]
+        volume = volume[:depth, :height, :width]
 
     voxel_ml = 0.001  # the plugin resamples to 1 mm isotropic
     truth = reference_metrics(volume, reference_1mm, voxel_ml)

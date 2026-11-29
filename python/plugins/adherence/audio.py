@@ -119,16 +119,61 @@ def _mel_filterbank() -> np.ndarray:
 _MEL_FILTERS = _mel_filterbank()
 
 
+def _hann_window() -> np.ndarray:
+    """The periodic Hann window ``torch.hann_window`` produces by default."""
+    n = np.arange(N_FFT, dtype=np.float64)
+    return (0.5 - 0.5 * np.cos(2.0 * np.pi * n / N_FFT)).astype(np.float32)
+
+
+_HANN_WINDOW = _hann_window()
+
+
+def _resize_bilinear(values: np.ndarray, out_height: int, out_width: int) -> np.ndarray:
+    """Bilinear resize, with the same convention as ``torch.nn.functional``.
+
+    ``align_corners=False`` maps an output pixel ``j`` onto the input
+    coordinate ``(j + 0.5) * in / out - 0.5``, clamped at zero. The
+    model was trained on spectrograms that were resized this way, so the
+    inference front end has to resize them the same way.
+    """
+    in_height, in_width = values.shape
+    if in_height == out_height and in_width == out_width:
+        return values
+
+    def source(index: np.ndarray, in_size: int, out_size: int) -> np.ndarray:
+        scale = in_size / out_size
+        coordinate = (index + 0.5) * scale - 0.5
+        return np.clip(coordinate, 0.0, None)
+
+    rows = source(np.arange(out_height, dtype=np.float64), in_height, out_height)
+    columns = source(np.arange(out_width, dtype=np.float64), in_width, out_width)
+
+    row0 = np.floor(rows).astype(np.int64)
+    col0 = np.floor(columns).astype(np.int64)
+    row1 = np.minimum(row0 + 1, in_height - 1)
+    col1 = np.minimum(col0 + 1, in_width - 1)
+    row_weight = (rows - row0).astype(np.float32)
+    col_weight = (columns - col0).astype(np.float32)
+
+    top = values[row0][:, col0] * (1 - col_weight) + values[row0][:, col1] * col_weight
+    bottom = values[row1][:, col0] * (1 - col_weight) + values[row1][:, col1] * col_weight
+    return top * (1 - row_weight)[:, None] + bottom * row_weight[:, None]
+
+
 def log_mel(samples: np.ndarray) -> np.ndarray:
     """A ``(64, 128)`` log-mel spectrogram of a mono signal.
 
     The signal is expected to be at :data:`SAMPLE_RATE`. The amplitude is
     normalised by the peak of the whole signal, the power spectrum is
     converted to decibels and mapped into ``[0, 1]``.
-    """
-    import torch
-    import torch.nn.functional as F
 
+    The arithmetic is done in NumPy: the sidecar does not carry the
+    torch runtime. ``tests/test_adherence_audio.py`` compares this
+    implementation with the torch one it replaces - they agree to the
+    last bit on a broadband signal and to within 0.08 dB in the
+    spectral floor of a narrow-band one, because numpy's FFT works in
+    double precision and torch's in single precision.
+    """
     x = np.asarray(samples, dtype=np.float32)
     if x.size == 0:
         return np.zeros((N_MELS, N_FRAMES), dtype=np.float32)
@@ -136,29 +181,31 @@ def log_mel(samples: np.ndarray) -> np.ndarray:
     if peak > 1e-6:
         x = x / peak
 
-    tensor = torch.from_numpy(np.ascontiguousarray(x))
-    window = torch.hann_window(N_FFT)
-    frames = tensor.unfold(0, N_FFT, HOP_LENGTH)
-    if frames.shape[0] == 0:
-        padded = torch.zeros(N_FFT, dtype=torch.float32)
-        spectrum = torch.fft.rfft(padded * window).abs() ** 2
+    # The frames are the sliding windows of the signal; the tail that
+    # does not fill a whole window is dropped.
+    n_frames = 1 + (x.size - N_FFT) // HOP_LENGTH if x.size >= N_FFT else 0
+    if n_frames <= 0:
+        # A recording that is shorter than one window is analysed as a
+        # single frame: the signal, followed by zeros.
+        padded = np.zeros((1, N_FFT), dtype=np.float32)
+        padded[0, : min(x.size, N_FFT)] = x[:N_FFT]
+        spectrum = np.abs(np.fft.rfft(padded * _HANN_WINDOW, axis=-1)) ** 2
     else:
-        spectrum = torch.fft.rfft(frames * window, dim=-1).abs() ** 2
+        strides = (x.strides[0] * HOP_LENGTH, x.strides[0])
+        frames = np.lib.stride_tricks.as_strided(
+            x, shape=(n_frames, N_FFT), strides=strides, writeable=False
+        )
+        spectrum = np.abs(np.fft.rfft(frames * _HANN_WINDOW, axis=-1)) ** 2
 
-    energies = spectrum @ torch.from_numpy(_MEL_FILTERS).T
-    db = 10.0 * torch.log10(energies.clamp_min(1e-10))
-    mel = (db + 80.0) / 80.0
+    energies = spectrum @ _MEL_FILTERS.T
+    db = 10.0 * np.log10(np.maximum(energies, 1e-10))
+    mel = ((db + 80.0) / 80.0).astype(np.float32)
 
     # Collapse the time axis onto a fixed number of frames so that every
     # sample has the same shape regardless of the recording length.
     if mel.shape[1] != N_FRAMES:
-        mel = F.interpolate(
-            mel.unsqueeze(0).unsqueeze(0),
-            size=(N_MELS, N_FRAMES),
-            mode="bilinear",
-            align_corners=False,
-        ).squeeze(0).squeeze(0)
-    return mel.clamp(0.0, 1.0).numpy().astype(np.float32)
+        mel = _resize_bilinear(mel, N_MELS, N_FRAMES)
+    return np.clip(mel, 0.0, 1.0).astype(np.float32)
 
 
 def amplitude_envelope(samples: np.ndarray, sample_rate: int = SAMPLE_RATE) -> np.ndarray:

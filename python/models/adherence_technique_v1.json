@@ -53,6 +53,10 @@
     "Twenty healthy adults performed the reference inhalations, so the model has not seen patients with airflow limitation.",
     "Only one placebo Ellipta dry-powder inhaler was recorded."
   ],
-  "exported_at": "2026-11-29T07:38:36+00:00",
+  "clinical_validation": {
+    "validated": true,
+    "cohort": "Taylor et al. (Zenodo 5016951), split by participant"
+  },
+  "exported_at": "2026-11-29T09:25:23+00:00",
   "format": "onnx"
 }

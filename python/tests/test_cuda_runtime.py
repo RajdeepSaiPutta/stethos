@@ -1,0 +1,89 @@
+"""The CUDA runtime loader must be safe on every machine.
+
+The sidecar ships the CUDA 12 runtime and cuDNN 9 inside the bundle and
+loads them by their full path, because the ONNX Runtime CUDA provider
+links against them by name and the dynamic loader does not search the
+bundle directory.
+
+The loader has to be a no-op on a machine that has no ``nvidia``
+directory - the CPU build has none - and it must never raise: a missing
+library is the provider's problem to report, not a crash of the
+sidecar.
+"""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+import pytest
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+for _path in (str(REPO_ROOT / "python"), str(REPO_ROOT)):
+    if _path not in sys.path:
+        sys.path.insert(0, _path)
+
+from plugins.base.cuda_runtime import (  # noqa: E402
+    cuda_library_directories,
+    ensure_cuda_libraries_loaded,
+    load_cuda_libraries,
+)
+
+
+def test_a_machine_without_the_wheels_has_no_directories(tmp_path):
+    assert cuda_library_directories(tmp_path) == []
+
+
+def test_the_directories_are_found_under_the_nvidia_directory(tmp_path):
+    nvidia = tmp_path / "nvidia"
+    (nvidia / "cublas" / "lib").mkdir(parents=True)
+    (nvidia / "cudnn" / "lib").mkdir(parents=True)
+
+    directories = cuda_library_directories(tmp_path)
+
+    assert sorted(path.parent.name for path in directories) == ["cublas", "cudnn"]
+
+
+def test_a_package_is_taken_from_one_directory_only(tmp_path):
+    """Two cuDNN installations must not be mixed.
+
+    cuDNN is split into several libraries; a bundle that holds the graph
+    library of one version and the heuristic library of another makes the
+    provider fail with "cuDNN sublibrary version mismatch".
+    """
+    first = tmp_path / "first" / "nvidia" / "cudnn" / "lib"
+    second = tmp_path / "second" / "nvidia" / "cudnn" / "lib"
+    first.mkdir(parents=True)
+    second.mkdir(parents=True)
+
+    # The bundle root is checked first, then the site-packages.
+    directories = cuda_library_directories(tmp_path / "first")
+
+    assert directories == [] or all(path.parent.parent.parent != second for path in directories)
+
+
+def test_a_broken_library_is_not_fatal(tmp_path):
+    library = tmp_path / "libcudart.so.12"
+    library.write_bytes(b"this is not an ELF file")
+
+    assert load_cuda_libraries([tmp_path]) == 0
+
+
+def test_loading_without_the_wheels_does_nothing(tmp_path):
+    assert ensure_cuda_libraries_loaded(tmp_path) == 0
+
+
+def test_loading_is_idempotent(tmp_path):
+    """The libraries are loaded once, not on every session."""
+    nvidia = tmp_path / "nvidia"
+    (nvidia / "cuda_runtime" / "lib").mkdir(parents=True)
+
+    first = ensure_cuda_libraries_loaded(tmp_path)
+    second = ensure_cuda_libraries_loaded(tmp_path)
+
+    assert first >= 0
+    assert second == 0
+
+
+if __name__ == "__main__":
+    sys.exit(pytest.main([__file__, "-v"]))

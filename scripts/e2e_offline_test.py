@@ -259,8 +259,8 @@ def run(skip_slow: bool = False) -> Report:
     install_network_guard()
     report.ok("the network guard is installed (every outbound socket raises)")
 
-    # The API imports torch and the model manager; the import itself must
-    # not touch the network either.
+    # The API imports the model manager; the import itself must not touch
+    # the network either.
     from fastapi.testclient import TestClient
 
     from api.main import app

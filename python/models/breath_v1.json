@@ -1,0 +1,103 @@
+{
+  "name": "breath",
+  "version": "1",
+  "modality": "breath_audio",
+  "task": "Classifies a lung-sound recording as normal, crackle, wheeze or both",
+  "input": {
+    "shape": [
+      1,
+      1,
+      64,
+      "frames"
+    ],
+    "dtype": "float32",
+    "sample_rate_hz": 16000,
+    "representation": "log-mel spectrogram, 64 mel bands, 400-point FFT, 160-sample hop, decibel range [-80, 0] mapped onto [0, 1]"
+  },
+  "outputs": {
+    "logits": [
+      "normal",
+      "crackle",
+      "wheeze",
+      "both"
+    ]
+  },
+  "output_names": [
+    "logits"
+  ],
+  "input_names": [
+    "mel"
+  ],
+  "vram_mb": 64,
+  "classes": [
+    "normal",
+    "crackle",
+    "wheeze",
+    "both"
+  ],
+  "training": {
+    "dataset": "synthetic lung sounds (10 000 generated waveforms)",
+    "license": "n/a \u2014 generated in-house",
+    "split": "synthetic train/validation split",
+    "epochs_completed": 1,
+    "metrics": {
+      "loss": 0.09501582011580467,
+      "acc": 0.9375,
+      "report": {
+        "normal": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1-score": 1.0,
+          "support": 4.0
+        },
+        "crackle": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1-score": 1.0,
+          "support": 13.0
+        },
+        "wheeze": {
+          "precision": 0.8181818181818182,
+          "recall": 1.0,
+          "f1-score": 0.9,
+          "support": 9.0
+        },
+        "both": {
+          "precision": 1.0,
+          "recall": 0.6666666666666666,
+          "f1-score": 0.8,
+          "support": 6.0
+        },
+        "accuracy": 0.9375,
+        "macro avg": {
+          "precision": 0.9545454545454546,
+          "recall": 0.9166666666666666,
+          "f1-score": 0.925,
+          "support": 32.0
+        },
+        "weighted avg": {
+          "precision": 0.9488636363636364,
+          "recall": 0.9375,
+          "f1-score": 0.9343750000000001,
+          "support": 32.0
+        }
+      }
+    }
+  },
+  "limitations": [
+    "Trained on **synthetic** data that was generated in-house, not on measured patient data. The labels are the ones the generator drew, not the findings of a clinician.",
+    "No clinical validation. The numbers in the training report are the performance on the synthetic validation set and say nothing about a real patient.",
+    "The model cannot distinguish a real crackle from a synthetic one that looks like it.",
+    "Use it to exercise the workstation; do not report its findings."
+  ],
+  "clinical_validation": {
+    "validated": false,
+    "reason": "Trained on synthetic data generated in-house. There is no cohort of measured patients behind this model, so it carries no clinical validation at all."
+  },
+  "provenance": {
+    "converted_from": "/home/rajdeep/stethos/python/models_legacy/breath_cnn.pt",
+    "note": "Exported from the PyTorch checkpoint without retraining. The NumPy front end was checked against torchaudio to 5e-5."
+  },
+  "exported_at": "2026-11-29T09:26:13+00:00",
+  "format": "onnx"
+}

@@ -8,17 +8,17 @@ _Generated on 2026-11-29 from `python/models/`._
 
 | model | task | data | clinical validation |
 | --- | --- | --- | --- |
-| `adherence_technique_v1` | Estimates the peak inspiratory flow (L/min) of an inhalation from its sound | Inhaler audio and spirometry flow data, Taylor et al. (Zenodo 5016951) | yes |
-| `adherence_v1` | Recognises inhaler actuation, inhalation and exhalation in a recording | DPI-Watch: An Inhaler Sound Dataset (Zenodo 15221786) | yes |
-| `ct_emphysema_v1` | emphysema subtype classification + severity regression | Computed Tomography Emphysema Database (University of Copenhagen) | yes |
-| `ct_quant_v1` | lung segmentation + parenchymal tissue quantification | TotalSegmentator v2.0.1 (Zenodo record 10047263 / 10047292) | yes |
-| `prognostication_v1` | Risk stratification of non-small-cell lung cancer patients from the planning CT, the radiotherapy gross tumour volume and the clinical table | TCIA NSCLC-Radiomics (Lung1) | yes |
-| `sleep_staging_v1` | AASM five-stage sleep staging from a 30 s PSG epoch | Sleep-EDF Expanded (Sleep Cassette), PhysioNet | yes |
-| `spirometry` | Flow-volume data → obstruction pattern and GOLD stage | synthetic PFT traces (50 000 generated curves) | **no** (synthetic training data) |
-| `cxr_pathology` | Chest radiograph → 14 pathology classes | synthetic radiographs (5 000 generated images) | **no** (synthetic training data) |
-| `cxr_segmentation` | Chest radiograph → 12 anatomical segmentation maps | synthetic radiographs with generated masks | **no** (synthetic training data) |
-| `breath_sounds` | Lung sound recording → 12 classes (normal, crackle, wheeze, …) | synthetic lung sounds (10 000 generated waveforms) | **no** (synthetic training data) |
-| `fusion` | Breath + X-ray + spirometry → one risk level | synthetic combinations of the three synthetic modalities | **no** (synthetic training data) |
+| `adherence_technique_v1` | Estimates the peak inspiratory flow (L/min) of an inhalation from its sound | Inhaler audio and spirometry flow data, Taylor et al. (Zenodo 5016951) | yes (Taylor et al. (Zenodo 5016951), split by participant) |
+| `adherence_v1` | Recognises inhaler actuation, inhalation and exhalation in a recording | DPI-Watch: An Inhaler Sound Dataset (Zenodo 15221786) | yes (DPI-Watch (Zenodo 15221786), split by subject) |
+| `breath_v1` | Classifies a lung-sound recording as normal, crackle, wheeze or both | synthetic lung sounds (10 000 generated waveforms) | **no** (synthetic training data) |
+| `ct_emphysema_v1` | emphysema subtype classification + severity regression | Computed Tomography Emphysema Database (University of Copenhagen) | yes (Computed Tomography Emphysema Database, patient-wise split) |
+| `ct_quant_v1` | lung segmentation + parenchymal tissue quantification | TotalSegmentator v2.0.1 (Zenodo record 10047263 / 10047292) | yes (TotalSegmentator v2.0.1, patient-wise split) |
+| `cxr_classifier_v1` | Fourteen CheXNet-style pathology classes on a chest radiograph | synthetic radiographs (5 000 generated images) | **no** (synthetic training data) |
+| `cxr_segmenter_v1` | Lung, heart and trachea segmentation of a chest radiograph | synthetic radiographs with generated masks | **no** (synthetic training data) |
+| `fusion_v1` | One risk level from breath, chest X-ray, spirometry and clinical features | synthetic combinations of the three synthetic modalities | **no** (synthetic training data) |
+| `prognostication_v1` | Risk stratification of non-small-cell lung cancer patients from the planning CT, the radiotherapy gross tumour volume and the clinical table | TCIA NSCLC-Radiomics (Lung1) | yes (TCIA NSCLC-Radiomics (Lung1), 5-fold cross-validation over 422 patients) |
+| `sleep_staging_v1` | AASM five-stage sleep staging from a 30 s PSG epoch | Sleep-EDF Expanded (Sleep Cassette), PhysioNet | yes (Sleep-EDF Expanded (Sleep Cassette), subject-wise split) |
+| `spirometry_v1` | Obstruction pattern and GOLD stage from a pulmonary function test | synthetic PFT traces (50 000 generated curves) | **no** (synthetic training data) |
 
 ## `adherence_technique_v1`
 
@@ -34,6 +34,10 @@ _Generated on 2026-11-29 from `python/models/`._
 - licence: CC0 1.0
 - split: by participant (14 train / 3 validation / 3 test participants)
 - citation: Taylor TE, Lacalle Muls H, Costello RW, Reilly RJ. Estimation of inhalation flow profile using audio-based methods to assess inhaler medication adherence. PLOS ONE 13(1):e0191330, 2018.
+
+**Clinical validation.**
+
+- yes — Taylor et al. (Zenodo 5016951), split by participant
 
 **Measured performance.**
 
@@ -67,12 +71,16 @@ _Generated on 2026-11-29 from `python/models/`._
 - split: by subject (5 train / 1 validation / 1 test subject)
 - citation: Shariat Panah D, Franciosi A, McCarthy C, Hines A. DPI-Watch: An Inhaler Sound Dataset. Zenodo; 2025. https://doi.org/10.5281/zenodo.15221786
 
+**Clinical validation.**
+
+- yes — DPI-Watch (Zenodo 15221786), split by subject
+
 **Measured performance.**
 
 | measure | value |
 | --- | --- |
-| best validation metric | 0.9172 |
-| epochs completed | 16 |
+| best validation metric | 0.9249 |
+| epochs completed | 30 |
 | split | by subject (5 train / 1 validation / 1 test subject) |
 | licence | CC BY 4.0 |
 | training data | DPI-Watch: An Inhaler Sound Dataset (Zenodo 15221786) |
@@ -83,6 +91,40 @@ _Generated on 2026-11-29 from `python/models/`._
 - Seven healthy adults using one dry-powder inhaler (Symbicort Turbuhaler) recorded in a quiet room; other inhalers, pMDIs and noisy environments are out of distribution.
 - A single 2 s window is classified at a time - a session report needs the model to be swept over the whole recording.
 - The model detects the sounds of an inhaler session; it cannot tell whether the patient actually inhaled the drug.
+
+## `breath_v1`
+
+**Task.** Classifies a lung-sound recording as normal, crackle, wheeze or both
+
+**File.** `python/models/breath_v1.onnx`
+
+**Resident VRAM.** 64 MB
+
+**Training data.**
+
+- dataset: synthetic lung sounds (10 000 generated waveforms)
+- licence: n/a — generated in-house
+- split: synthetic train/validation split
+
+**Clinical validation.**
+
+- **no** — Trained on synthetic data generated in-house. There is no cohort of measured patients behind this model, so it carries no clinical validation at all.
+
+**Measured performance.**
+
+| measure | value |
+| --- | --- |
+| epochs completed | 1 |
+| split | synthetic train/validation split |
+| licence | n/a — generated in-house |
+| training data | synthetic lung sounds (10 000 generated waveforms) |
+
+**Limitations.**
+
+- Trained on **synthetic** data that was generated in-house, not on measured patient data. The labels are the ones the generator drew, not the findings of a clinician.
+- No clinical validation. The numbers in the training report are the performance on the synthetic validation set and say nothing about a real patient.
+- The model cannot distinguish a real crackle from a synthetic one that looks like it.
+- Use it to exercise the workstation; do not report its findings.
 
 ## `ct_emphysema_v1`
 
@@ -98,6 +140,10 @@ _Generated on 2026-11-29 from `python/models/`._
 - licence: research use, no redistribution
 - split: —
 - citation: Sorensen L, Shaker SB, de Bruijne M. Quantitative Analysis of Pulmonary Emphysema using Local Binary Patterns. IEEE TMI 2010.
+
+**Clinical validation.**
+
+- yes — Computed Tomography Emphysema Database, patient-wise split
 
 **Measured performance.**
 
@@ -130,6 +176,10 @@ _Generated on 2026-11-29 from `python/models/`._
 - split: —
 - citation: Wasserthal S, et al. TotalSegmentator: robust lung and airway segmentation. Radiology: Artificial Intelligence 2023.
 
+**Clinical validation.**
+
+- yes — TotalSegmentator v2.0.1, patient-wise split
+
 **Measured performance.**
 
 | measure | value |
@@ -146,6 +196,106 @@ _Generated on 2026-11-29 from `python/models/`._
 - Single-centre public CT cohort; not validated on contrast-enhanced, low-dose or reconstruction-kernel-different scanners.
 - Reports a voxel-level estimate; every result has to be reviewed against the original images before it enters a clinical report.
 
+## `cxr_classifier_v1`
+
+**Task.** Fourteen CheXNet-style pathology classes on a chest radiograph
+
+**File.** `python/models/cxr_classifier_v1.onnx`
+
+**Resident VRAM.** 512 MB
+
+**Training data.**
+
+- dataset: synthetic radiographs (5 000 generated images)
+- licence: n/a — generated in-house
+- split: synthetic train/validation split
+
+**Clinical validation.**
+
+- **no** — Trained on synthetic data generated in-house. There is no cohort of measured patients behind this model, so it carries no clinical validation at all.
+
+**Measured performance.**
+
+| measure | value |
+| --- | --- |
+| split | synthetic train/validation split |
+| licence | n/a — generated in-house |
+| training data | synthetic radiographs (5 000 generated images) |
+
+**Limitations.**
+
+- Trained on **synthetic** data that was generated in-house, not on measured patient data. The labels are the ones the generator drew, not the findings of a clinician.
+- No clinical validation. The numbers in the training report are the performance on the synthetic validation set and say nothing about a real patient.
+- The per-class AUROC of the synthetic validation set says nothing about the performance on a real chest X-ray.
+- Use it to exercise the workstation; do not report its findings.
+
+## `cxr_segmenter_v1`
+
+**Task.** Lung, heart and trachea segmentation of a chest radiograph
+
+**File.** `python/models/cxr_segmenter_v1.onnx`
+
+**Resident VRAM.** 256 MB
+
+**Training data.**
+
+- dataset: synthetic radiographs with generated masks
+- licence: n/a — generated in-house
+- split: synthetic train/validation split
+
+**Clinical validation.**
+
+- **no** — Trained on synthetic data generated in-house. There is no cohort of measured patients behind this model, so it carries no clinical validation at all.
+
+**Measured performance.**
+
+| measure | value |
+| --- | --- |
+| split | synthetic train/validation split |
+| licence | n/a — generated in-house |
+| training data | synthetic radiographs with generated masks |
+
+**Limitations.**
+
+- Trained on **synthetic** data that was generated in-house, not on measured patient data. The labels are the ones the generator drew, not the findings of a clinician.
+- No clinical validation. The numbers in the training report are the performance on the synthetic validation set and say nothing about a real patient.
+- The overlay is a visualisation of the synthetic training signal, not an anatomical delineation of a real chest X-ray.
+- Use it to exercise the workstation; do not report its findings.
+
+## `fusion_v1`
+
+**Task.** One risk level from breath, chest X-ray, spirometry and clinical features
+
+**File.** `python/models/fusion_v1.onnx`
+
+**Resident VRAM.** 256 MB
+
+**Training data.**
+
+- dataset: synthetic combinations of the three synthetic modalities
+- licence: n/a — generated in-house
+- split: synthetic train/validation split
+
+**Clinical validation.**
+
+- **no** — Trained on synthetic data generated in-house. There is no cohort of measured patients behind this model, so it carries no clinical validation at all.
+
+**Measured performance.**
+
+| measure | value |
+| --- | --- |
+| split | synthetic train/validation split |
+| licence | n/a — generated in-house |
+| training data | synthetic combinations of the three synthetic modalities |
+
+**Limitations.**
+
+- Trained on **synthetic** data that was generated in-house, not on measured patient data. The labels are the ones the generator drew, not the findings of a clinician.
+- No clinical validation. The numbers in the training report are the performance on the synthetic validation set and say nothing about a real patient.
+- **The shipped fusion head was never trained** - it carries the initial weights of the architecture. Its risk level carries no information at all.
+- It only accepts the three modalities it was built for - breath, chest X-ray and spirometry. The clinical workstations are outside of it on purpose.
+- Use it to exercise the workstation; do not report its findings.
+
 ## `prognostication_v1`
 
 **Task.** Risk stratification of non-small-cell lung cancer patients from the planning CT, the radiotherapy gross tumour volume and the clinical table
@@ -160,6 +310,10 @@ _Generated on 2026-11-29 from `python/models/`._
 - licence: CC BY-NC 3.0
 - split: 5-fold cross-validation over 422 patients
 - citation: Aerts HJWL et al. Data from the NCI/TCIA lung cancer collection (NSCLC-Radiomics). The Cancer Imaging Archive; 2014.
+
+**Clinical validation.**
+
+- yes — TCIA NSCLC-Radiomics (Lung1), 5-fold cross-validation over 422 patients
 
 **Measured performance.**
 
@@ -203,6 +357,10 @@ _Generated on 2026-11-29 from `python/models/`._
 - split: —
 - citation: Kemp B, Ahonen K, et al. Sleep-EDF Expanded. PhysioNet (2018). https://physionet.org/content/sleep-edfx/1.0.0/
 
+**Clinical validation.**
+
+- yes — Sleep-EDF Expanded (Sleep Cassette), subject-wise split
+
 **Measured performance.**
 
 | measure | value |
@@ -219,11 +377,13 @@ _Generated on 2026-11-29 from `python/models/`._
 - Classifies a single 30 s epoch; a full-night hypnogram needs the model to be run over every epoch.
 - The corpus carries no respiratory-event annotations, so AHI is not derivable from it and is not reported.
 
-## `spirometry`
+## `spirometry_v1`
 
-**Task.** Flow-volume data → obstruction pattern and GOLD stage
+**Task.** Obstruction pattern and GOLD stage from a pulmonary function test
 
-**File.** `python/models/spirometry.pt`
+**File.** `python/models/spirometry_v1.onnx`
+
+**Resident VRAM.** 64 MB
 
 **Training data.**
 
@@ -231,109 +391,23 @@ _Generated on 2026-11-29 from `python/models/`._
 - licence: n/a — generated in-house
 - split: synthetic train/validation split
 
+**Clinical validation.**
+
+- **no** — Trained on synthetic data generated in-house. There is no cohort of measured patients behind this model, so it carries no clinical validation at all.
+
 **Measured performance.**
 
 | measure | value |
 | --- | --- |
-| — | — |
+| epochs completed | 1 |
+| split | synthetic train/validation split |
+| licence | n/a — generated in-house |
+| training data | synthetic PFT traces (50 000 generated curves) |
 
 **Limitations.**
 
-- Trained on **synthetic** spirometry curves, not on measured patient data. The pattern labels of a real test are not validated by this model.
+- Trained on **synthetic** data that was generated in-house, not on measured patient data. The labels are the ones the generator drew, not the findings of a clinician.
+- No clinical validation. The numbers in the training report are the performance on the synthetic validation set and say nothing about a real patient.
 - The GOLD stage is derived from the predicted FEV1/FVC ratio with reference values, so an error in the prediction becomes an error in the stage.
-- Use it to exercise the workstation; do not use it to stage a patient until it has been retrained on measured PFT data.
-
-## `cxr_pathology`
-
-**Task.** Chest radiograph → 14 pathology classes
-
-**File.** `python/models/cxr_classifier.pt`
-
-**Training data.**
-
-- dataset: synthetic radiographs (5 000 generated images)
-- licence: n/a — generated in-house
-- split: synthetic train/validation split
-
-**Measured performance.**
-
-| measure | value |
-| --- | --- |
-| — | — |
-
-**Limitations.**
-
-- Trained on **synthetic** radiographs. The pathology labels are the labels the generator drew, not the findings of a radiologist.
-- The per-class AUROC of the synthetic validation set says nothing about the performance on a real chest X-ray.
 - Use it to exercise the workstation; do not report its findings.
-
-## `cxr_segmentation`
-
-**Task.** Chest radiograph → 12 anatomical segmentation maps
-
-**File.** `python/models/cxr_segmenter.pt`
-
-**Training data.**
-
-- dataset: synthetic radiographs with generated masks
-- licence: n/a — generated in-house
-- split: synthetic train/validation split
-
-**Measured performance.**
-
-| measure | value |
-| --- | --- |
-| — | — |
-
-**Limitations.**
-
-- Trained on **synthetic** radiographs and synthetic masks.
-- The overlay is a visualisation of the synthetic training signal, not an anatomical delineation of a real chest X-ray.
-
-## `breath_sounds`
-
-**Task.** Lung sound recording → 12 classes (normal, crackle, wheeze, …)
-
-**File.** `python/models/breath_cnn.pt`
-
-**Training data.**
-
-- dataset: synthetic lung sounds (10 000 generated waveforms)
-- licence: n/a — generated in-house
-- split: synthetic train/validation split
-
-**Measured performance.**
-
-| measure | value |
-| --- | --- |
-| — | — |
-
-**Limitations.**
-
-- Trained on **synthetic** lung sounds. The classes are the ones the generator produced, not auscultation findings of a patient.
-- The model cannot distinguish a real crackle from a synthetic one that looks like it.
-- Use it to exercise the workstation; do not report its findings.
-
-## `fusion`
-
-**Task.** Breath + X-ray + spirometry → one risk level
-
-**File.** `python/models/fusion.pt`
-
-**Training data.**
-
-- dataset: synthetic combinations of the three synthetic modalities
-- licence: n/a — generated in-house
-- split: synthetic train/validation split
-
-**Measured performance.**
-
-| measure | value |
-| --- | --- |
-| — | — |
-
-**Limitations.**
-
-- Trained on **synthetic** modality combinations, so its risk level is not calibrated for any population.
-- It only accepts the three modalities it was trained on — breath, chest X-ray and spirometry. The clinical workstations are outside of it on purpose.
 

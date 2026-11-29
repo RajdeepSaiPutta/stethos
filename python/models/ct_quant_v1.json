@@ -81,6 +81,10 @@
     "Single-centre public CT cohort; not validated on contrast-enhanced, low-dose or reconstruction-kernel-different scanners.",
     "Reports a voxel-level estimate; every result has to be reviewed against the original images before it enters a clinical report."
   ],
-  "exported_at": "2026-11-29T05:02:13+00:00",
+  "clinical_validation": {
+    "validated": true,
+    "cohort": "TotalSegmentator v2.0.1, patient-wise split"
+  },
+  "exported_at": "2026-11-29T09:26:31+00:00",
   "format": "onnx"
 }

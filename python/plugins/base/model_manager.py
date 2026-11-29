@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import threading
 import time
 from dataclasses import dataclass, field
@@ -33,6 +34,12 @@ __all__ = ["ModelInfo", "ModelRegistry", "ModelManager"]
 
 DEFAULT_VRAM_BUDGET_GB = 10.0
 DEFAULT_IDLE_TTL_SECONDS = 300.0
+
+
+def _version_key(version: str) -> Tuple[int, ...]:
+    """Sort key for a version string: ``"2"`` → ``(2,)``, ``"2.1"`` → ``(2, 1)``."""
+    parts = re.findall(r"\d+", str(version))
+    return tuple(int(part) for part in parts) if parts else (0,)
 
 
 @dataclass
@@ -130,6 +137,20 @@ class ModelRegistry:
     def get(self, key: str) -> Optional[ModelInfo]:
         return self._models.get(key)
 
+    def latest(self, name: str) -> Optional[ModelInfo]:
+        """The newest installed model of a family.
+
+        A family is the part of the file name before the version, e.g.
+        ``ct_quant`` for ``ct_quant_v1`` and ``ct_quant_v2``. When a
+        model is re-trained, the new graph is installed next to the old
+        one and the sidecar has to pick the newer one - but it still
+        works when only the old one is installed.
+        """
+        candidates = [info for info in self._models.values() if info.name == name]
+        if not candidates:
+            return None
+        return max(candidates, key=lambda info: _version_key(info.version))
+
     def list(self) -> List[ModelInfo]:
         return list(self._models.values())
 
@@ -157,11 +178,17 @@ class ModelManager:
         vram_budget_gb: float = DEFAULT_VRAM_BUDGET_GB,
         idle_ttl_seconds: float = DEFAULT_IDLE_TTL_SECONDS,
         prefer_cuda: bool = True,
+        only_cuda: bool = False,
+        only_rocm: bool = False,
     ):
         self.registry = ModelRegistry(model_dir)
         self.vram_budget_bytes = int(vram_budget_gb * (1024**3))
         self.idle_ttl_seconds = idle_ttl_seconds
         self.prefer_cuda = prefer_cuda
+        #: When set, only that GPU provider is used; the CPU provider
+        #: stays available as the fallback.
+        self.only_cuda = only_cuda
+        self.only_rocm = only_rocm
         self._sessions: Dict[str, Any] = {}
         self._last_used: Dict[str, float] = {}
         self._lock = threading.RLock()
@@ -183,9 +210,9 @@ class ModelManager:
         available = ort.get_available_providers()
         providers: List[Any] = []
         if self.prefer_cuda:
-            if "CUDAExecutionProvider" in available:
+            if "CUDAExecutionProvider" in available and not self.only_rocm:
                 providers.append(("CUDAExecutionProvider", {"device_id": 0}))
-            if "ROCMExecutionProvider" in available:
+            if "ROCMExecutionProvider" in available and not self.only_cuda:
                 providers.append(("ROCMExecutionProvider", {"device_id": 0}))
         providers.append("CPUExecutionProvider")
         return providers
@@ -211,7 +238,21 @@ class ModelManager:
 
             options = ort.SessionOptions()
             options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
-            session = ort.InferenceSession(str(info.path), options, providers=self._providers())
+            providers = self._providers()
+            if any(
+                isinstance(provider, tuple) and provider[0] == "CUDAExecutionProvider"
+                for provider in providers
+            ):
+                # The CUDA provider links against the CUDA runtime and
+                # cuDNN by name. In a development checkout those libraries
+                # live in the ``nvidia`` directory of site-packages, which
+                # the dynamic loader does not search - so they are loaded
+                # by their full path first. The frozen bundle does the
+                # same thing in a PyInstaller runtime hook.
+                from plugins.base.cuda_runtime import ensure_cuda_libraries_loaded
+
+                ensure_cuda_libraries_loaded()
+            session = ort.InferenceSession(str(info.path), options, providers=providers)
             self._sessions[key] = session
             self._last_used[key] = time.time()
             self._estimated_bytes[key] = needed
@@ -245,13 +286,8 @@ class ModelManager:
             del self._sessions[key]
             self._last_used.pop(key, None)
             self._estimated_bytes.pop(key, None)
-            try:
-                import torch
-
-                if torch.cuda.is_available():
-                    torch.cuda.empty_cache()
-            except Exception:  # pragma: no cover - torch optional
-                pass
+            # ONNX Runtime releases the device memory when the session is
+            # garbage collected; there is no torch cache to empty.
             return True
 
     def unload_all(self) -> None:

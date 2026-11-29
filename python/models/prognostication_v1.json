@@ -871,6 +871,10 @@
     "22 of the 422 patients have no age in the source table. The missing value is imputed with the median of the training fold; it is never turned into a zero.",
     "The ridge penalty and the ensemble weight are chosen on the same five folds that produce the reported number, so the number carries the usual few-thousandths of optimism."
   ],
-  "exported_at": "2026-11-29T06:25:44+00:00",
+  "clinical_validation": {
+    "validated": true,
+    "cohort": "TCIA NSCLC-Radiomics (Lung1), 5-fold cross-validation over 422 patients"
+  },
+  "exported_at": "2026-11-29T09:25:24+00:00",
   "format": "onnx"
 }

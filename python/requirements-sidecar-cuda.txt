@@ -3,7 +3,14 @@
 #   python -m pip install -r requirements-sidecar-cuda.txt
 #
 # `onnxruntime-gpu` replaces the CPU wheel: the ONNX Runtime CUDA execution
-# provider needs the CUDA 12 runtime libraries that ship with the CUDA torch
-# wheel. The sidecar falls back to the CPU provider when no GPU is present.
+# provider needs the CUDA 12 runtime libraries and cuDNN 9. They are
+# installed as the `cuda` and `cudnn` extras of the wheel, so the sidecar
+# bundle carries them (sidecar.spec copies the `nvidia` directory into the
+# bundle) and does not need a system-wide CUDA toolkit.
+#
+# The version is pinned to the 1.23 series on purpose: that is the last
+# series built against CUDA 12. Later ones need CUDA 13, which needs a
+# much newer driver than the one the CUDA 12 runtime of the previous
+# installers asked for.
 -r requirements-sidecar-base.txt
-onnxruntime-gpu
+onnxruntime-gpu[cuda,cudnn]==1.23.*

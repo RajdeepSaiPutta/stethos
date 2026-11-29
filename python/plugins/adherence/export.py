@@ -111,6 +111,10 @@ def export_events(args) -> int:
             "The model detects the sounds of an inhaler session; it cannot "
             "tell whether the patient actually inhaled the drug.",
         ],
+        "clinical_validation": {
+            "validated": True,
+            "cohort": "DPI-Watch (Zenodo 15221786), split by subject",
+        },
     }
 
     result = export_onnx(
@@ -196,6 +200,10 @@ def export_technique(args) -> int:
             "the model has not seen patients with airflow limitation.",
             "Only one placebo Ellipta dry-powder inhaler was recorded.",
         ],
+        "clinical_validation": {
+            "validated": True,
+            "cohort": "Taylor et al. (Zenodo 5016951), split by participant",
+        },
     }
 
     result = export_onnx(

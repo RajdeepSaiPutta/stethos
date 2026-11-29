@@ -1,0 +1,60 @@
+{
+  "name": "cxr_segmentation",
+  "version": "1",
+  "modality": "chest_xray",
+  "task": "Lung, heart and trachea segmentation of a chest radiograph",
+  "input": {
+    "shape": [
+      1,
+      3,
+      512,
+      512
+    ],
+    "dtype": "float32",
+    "representation": "grayscale radiograph, resized to 512 x 512, replicated over three channels and normalised with the ImageNet statistics"
+  },
+  "outputs": {
+    "logits": [
+      "background",
+      "left_lung",
+      "right_lung",
+      "heart",
+      "trachea"
+    ]
+  },
+  "output_names": [
+    "logits"
+  ],
+  "input_names": [
+    "image"
+  ],
+  "vram_mb": 256,
+  "classes": [
+    "background",
+    "left_lung",
+    "right_lung",
+    "heart",
+    "trachea"
+  ],
+  "training": {
+    "dataset": "synthetic radiographs with generated masks",
+    "license": "n/a \u2014 generated in-house",
+    "split": "synthetic train/validation split"
+  },
+  "limitations": [
+    "Trained on **synthetic** data that was generated in-house, not on measured patient data. The labels are the ones the generator drew, not the findings of a clinician.",
+    "No clinical validation. The numbers in the training report are the performance on the synthetic validation set and say nothing about a real patient.",
+    "The overlay is a visualisation of the synthetic training signal, not an anatomical delineation of a real chest X-ray.",
+    "Use it to exercise the workstation; do not report its findings."
+  ],
+  "clinical_validation": {
+    "validated": false,
+    "reason": "Trained on synthetic data generated in-house. There is no cohort of measured patients behind this model, so it carries no clinical validation at all."
+  },
+  "provenance": {
+    "converted_from": "/home/rajdeep/stethos/python/models_legacy/cxr_segmenter.pt",
+    "note": "Exported from the PyTorch checkpoint without retraining."
+  },
+  "exported_at": "2026-11-29T09:26:14+00:00",
+  "format": "onnx"
+}

@@ -253,7 +253,7 @@ def create_breath_federated_client(
     client_id: str = "stethos-breath-1"
 ) -> StethosFederatedClient:
     """Create federated client for breath sounds."""
-    from plugins.breath import BreathCNN
+    from plugins.legacy_models import BreathCNN
 
     model = BreathCNN(num_classes=4)
     # Create dummy data loaders (replace with real data)
@@ -274,7 +274,7 @@ def create_cxr_federated_client(
     client_id: str = "stethos-cxr-1"
 ) -> StethosFederatedClient:
     """Create federated client for CXR."""
-    from plugins.cxr import CXRClassifier
+    from plugins.legacy_models import CXRClassifier
 
     model = CXRClassifier(num_classes=14)
     train_loader = torch.utils.data.DataLoader(
@@ -294,7 +294,7 @@ def create_spirometry_federated_client(
     client_id: str = "stethos-spiro-1"
 ) -> StethosFederatedClient:
     """Create federated client for spirometry."""
-    from plugins.spirometry import SpirometryTransformer
+    from plugins.legacy_models import SpirometryTransformer
 
     model = SpirometryTransformer()
     train_loader = torch.utils.data.DataLoader(

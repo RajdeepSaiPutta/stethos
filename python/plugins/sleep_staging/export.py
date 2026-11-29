@@ -115,6 +115,10 @@ def main() -> int:
             "The corpus carries no respiratory-event annotations, so AHI is "
             "not derivable from it and is not reported.",
         ],
+        "clinical_validation": {
+            "validated": True,
+            "cohort": "Sleep-EDF Expanded (Sleep Cassette), subject-wise split",
+        },
     }
 
     result = export_onnx(

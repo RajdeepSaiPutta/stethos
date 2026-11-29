@@ -1,0 +1,80 @@
+{
+  "name": "fusion",
+  "version": "1",
+  "modality": "multimodal",
+  "task": "One risk level from breath, chest X-ray, spirometry and clinical features",
+  "input": {
+    "shape": [
+      1,
+      1,
+      "features"
+    ],
+    "dtype": "float32",
+    "modalities": {
+      "breath": 4,
+      "cxr": 14,
+      "spirometry": 11,
+      "clinical": 20
+    },
+    "representation": "one feature vector per modality plus a presence flag per modality; a missing modality is zero-padded"
+  },
+  "outputs": {
+    "risk_probs": [
+      "Very Low",
+      "Low",
+      "Moderate",
+      "High",
+      "Very High"
+    ],
+    "contributions": [
+      "breath",
+      "cxr",
+      "spirometry",
+      "clinical"
+    ],
+    "explanation_embedding": "64 numbers"
+  },
+  "output_names": [
+    "risk_probs",
+    "contributions",
+    "explanation_embedding"
+  ],
+  "input_names": [
+    "breath",
+    "cxr",
+    "spirometry",
+    "clinical",
+    "present"
+  ],
+  "vram_mb": 256,
+  "classes": [
+    "Very Low",
+    "Low",
+    "Moderate",
+    "High",
+    "Very High"
+  ],
+  "training": {
+    "dataset": "synthetic combinations of the three synthetic modalities",
+    "license": "n/a \u2014 generated in-house",
+    "split": "synthetic train/validation split"
+  },
+  "limitations": [
+    "Trained on **synthetic** data that was generated in-house, not on measured patient data. The labels are the ones the generator drew, not the findings of a clinician.",
+    "No clinical validation. The numbers in the training report are the performance on the synthetic validation set and say nothing about a real patient.",
+    "**The shipped fusion head was never trained** - it carries the initial weights of the architecture. Its risk level carries no information at all.",
+    "It only accepts the three modalities it was built for - breath, chest X-ray and spirometry. The clinical workstations are outside of it on purpose.",
+    "Use it to exercise the workstation; do not report its findings."
+  ],
+  "clinical_validation": {
+    "validated": false,
+    "reason": "Trained on synthetic data generated in-house. There is no cohort of measured patients behind this model, so it carries no clinical validation at all."
+  },
+  "provenance": {
+    "converted_from": null,
+    "init_seed": 20261129,
+    "note": "Exported from the PyTorch architecture without retraining. No trained fusion checkpoint has ever existed; the weights are the seeded initialisation of the architecture."
+  },
+  "exported_at": "2026-11-29T09:31:17+00:00",
+  "format": "onnx"
+}

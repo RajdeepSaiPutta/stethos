@@ -6,13 +6,15 @@ Build (from the ``python/`` directory):
     pyinstaller --clean -y sidecar.spec
 
 The output is a single self-contained executable at
-``python/dist/stethos-sidecar`` (``.exe`` on Windows).  Install a *CPU* torch
-wheel before building to keep the bundle small::
+``python/dist/stethos-sidecar`` (``.exe`` on Windows).
 
-    pip install -r requirements-sidecar.txt \
-        --extra-index-url https://download.pytorch.org/whl/cpu
-
-CUDA is auto-detected at runtime; a CPU-only build simply reports ``cpu``.
+There is **no torch** in the bundle. Every shipped model runs through
+ONNX Runtime, so the sidecar carries ONNX Runtime and not PyTorch. The
+CUDA build pulls the CUDA 12 runtime and cuDNN 9 in through the
+``cuda``/``cudnn`` extras of ``onnxruntime-gpu``; the recipe copies the
+``nvidia`` directory into the bundle and a runtime hook loads those
+libraries by their full path, so the ONNX Runtime CUDA provider finds
+them (the dynamic loader does not search the bundle).
 """
 
 import os
@@ -41,19 +43,8 @@ hiddenimports = [
     "pydantic.v1",
     "pydantic_core",
     "pydantic_settings",
-    "torch",
-    "torch.nn",
-    "torch.nn.functional",
-    "torchvision",
-    "torchvision.extension",
-    "torchvision.ops",
-    "torchvision.models",
-    "torchaudio",
     "numpy",
     "scipy",
-    "sklearn",
-    "sklearn.preprocessing",
-    "sklearn.metrics",
     "cv2",
     "PIL",
     "pydicom",
@@ -72,45 +63,52 @@ hiddenimports = [
     "pyedflib",
 ]
 
-datas = [
-    (str(HERE / "models"), "models"),
-    (str(HERE / "plugins"), "plugins"),
+# Only the ONNX graphs and their metadata sidecars are shipped. The
+# PyTorch checkpoints the legacy models were converted from live in
+# ``python/models_legacy`` and stay out of the installer - the sidecar
+# does not need a torch runtime to run an ONNX graph.
+datas = [(str(HERE / "models"), "models")]
+
+# The plugin package is bundled as bytecode by PyInstaller; the YAML
+# configuration files are data and have to be copied explicitly.
+datas += [
+    (str(path), f"plugins/{path.parent.name}")
+    for path in sorted((HERE / "plugins").rglob("*.yaml"))
 ]
 
 binaries = []
 
-# torchvision >= 0.23 loads its C++ operator library at runtime through
-# ``torch.ops.load_library`` rather than a normal Python extension import, so
-# PyInstaller cannot discover it. Ship the shared objects explicitly.
+# The CUDA runtime libraries of the `nvidia-*-cu12` wheels live in the
+# `nvidia` directory of site-packages, one subdirectory per package
+# (`nvidia/cudnn/lib`, `nvidia/cublas/lib`, ...). The ONNX Runtime CUDA
+# provider loads them by name, so they have to travel with the bundle.
+#
+# A package is taken from **one** directory only: cuDNN is split into
+# several libraries, and a bundle that mixes two versions of them makes
+# the provider fail with "cuDNN sublibrary version mismatch".
 try:
-    import torchvision
+    import site
 
-    tv_dir = Path(torchvision.__file__).resolve().parent
-    for pattern in ("_C*.so", "_C*.pyd", "image*.so", "image*.pyd"):
-        for path in tv_dir.glob(pattern):
-            binaries.append((str(path), "torchvision"))
-except Exception:  # pragma: no cover - build-time convenience only
-    pass
+    site_dirs = list(site.getsitepackages())
+    if getattr(site, "ENABLE_USER_SITE", True):
+        site_dirs.append(site.getusersitepackages())
 
-# Ship the NVIDIA userspace libraries only when torch is a CUDA build. They
-# live in the same site-packages as torch (a venv, or the user site).  A CPU
-# wheel has no such directory, which keeps that installer ~1 GB smaller.
-try:
-    import torch
-
-    torch_is_cuda = bool(getattr(getattr(torch, "version", None), "cuda", None))
-
-    if torch_is_cuda:
-        torch_site = Path(torch.__file__).resolve().parent.parent
-        nvidia = torch_site / "nvidia"
-        if nvidia.is_dir():
-            for root, _dirs, files in os.walk(nvidia):
-                for f in files:
-                    if ".so" not in f and ".dll" not in f:
-                        continue
-                    src = Path(root) / f
-                    rel = src.relative_to(nvidia)
-                    binaries.append((str(src), str(Path("nvidia") / rel.parent)))
+    seen_packages = set()
+    for site_dir in site_dirs:
+        nvidia = Path(site_dir) / "nvidia"
+        if not nvidia.is_dir():
+            continue
+        for package in sorted(nvidia.iterdir()):
+            lib = package / "lib"
+            if not lib.is_dir() or package.name in seen_packages:
+                continue
+            seen_packages.add(package.name)
+            for so in sorted(lib.iterdir()):
+                if so.is_symlink() or not so.is_file():
+                    continue
+                if ".so" not in so.name and ".dll" not in so.name:
+                    continue
+                binaries.append((str(so), str(Path("nvidia") / package.name / "lib")))
 except Exception:  # pragma: no cover - build-time convenience only
     pass
 
@@ -157,7 +155,7 @@ a = Analysis(
     hiddenimports=hiddenimports,
     hookspath=[],
     hooksconfig={},
-    runtime_hooks=[],
+    runtime_hooks=[str(HERE / "runtime_hooks" / "cuda_libs.py")],
     excludes=[
         "tkinter",
         "matplotlib",
@@ -175,7 +173,9 @@ a = Analysis(
         "soundfile",
         "numba",
         "llvmlite",
-        "torch.utils.tensorboard",
+        "torch",
+        "torchvision",
+        "torchaudio",
     ],
     win_no_prefer_redirects=False,
     win_private_assemblies=False,

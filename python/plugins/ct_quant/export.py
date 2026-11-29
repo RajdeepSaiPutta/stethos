@@ -2,7 +2,7 @@
 
     python -m plugins.ct_quant.export \
         --checkpoint runs/ct_quant/<run>/best.pt \
-        --out python/models/ct_quant_v1.onnx
+        --out python/models/ct_quant_v2.onnx
 
 The export is verified against the PyTorch model with ONNX Runtime before it
 is accepted, and a metadata sidecar records the training provenance.
@@ -65,7 +65,12 @@ def main() -> int:
         help="checkpoint file or run directory",
     )
     parser.add_argument(
-        "--out", default=str(REPO_ROOT / "python/models/ct_quant_v1.onnx"), help="output path"
+        "--out", default=str(REPO_ROOT / "python/models/ct_quant_v2.onnx"), help="output path"
+    )
+    parser.add_argument(
+        "--version",
+        default="2",
+        help="version of the model, written into the metadata sidecar",
     )
     parser.add_argument("--opset", type=int, default=19)
     parser.add_argument("--no-verify", action="store_true", help="skip the ONNX parity check")
@@ -88,7 +93,7 @@ def main() -> int:
     dummy = torch.zeros(1, 1, args.size, args.size, args.size, dtype=torch.float32)
     metadata = {
         "name": "ct_quant",
-        "version": "1",
+        "version": args.version,
         "modality": "ct",
         "task": "lung segmentation + parenchymal tissue quantification",
         "input": {
@@ -135,6 +140,10 @@ def main() -> int:
             "Reports a voxel-level estimate; every result has to be reviewed "
             "against the original images before it enters a clinical report.",
         ],
+        "clinical_validation": {
+            "validated": True,
+            "cohort": "TotalSegmentator v2.0.1, patient-wise split",
+        },
     }
 
     result = export_onnx(

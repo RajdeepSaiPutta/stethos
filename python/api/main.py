@@ -8,7 +8,6 @@ from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
 from typing import Dict, Any, Optional, List
 import sys
-import torch
 import uvicorn
 import logging
 from pathlib import Path
@@ -23,8 +22,6 @@ from plugins.breath import register_breath_plugin
 from plugins.cxr import register_cxr_plugin
 from plugins.spirometry import register_spirometry_plugin
 from plugins.fusion import register_fusion_plugin
-from plugins.trajectory import create_longitudinal_plugin
-from plugins.radiomics import create_3d_cxr_plugin
 from plugins.fhir_export import export_fhir_from_stethos
 from plugins.uncertainty import create_breath_uq, create_cxr_uq, create_spirometry_uq
 from plugins.ct_emphysema.plugin import register_ct_emphysema_plugin
@@ -51,33 +48,74 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Device setup — accelerator first (cuda, then apple silicon mps), cpu as the
-# floor. Plugins receive this device and move their weights onto it. A device
-# request can pin this down to a specific accelerator ("cuda" | "mps") or to
-# "cpu"; "auto" (or unset) takes the best available.
+# Device setup. Every shipped model runs through ONNX Runtime, so the
+# "device" is the execution provider: the CUDA provider on an NVIDIA
+# machine, the ROCm provider on an AMD one, the CPU provider everywhere
+# else. A device request can pin this down to a specific provider
+# ("cuda" | "rocm" | "cpu"); "auto" (or unset) takes the best available.
 DEVICE_OVERRIDE: Optional[str] = None
 
 
-def _pick_device(override: Optional[str] = None) -> torch.device:
-    if override == "cuda" and torch.cuda.is_available():
-        return torch.device("cuda")
-    if override == "mps":
-        mps = getattr(torch.backends, "mps", None)
-        if mps is not None and mps.is_available():
-            return torch.device("mps")
+def _available_providers() -> List[str]:
+    """The ONNX Runtime execution providers this build offers."""
+    try:
+        import onnxruntime as ort
+
+        return list(ort.get_available_providers())
+    except Exception:  # pragma: no cover - onnxruntime is a hard dependency
+        return ["CPUExecutionProvider"]
+
+
+def _pick_device(override: Optional[str] = None) -> str:
+    """The execution provider the models should run on."""
+    available = _available_providers()
+    if override == "cuda" and "CUDAExecutionProvider" in available:
+        return "cuda"
+    if override == "rocm" and "ROCMExecutionProvider" in available:
+        return "rocm"
     if override == "cpu":
-        return torch.device("cpu")
+        return "cpu"
     # auto: best available accelerator, cpu as the floor
-    if torch.cuda.is_available():
-        return torch.device("cuda")
-    mps = getattr(torch.backends, "mps", None)
-    if mps is not None and mps.is_available():
-        return torch.device("mps")
-    return torch.device("cpu")
+    if "CUDAExecutionProvider" in available:
+        return "cuda"
+    if "ROCMExecutionProvider" in available:
+        return "rocm"
+    return "cpu"
+
+
+def _gpu_info() -> Dict[str, Any]:
+    """What the machine's GPU is, without the torch runtime.
+
+    ``nvidia-smi`` is the only tool that answers this on a machine that
+    has no torch installed, and it is present wherever the CUDA
+    execution provider is.
+    """
+    import subprocess
+
+    info: Dict[str, Any] = {"name": None, "memory_total_mb": 0}
+    try:
+        result = subprocess.run(
+            [
+                "nvidia-smi",
+                "--query-gpu=name,memory.total",
+                "--format=csv,noheader,nounits",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+        if result.returncode == 0 and result.stdout.strip():
+            name, _, memory = result.stdout.strip().splitlines()[0].partition(",")
+            info["name"] = name.strip()
+            info["memory_total_mb"] = int(float(memory.strip()))
+    except Exception:
+        pass
+    return info
 
 
 DEVICE = _pick_device(DEVICE_OVERRIDE)
-logger.info(f"Using device: {DEVICE}")
+logger.info(f"Using execution provider: {DEVICE}")
 
 # Model paths. When frozen by PyInstaller the weights are unpacked next to the
 # bundled entry point inside ``sys._MEIPASS``; in a source checkout they live in
@@ -104,55 +142,94 @@ except OSError:
     # Installed bundles live in read-only locations (e.g. /usr/lib/stethos).
     pass
 
-# Register all plugins
-register_breath_plugin(str(MODEL_DIR / "breath_cnn.pt") if (MODEL_DIR / "breath_cnn.pt").exists() else None)
-register_cxr_plugin(
-    str(MODEL_DIR / "cxr_classifier.pt") if (MODEL_DIR / "cxr_classifier.pt").exists() else None,
-    str(MODEL_DIR / "cxr_segmenter.pt") if (MODEL_DIR / "cxr_segmenter.pt").exists() else None
-)
-register_spirometry_plugin(str(MODEL_DIR / "spirometry.pt") if (MODEL_DIR / "spirometry.pt").exists() else None)
-register_fusion_plugin(str(MODEL_DIR / "fusion.pt") if (MODEL_DIR / "fusion.pt").exists() else None)
-
-# Register new plugins
-longitudinal_plugin = create_longitudinal_plugin(str(MODEL_DIR / "spirometry_trajectory.pt") if (MODEL_DIR / "spirometry_trajectory.pt").exists() else None)
-cxr_3d_plugin = create_3d_cxr_plugin(str(MODEL_DIR / "cxr_3d_segmenter.pt") if (MODEL_DIR / "cxr_3d_segmenter.pt").exists() else None)
-
-# Lazy ONNX model manager: models load on first use and the GPU stays inside
-# a 10 GB budget (see plugins/base/model_manager.py).
+# Register all plugins. The four legacy models (breath, chest X-ray
+# classifier and segmenter, spirometry) and the fusion head run through
+# ONNX Runtime like every other model; they are registered only when the
+# model file is installed.
+#
+# The model key is looked up per family: when a model is re-trained, the
+# new graph is installed next to the old one and the sidecar takes the
+# newest one it finds.
 MODEL_MANAGER = ModelManager(MODEL_DIR, vram_budget_gb=10.0, idle_ttl_seconds=300.0)
 
-# CT emphysema / sleep staging / CT quantitative analysis (ONNX) - registered
-# only when the model file is installed.
-if MODEL_MANAGER.registry.get("ct_emphysema_v1") is not None:
-    register_ct_emphysema_plugin(model_key="ct_emphysema_v1", model_manager=MODEL_MANAGER)
-else:
-    logger.info("ct_emphysema_v1 not installed - plugin not registered")
 
-if MODEL_MANAGER.registry.get("sleep_staging_v1") is not None:
-    register_sleep_staging_plugin(model_key="sleep_staging_v1", model_manager=MODEL_MANAGER)
-else:
-    logger.info("sleep_staging_v1 not installed - plugin not registered")
+def _model_key(family: str) -> Optional[str]:
+    """The key of the newest installed model of a family."""
+    info = MODEL_MANAGER.registry.latest(family)
+    return info.key if info is not None else None
 
-if MODEL_MANAGER.registry.get("ct_quant_v1") is not None:
-    register_ct_quant_plugin(model_key="ct_quant_v1", model_manager=MODEL_MANAGER)
-else:
-    logger.info("ct_quant_v1 not installed - plugin not registered")
 
-if MODEL_MANAGER.registry.get("adherence_v1") is not None:
-    register_adherence_plugin(
-        model_key="adherence_v1",
-        technique_model_key="adherence_technique_v1",
+_breath_key = _model_key("breath")
+if _breath_key is not None:
+    register_breath_plugin(model_key=_breath_key, model_manager=MODEL_MANAGER)
+else:
+    logger.info("the breath model is not installed - plugin not registered")
+
+_classifier_key = _model_key("cxr_classifier")
+_segmenter_key = _model_key("cxr_segmenter")
+if _classifier_key is not None and _segmenter_key is not None:
+    register_cxr_plugin(
+        classifier_key=_classifier_key,
+        segmenter_key=_segmenter_key,
         model_manager=MODEL_MANAGER,
     )
 else:
-    logger.info("adherence_v1 not installed - plugin not registered")
+    logger.info("the chest X-ray models are not installed - plugin not registered")
 
-if MODEL_MANAGER.registry.get("prognostication_v1") is not None:
-    register_prognostication_plugin(
-        model_key="prognostication_v1", model_manager=MODEL_MANAGER
+_spirometry_key = _model_key("spirometry")
+if _spirometry_key is not None:
+    register_spirometry_plugin(
+        model_key=_spirometry_key, model_manager=MODEL_MANAGER
     )
 else:
-    logger.info("prognostication_v1 not installed - plugin not registered")
+    logger.info("the spirometry model is not installed - plugin not registered")
+
+_fusion_key = _model_key("fusion")
+if _fusion_key is not None:
+    register_fusion_plugin(model_key=_fusion_key, model_manager=MODEL_MANAGER)
+else:
+    logger.info("the fusion model is not installed - plugin not registered")
+
+# Register new plugins
+
+# CT emphysema / sleep staging / CT quantitative analysis (ONNX) - registered
+# only when the model file is installed.
+_emphysema_key = _model_key("ct_emphysema")
+if _emphysema_key is not None:
+    register_ct_emphysema_plugin(model_key=_emphysema_key, model_manager=MODEL_MANAGER)
+else:
+    logger.info("the CT emphysema model is not installed - plugin not registered")
+
+_sleep_key = _model_key("sleep_staging")
+if _sleep_key is not None:
+    register_sleep_staging_plugin(model_key=_sleep_key, model_manager=MODEL_MANAGER)
+else:
+    logger.info("the sleep staging model is not installed - plugin not registered")
+
+_ct_quant_key = _model_key("ct_quant")
+if _ct_quant_key is not None:
+    register_ct_quant_plugin(model_key=_ct_quant_key, model_manager=MODEL_MANAGER)
+else:
+    logger.info("the CT quantitative model is not installed - plugin not registered")
+
+_adherence_key = _model_key("adherence")
+_technique_key = _model_key("adherence_technique")
+if _adherence_key is not None and _technique_key is not None:
+    register_adherence_plugin(
+        model_key=_adherence_key,
+        technique_model_key=_technique_key,
+        model_manager=MODEL_MANAGER,
+    )
+else:
+    logger.info("the adherence models are not installed - plugin not registered")
+
+_prognostication_key = _model_key("prognostication")
+if _prognostication_key is not None:
+    register_prognostication_plugin(
+        model_key=_prognostication_key, model_manager=MODEL_MANAGER
+    )
+else:
+    logger.info("the prognostication model is not installed - plugin not registered")
 
 # The classical CV plugin has no weights, so it is always available: it is
 # the replacement for the three CT models that did not fit into 12 GB of
@@ -206,13 +283,17 @@ class ModelDownloadRequest(BaseModel):
 # Health check
 @app.get("/health")
 async def health_check():
+    gpu = _gpu_info()
+    providers = _available_providers()
     return {
         "status": "healthy",
-        "device": str(DEVICE),
+        "device": DEVICE,
         "device_override": DEVICE_OVERRIDE,
-        "cuda_available": torch.cuda.is_available(),
-        "gpu_name": torch.cuda.get_device_name(0) if torch.cuda.is_available() else None,
-        "gpu_memory_total_mb": torch.cuda.get_device_properties(0).total_memory / (1024**2) if torch.cuda.is_available() else 0,
+        "execution_providers": providers,
+        "cuda_available": "CUDAExecutionProvider" in providers,
+        "rocm_available": "ROCMExecutionProvider" in providers,
+        "gpu_name": gpu["name"],
+        "gpu_memory_total_mb": gpu["memory_total_mb"],
         "loaded_plugins": [name for name, loaded in registry._loaded.items() if loaded],
         "available_plugins": [p.name for p in registry.list_plugins()],
         "onnx_models_loaded": MODEL_MANAGER.loaded,
@@ -222,21 +303,27 @@ async def health_check():
 
 
 class DeviceRequest(BaseModel):
-    # "auto" | "cuda" | "mps" | "cpu" — re-loads every plugin on the new device
+    # "auto" | "cuda" | "rocm" | "cpu" - re-loads every plugin on the new provider
     device: str
 
 
 @app.post("/device")
 async def set_device(request: DeviceRequest):
     global DEVICE_OVERRIDE, DEVICE
-    if request.device not in ("auto", "cuda", "mps", "cpu"):
+    if request.device not in ("auto", "cuda", "rocm", "cpu"):
         raise HTTPException(status_code=400, detail=f"unknown device: {request.device}")
     target = _pick_device(request.device if request.device != "auto" else None)
     if str(target) == str(DEVICE) and request.device == DEVICE_OVERRIDE:
         return await health_check()
-    logger.info(f"Switching device {DEVICE} -> {target} (requested: {request.device})")
+    logger.info(f"Switching execution provider {DEVICE} -> {target} (requested: {request.device})")
     for name in list(registry._plugins):
         registry.unload(name)
+    MODEL_MANAGER.unload_all()
+    # The GPU is not used at all when the CPU provider is selected, and
+    # the CUDA/ROCm providers are only tried when they are wanted.
+    MODEL_MANAGER.prefer_cuda = target in ("cuda", "rocm")
+    MODEL_MANAGER.only_cuda = target == "cuda"
+    MODEL_MANAGER.only_rocm = target == "rocm"
     DEVICE_OVERRIDE = request.device
     DEVICE = target
     for name in list(registry._plugins):
@@ -377,71 +464,13 @@ async def download_model(request: ModelDownloadRequest):
     )
 
 
-# Longitudinal trajectory prediction
-class TrajectoryRequest(BaseModel):
-    patient_id: str
-    historical_visits: List[Dict[str, float]]
-    time_deltas: Optional[List[float]] = None
-    forecast_horizon: int = 5
-
-
-@app.post("/trajectory")
-async def predict_trajectory(request: TrajectoryRequest):
-    """Predict longitudinal spirometry trajectory."""
-    try:
-        prediction = longitudinal_plugin.predict_trajectory(
-            request.historical_visits,
-            request.time_deltas,
-            request.forecast_horizon
-        )
-        return {
-            "patient_id": request.patient_id,
-            "predicted_visits": prediction.predicted_visits,
-            "time_horizon": prediction.time_horizon,
-            "confidence_intervals": prediction.confidence_intervals,
-            "progression_risk": prediction.progression_risk,
-            "gold_progression": prediction.gold_progression
-        }
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-
-
-# 3D CXR segmentation + radiomics
-class CXR3DRequest(BaseModel):
-    volume_path: str
-    lesion_mask_path: Optional[str] = None
-    spacing: Optional[List[float]] = None
-
-
-@app.post("/cxr/3d")
-async def cxr_3d_analysis(request: CXR3DRequest):
-    """3D segmentation and radiomics extraction."""
-    try:
-        import numpy as np
-        volume = np.load(request.volume_path) if request.volume_path.endswith('.npy') else np.array([])
-        masks = cxr_3d_plugin.segment_volume(volume)
-
-        result = {"masks": {k: v.tolist() for k, v in masks.items()}}
-
-        if request.lesion_mask_path:
-            lesion_mask = np.load(request.lesion_mask_path)
-            spacing = tuple(request.spacing) if request.spacing else None
-            radiomics = cxr_3d_plugin.extract_radiomics(volume, lesion_mask, spacing)
-            result["radiomics"] = {
-                "first_order": radiomics.first_order,
-                "shape": radiomics.shape,
-                "glcm": radiomics.glcm,
-                "glrlm": radiomics.glrlm,
-                "glszm": radiomics.glszm,
-                "ngtdm": radiomics.ngtdm,
-                "gldm": radiomics.gldm
-            }
-
-        return result
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-
-
+# The longitudinal trajectory predictor and the 3D chest X-ray segmenter
+# were removed. Neither ever had a trained checkpoint, so both ran with
+# their initial weights and returned a forecast with a confidence
+# interval that meant nothing. A random-weight model in a clinical
+# workstation is worse than no model, and the rule of this project is
+# that every shipped model is trained in-house on public data.
+#
 # Uncertainty quantification endpoints
 class UQCalibrationRequest(BaseModel):
     modality: str  # breath, cxr, spirometry
@@ -457,11 +486,12 @@ async def calibrate_uq(request: UQCalibrationRequest):
     if not uq:
         raise HTTPException(status_code=404, detail=f"UQ not available for {request.modality}")
 
-    import torch
-    logits_tensor = torch.tensor(request.logits, dtype=torch.float32)
-    labels_tensor = torch.tensor(request.labels, dtype=torch.long)
+    import numpy as np
 
-    result = uq.calibrate(logits_tensor, labels_tensor)
+    result = uq.calibrate(
+        np.asarray(request.logits, dtype=np.float64),
+        np.asarray(request.labels, dtype=np.int64),
+    )
     return result
 
 
@@ -478,10 +508,9 @@ async def predict_with_uq(request: UQPredictRequest):
     if not uq:
         raise HTTPException(status_code=404, detail=f"UQ not available for {request.modality}")
 
-    import torch
-    logits_tensor = torch.tensor(request.logits, dtype=torch.float32)
+    import numpy as np
 
-    result = uq.predict_with_uncertainty(logits_tensor)
+    result = uq.predict_with_uncertainty(np.asarray(request.logits, dtype=np.float64))
     return result
 
 

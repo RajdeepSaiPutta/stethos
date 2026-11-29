@@ -66,16 +66,16 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
 
-      # The runner has ~14 GB of free disk. The CUDA sidecar alone is 3.4 GB
-      # and the AppImage bundling stages a second copy, so a build that
-      # starts with less than this fails inside linuxdeploy with no useful
-      # error. The check happens BEFORE anything is downloaded.
+      # The runner has ~14 GB of free disk. The AppImage bundling stages a
+      # second copy of the sidecar, so a build that starts with less than
+      # this fails inside linuxdeploy with no useful error. The check
+      # happens BEFORE anything is downloaded.
       - name: Check the disk budget
         shell: bash
         run: |
           FREE_MB=$(df -m --output=avail / | tail -1 | tr -dc '0-9')
           echo "free disk: ${FREE_MB} MB"
-          REQUIRED_MB=12000
+          REQUIRED_MB=9000
           if [ "$FREE_MB" -lt "$REQUIRED_MB" ]; then
             echo "::error::only ${FREE_MB} MB free on the runner, ${REQUIRED_MB} MB are needed."
             echo "::error::the sidecar, the Tauri bundle and the installer all stage a copy."
@@ -90,9 +90,10 @@ jobs:
             libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
             librsvg2-dev patchelf rpm
           # NOTE: the CUDA toolkit is deliberately NOT installed. The
-          # cu121 PyTorch wheel ships its own CUDA runtime libraries
-          # (the `nvidia` site-packages directory, bundled by sidecar.spec),
-          # so the 7 GB toolkit would only eat the runner's disk.
+          # CUDA 12 runtime and cuDNN 9 come from the `cuda`/`cudnn`
+          # extras of the `onnxruntime-gpu` wheel (the `nvidia` directory
+          # of site-packages, bundled by sidecar.spec), so the 7 GB
+          # toolkit would only eat the runner's disk.
           # Install ROCm for ROCm builds. The repo serves one suite per
           # Ubuntu release - the generic "ubuntu" alias points at focal
           # (20.04) and breaks the versioned dependencies, so the codename
@@ -155,6 +156,11 @@ jobs:
       # `shell: bash` keeps the same script working on the Windows runner,
       # where the default shell would be PowerShell and could not parse the
       # POSIX conditionals below.
+      #
+      # There is no torch anywhere in here: every shipped model runs through
+      # ONNX Runtime. The CUDA build gets the CUDA 12 runtime and cuDNN 9
+      # from the extras of `onnxruntime-gpu`, the ROCm build gets the AMD
+      # runtime from the packages installed above.
       - name: Build inference sidecar
         shell: bash
         working-directory: python
@@ -164,31 +170,21 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           if [ "${{ matrix.cuda }}" = "true" ]; then
-            echo "Installing CUDA torch..."
-            python -m pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu121
+            echo "Installing the CUDA build of ONNX Runtime..."
             REQ="requirements-sidecar-cuda.txt"
           elif [ "${{ matrix.rocm }}" = "true" ]; then
-            # The ROCm build uses the CPU torch wheel on purpose: every
-            # shipped model runs through ONNX Runtime's ROCm execution
-            # provider, and the ROCm torch wheel adds ~3 GB to the runner
-            # disk (it bundles its own copy of the ROCm libraries) for the
-            # handful of legacy .pt models that are being converted to ONNX
-            # anyway (W8-13). The AMD runtime itself is installed above and
-            # shipped inside the bundle.
-            echo "Installing CPU torch (ONNX Runtime provides the ROCm EP)..."
-            python -m pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cpu
+            echo "Installing the ROCm build of ONNX Runtime..."
             REQ="requirements-sidecar-rocm.txt"
           else
-            echo "Installing CPU torch..."
-            python -m pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cpu
+            echo "Installing the CPU build of ONNX Runtime..."
             REQ="requirements-sidecar.txt"
           fi
           python -m pip install -r "$REQ"
           python -m PyInstaller --clean -y sidecar.spec
 
-      # The runner has ~14 GB of free disk. The CUDA sidecar alone is 3.4 GB
-      # and the AppImage bundling stages a second copy, so everything that is
-      # no longer needed has to go before the installers are built.
+      # The runner has ~14 GB of free disk. The AppImage bundling stages a
+      # second copy of the sidecar, so everything that is no longer needed
+      # has to go before the installers are built.
       - name: Reclaim build space
         shell: bash
         run: |
@@ -196,12 +192,6 @@ jobs:
           rm -rf ~/.cache/pip || true
           rm -rf /var/cache/apt/archives/*.deb || true
           sudo apt-get clean || true
-          # The CUDA runtime libraries were copied into the PyInstaller
-          # bundle already - the site-packages copies are dead weight.
-          SITE="$(python -c 'import site; print(site.getsitepackages()[0])' 2>/dev/null || true)"
-          if [ -n "$SITE" ]; then
-            rm -rf "$SITE/nvidia" "$SITE/triton" "$SITE/functorch" || true
-          fi
           df -h / | tail -1
 
       # The same check again, now that the wheels are on disk. This is the
@@ -212,7 +202,7 @@ jobs:
         run: |
           FREE_MB=$(df -m --output=avail / | tail -1 | tr -dc '0-9')
           echo "free disk: ${FREE_MB} MB"
-          REQUIRED_MB=8000
+          REQUIRED_MB=6000
           if [ "$FREE_MB" -lt "$REQUIRED_MB" ]; then
             echo "::error::only ${FREE_MB} MB free after the sidecar build, ${REQUIRED_MB} MB are needed for the installers."
             exit 1

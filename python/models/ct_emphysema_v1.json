@@ -56,6 +56,10 @@
     "Slice-level labels: the model classifies the dominant pattern of the slice, not the extent of emphysema in the whole lung.",
     "Not validated for contrast-enhanced or low-dose CT."
   ],
-  "exported_at": "2026-11-28T17:51:41+00:00",
+  "clinical_validation": {
+    "validated": true,
+    "cohort": "Computed Tomography Emphysema Database, patient-wise split"
+  },
+  "exported_at": "2026-11-29T09:24:40+00:00",
   "format": "onnx"
 }

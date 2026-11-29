@@ -115,6 +115,10 @@ def main() -> int:
             "not the extent of emphysema in the whole lung.",
             "Not validated for contrast-enhanced or low-dose CT.",
         ],
+        "clinical_validation": {
+            "validated": True,
+            "cohort": "Computed Tomography Emphysema Database, patient-wise split",
+        },
     }
 
     result = export_onnx(

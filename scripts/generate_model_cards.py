@@ -2,14 +2,15 @@
 
     python scripts/generate_model_cards.py
 
-The cards of the ONNX models are generated from their metadata sidecar, so
-they can never drift away from the shipped weights: the dataset, the licence,
-the validation numbers and the limitations are the ones the exporter wrote
-next to the model.
+The cards are generated from the metadata sidecar of every shipped
+model, so they can never drift away from the shipped weights: the
+dataset, the licence, the validation numbers and the limitations are the
+ones the exporter wrote next to the model.
 
-The five PyTorch models that predate this work carry no sidecar. Their card
-is written down here, including the fact that they were trained on synthetic
-data — a model card that hides that would be worse than no card at all.
+The five models that predate the in-house work were trained on
+synthetic data. They were converted to ONNX without retraining, and
+their sidecars say so - a model card that hides that would be worse
+than no card at all.
 """
 
 from __future__ import annotations
@@ -27,93 +28,7 @@ OUT_PATH = REPO_ROOT / "MODEL_CARDS.md"
 
 #: The models without a metadata sidecar. The facts are the ones recorded in
 #: IMPLEMENTATION_PLAN.md and in the model registry of the sidecar.
-LEGACY_CARDS: List[Dict[str, Any]] = [
-    {
-        "key": "spirometry",
-        "file": "spirometry.pt",
-        "task": "Flow-volume data → obstruction pattern and GOLD stage",
-        "dataset": "synthetic PFT traces (50 000 generated curves)",
-        "license": "n/a — generated in-house",
-        "split": "synthetic train/validation split",
-        "metrics": "no clinical validation; the shipped checkpoint is a "
-        "demonstration of the pipeline",
-        "limitations": [
-            "Trained on **synthetic** spirometry curves, not on measured patient data. "
-            "The pattern labels of a real test are not validated by this model.",
-            "The GOLD stage is derived from the predicted FEV1/FVC ratio with "
-            "reference values, so an error in the prediction becomes an error in "
-            "the stage.",
-            "Use it to exercise the workstation; do not use it to stage a patient "
-            "until it has been retrained on measured PFT data.",
-        ],
-    },
-    {
-        "key": "cxr_pathology",
-        "file": "cxr_classifier.pt",
-        "task": "Chest radiograph → 14 pathology classes",
-        "dataset": "synthetic radiographs (5 000 generated images)",
-        "license": "n/a — generated in-house",
-        "split": "synthetic train/validation split",
-        "metrics": "no clinical validation; the shipped checkpoint is a "
-        "demonstration of the pipeline",
-        "limitations": [
-            "Trained on **synthetic** radiographs. The pathology labels are the "
-            "labels the generator drew, not the findings of a radiologist.",
-            "The per-class AUROC of the synthetic validation set says nothing "
-            "about the performance on a real chest X-ray.",
-            "Use it to exercise the workstation; do not report its findings.",
-        ],
-    },
-    {
-        "key": "cxr_segmentation",
-        "file": "cxr_segmenter.pt",
-        "task": "Chest radiograph → 12 anatomical segmentation maps",
-        "dataset": "synthetic radiographs with generated masks",
-        "license": "n/a — generated in-house",
-        "split": "synthetic train/validation split",
-        "metrics": "no clinical validation; the shipped checkpoint is a "
-        "demonstration of the pipeline",
-        "limitations": [
-            "Trained on **synthetic** radiographs and synthetic masks.",
-            "The overlay is a visualisation of the synthetic training signal, "
-            "not an anatomical delineation of a real chest X-ray.",
-        ],
-    },
-    {
-        "key": "breath_sounds",
-        "file": "breath_cnn.pt",
-        "task": "Lung sound recording → 12 classes (normal, crackle, wheeze, …)",
-        "dataset": "synthetic lung sounds (10 000 generated waveforms)",
-        "license": "n/a — generated in-house",
-        "split": "synthetic train/validation split",
-        "metrics": "no clinical validation; the shipped checkpoint is a "
-        "demonstration of the pipeline",
-        "limitations": [
-            "Trained on **synthetic** lung sounds. The classes are the ones the "
-            "generator produced, not auscultation findings of a patient.",
-            "The model cannot distinguish a real crackle from a synthetic one "
-            "that looks like it.",
-            "Use it to exercise the workstation; do not report its findings.",
-        ],
-    },
-    {
-        "key": "fusion",
-        "file": "fusion.pt",
-        "task": "Breath + X-ray + spirometry → one risk level",
-        "dataset": "synthetic combinations of the three synthetic modalities",
-        "license": "n/a — generated in-house",
-        "split": "synthetic train/validation split",
-        "metrics": "no clinical validation; the shipped checkpoint is a "
-        "demonstration of the pipeline",
-        "limitations": [
-            "Trained on **synthetic** modality combinations, so its risk level "
-            "is not calibrated for any population.",
-            "It only accepts the three modalities it was trained on — breath, "
-            "chest X-ray and spirometry. The clinical workstations are outside "
-            "of it on purpose.",
-        ],
-    },
-]
+LEGACY_CARDS: List[Dict[str, Any]] = []
 
 
 def escape(text: Any) -> str:
@@ -137,6 +52,7 @@ def onnx_cards() -> List[Dict[str, Any]]:
             continue
         if not data.get("modality"):
             continue
+        validation = data.get("clinical_validation") or {}
         cards.append(
             {
                 "key": sidecar.stem,
@@ -149,6 +65,9 @@ def onnx_cards() -> List[Dict[str, Any]]:
                 "limitations": data.get("limitations") or [],
                 "citation": (data.get("training") or {}).get("citation", ""),
                 "vram_mb": data.get("vram_mb"),
+                "validated": bool(validation.get("validated", False)),
+                "validation_cohort": validation.get("cohort"),
+                "validation_reason": validation.get("reason"),
                 "onnx": True,
             }
         )
@@ -224,7 +143,13 @@ def main() -> int:
     lines.append("| model | task | data | clinical validation |")
     lines.append("| --- | --- | --- | --- |")
     for card in cards:
-        validated = "yes" if card.get("onnx") else "**no** (synthetic training data)"
+        if card.get("validated"):
+            validated = "yes"
+            cohort = card.get("validation_cohort")
+            if cohort:
+                validated += f" ({escape(cohort)})"
+        else:
+            validated = "**no** (synthetic training data)"
         lines.append(
             f"| `{card['key']}` | {escape(card['task'])} | {escape(card['dataset'])} | {validated} |"
         )
@@ -247,6 +172,17 @@ def main() -> int:
         lines.append(f"- split: {escape(card['split'])}")
         if card.get("citation"):
             lines.append(f"- citation: {card['citation']}")
+        lines.append("")
+        lines.append("**Clinical validation.**")
+        lines.append("")
+        if card.get("validated"):
+            lines.append(
+                f"- yes — {escape(card.get('validation_cohort') or 'a public cohort')}"
+            )
+        else:
+            lines.append(
+                f"- **no** — {escape(card.get('validation_reason') or 'the model was not validated on measured patient data')}"
+            )
         lines.append("")
         lines.append("**Measured performance.**")
         lines.append("")

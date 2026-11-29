@@ -135,7 +135,7 @@ class BreathStreamingInference:
         self.device = torch.device(config.device)
 
         # Load model
-        from plugins.breath import BreathCNN
+        from plugins.legacy_models import BreathCNN
         self.model = BreathCNN(num_classes=len(self.CLASS_NAMES)).to(self.device)
         self.model.eval()
 

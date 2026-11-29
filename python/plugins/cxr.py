@@ -1,114 +1,69 @@
-"""
-Chest X-Ray Analysis Plugin
-Segmentation (MedSAM) + Classification (CheXNet-style) + Measurements
+"""Chest X-ray analysis.
+
+Two networks run over the same radiograph: a DenseNet-121 classifier
+for the fourteen CheXNet-style pathology classes, and a MobileNetV3
+U-Net that delineates the lungs, the heart and the trachea. Both are
+served as ONNX graphs through ONNX Runtime.
+
+**Both models were trained on synthetic radiographs.** They are shipped
+so that the workstation can be exercised end to end; their findings are
+not clinical. See ``MODEL_CARDS.md``.
 """
 
-from plugins.base import ModalityPlugin, ModalityMetadata, InferenceInput, InferenceOutput, registry
-import torch
-import torch.nn as nn
-import torch.nn.functional as F
-import numpy as np
-import cv2
-import os
-from pathlib import Path
-from typing import Dict, Any, Optional, List, Tuple
+from __future__ import annotations
+
+import base64
 import logging
+from pathlib import Path
+from typing import Any, Dict, Optional, Tuple
+
+import cv2
+import numpy as np
+
+from plugins.base import (
+    InferenceInput,
+    InferenceOutput,
+    ModalityMetadata,
+    ModalityPlugin,
+    registry,
+)
+from plugins.legacy_specs import CHEXNET_PATHOLOGIES, LUNG_CLASSES
 
 logger = logging.getLogger(__name__)
 
-# CheXNet pathologies (14 classes)
-CHEXNET_PATHOLOGIES = [
-    "Atelectasis", "Cardiomegaly", "Consolidation", "Edema",
-    "Effusion", "Emphysema", "Fibrosis", "Hernia",
-    "Infiltration", "Mass", "Nodule", "Pleural_Thickening",
-    "Pneumonia", "Pneumothorax"
-]
+__all__ = ["CXRPlugin", "register_cxr_plugin"]
 
-LUNG_CLASSES = ["background", "left_lung", "right_lung", "heart", "trachea"]
+#: The resolution both networks expect.
+IMAGE_SIZE = 512
 
 
-class CXRClassifier(nn.Module):
-    """DenseNet-121 based classifier for chest X-ray pathologies."""
-
-    def __init__(self, num_classes: int = 14, pretrained: bool = True):
-        super().__init__()
-        from torchvision.models import densenet121, DenseNet121_Weights
-        weights = DenseNet121_Weights.IMAGENET1K_V1 if pretrained else None
-        backbone = densenet121(weights=weights)
-        self.features = backbone.features
-        num_features = backbone.classifier.in_features
-        self.classifier = nn.Sequential(
-            nn.AdaptiveAvgPool2d((1, 1)),
-            nn.Flatten(),
-            nn.Dropout(0.3),
-            nn.Linear(num_features, 512),
-            nn.ReLU(inplace=True),
-            nn.Dropout(0.2),
-            nn.Linear(512, num_classes)
-        )
-
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        x = self.features(x)
-        return self.classifier(x)
+def _sigmoid(x: np.ndarray) -> np.ndarray:
+    return 1.0 / (1.0 + np.exp(-x))
 
 
-class MedSAMSegmenter(nn.Module):
-    """Lightweight MedSAM-style segmentation for lung/heart structures."""
-
-    def __init__(self, num_classes: int = 5):
-        super().__init__()
-        # Encoder (MobileNetV3-Small for efficiency); imagenet weights only on opt-in (offline by default)
-        import os
-        from torchvision.models import mobilenet_v3_small, MobileNet_V3_Small_Weights
-        download = os.environ.get("STETHOS_PRETRAINED") == "1"
-        weights = MobileNet_V3_Small_Weights.IMAGENET1K_V1 if download else None
-        backbone = mobilenet_v3_small(weights=weights)
-        self.encoder = backbone.features
-
-        # Decoder (U-Net style)
-        self.decoder = nn.Sequential(
-            nn.Conv2d(576, 256, 3, padding=1),
-            nn.BatchNorm2d(256),
-            nn.ReLU(inplace=True),
-            nn.Upsample(scale_factor=2, mode='bilinear', align_corners=False),
-            nn.Conv2d(256, 128, 3, padding=1),
-            nn.BatchNorm2d(128),
-            nn.ReLU(inplace=True),
-            nn.Upsample(scale_factor=2, mode='bilinear', align_corners=False),
-            nn.Conv2d(128, 64, 3, padding=1),
-            nn.BatchNorm2d(64),
-            nn.ReLU(inplace=True),
-            nn.Upsample(scale_factor=2, mode='bilinear', align_corners=False),
-            nn.Conv2d(64, 32, 3, padding=1),
-            nn.BatchNorm2d(32),
-            nn.ReLU(inplace=True),
-            nn.Upsample(scale_factor=2, mode='bilinear', align_corners=False),
-            nn.Conv2d(32, 32, 3, padding=1),
-            nn.BatchNorm2d(32),
-            nn.ReLU(inplace=True),
-            nn.Upsample(scale_factor=2, mode='bilinear', align_corners=False),
-            nn.Conv2d(32, num_classes, 1),
-        )
-
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        features = self.encoder(x)
-        return self.decoder(features)
+def _softmax(x: np.ndarray, axis: int = -1) -> np.ndarray:
+    shifted = x - x.max(axis=axis, keepdims=True)
+    exponentials = np.exp(shifted)
+    return exponentials / exponentials.sum(axis=axis, keepdims=True)
 
 
 class CXRPlugin(ModalityPlugin):
     """Chest X-ray analysis: classification + segmentation + measurements."""
 
+    #: ONNX backed plugins are loaded on first use, not at sidecar startup.
+    lazy = True
+
     def __init__(
         self,
-        classifier_path: Optional[str] = None,
-        segmenter_path: Optional[str] = None
+        classifier_key: str = "cxr_classifier_v1",
+        segmenter_key: str = "cxr_segmenter_v1",
+        model_manager: Any = None,
     ):
-        self._classifier: Optional[CXRClassifier] = None
-        self._segmenter: Optional[MedSAMSegmenter] = None
-        self._device: Optional[torch.device] = None
-        self._classifier_path = classifier_path
-        self._segmenter_path = segmenter_path
-        self._transform = None
+        self.classifier_key = classifier_key
+        self.segmenter_key = segmenter_key
+        self.model_manager = model_manager
+        self._classifier = None
+        self._segmenter = None
         self._last_image: Optional[np.ndarray] = None
 
     @property
@@ -117,93 +72,84 @@ class CXRPlugin(ModalityPlugin):
             name="cxr",
             display_name="Chest X-Ray Analysis",
             version="1.0.0",
-            description="Pathology classification (14 CheXNet labels), lung/heart segmentation, and cardiothoracic ratio measurement",
+            description=(
+                "Pathology classification (14 CheXNet labels), lung/heart "
+                "segmentation, and cardiothoracic ratio measurement"
+            ),
             input_types=["image/dicom", "image/png", "image/jpeg"],
             output_types=["application/json", "image/png"],
-            gpu_memory_mb=2000,
-            supported_devices=["cuda", "cpu"],
-            tags=["radiology", "chest-xray", "classification", "segmentation", "chexnet"]
+            gpu_memory_mb=768,
+            supported_devices=["cuda", "rocm", "cpu"],
+            tags=["radiology", "chest-xray", "classification", "segmentation", "chexnet"],
         )
 
-    def load_model(self, device: torch.device) -> None:
-        self._device = device
-        # only pull imagenet weights when explicitly opted in; offline first
-        download = os.environ.get("STETHOS_PRETRAINED") == "1"
-        self._classifier = CXRClassifier(num_classes=len(CHEXNET_PATHOLOGIES), pretrained=download).to(device)
-        self._segmenter = MedSAMSegmenter(num_classes=len(LUNG_CLASSES)).to(device)
-        self._classifier.eval()
-        self._segmenter.eval()
-
-        if self._classifier_path and Path(self._classifier_path).exists():
-            checkpoint = torch.load(self._classifier_path, map_location=device)
-            state_dict = checkpoint.get("model_state_dict", checkpoint.get("model", checkpoint))
-            self._classifier.load_state_dict(state_dict)
-            logger.info(f"Loaded CXR classifier from {self._classifier_path}")
-
-        if self._segmenter_path and Path(self._segmenter_path).exists():
-            checkpoint = torch.load(self._segmenter_path, map_location=device)
-            state_dict = checkpoint.get("model_state_dict", checkpoint.get("model", checkpoint))
-            self._segmenter.load_state_dict(state_dict)
-            logger.info(f"Loaded CXR segmenter from {self._segmenter_path}")
-
-        if not self._classifier_path or not Path(self._classifier_path).exists():
-            logger.warning(
-                "No CXR classifier checkpoint found; classifier uses "
-                + ("ImageNet weights" if os.environ.get("STETHOS_PRETRAINED") == "1" else "random weights (offline mode)")
-            )
-
-        # store just a flag; preprocessing does the math inline (torch.nn.Lambda was removed from torch)
-        self._transform = lambda x: ((x.float() / 255.0 if x.max() > 1.0 else x.float()) - 0.485) / 0.229
+    def load_model(self, device: Any = None) -> None:
+        if self._classifier is None:
+            if self.model_manager is None:
+                raise RuntimeError("no model manager configured for the cxr plugin")
+            self._classifier = self.model_manager.get(self.classifier_key)
+        if self._segmenter is None:
+            self._segmenter = self.model_manager.get(self.segmenter_key)
 
     def unload_model(self) -> None:
-        for attr in ['_classifier', '_segmenter']:
-            if getattr(self, attr) is not None:
-                getattr(self, attr).cpu()
-                delattr(self, attr)
-        self._transform = None
-        if torch.cuda.is_available():
-            torch.cuda.empty_cache()
+        self._classifier = None
+        self._segmenter = None
+        self._last_image = None
 
-    def _load_image(self, path: str) -> torch.Tensor:
-        """Load DICOM, PNG, or JPEG and convert to tensor."""
+    # -- preprocessing ------------------------------------------------------
+
+    def _load_image(self, path: str) -> np.ndarray:
+        """Load DICOM, PNG or JPEG and convert to a [3, 512, 512] array."""
         path = Path(path)
-        if path.suffix.lower() in ['.dcm', '.dicom']:
+        if path.suffix.lower() in [".dcm", ".dicom"]:
             import pydicom
+
             ds = pydicom.dcmread(path)
             img = ds.pixel_array.astype(np.float32)
             # Normalize DICOM
             img = (img - img.min()) / (img.max() - img.min() + 1e-8)
         else:
             img = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
+            if img is None:
+                raise ValueError(f"could not read the radiograph: {path}")
             img = img.astype(np.float32) / 255.0
 
         # Resize to 512x512
-        img = cv2.resize(img, (512, 512), interpolation=cv2.INTER_AREA)
+        img = cv2.resize(
+            img, (IMAGE_SIZE, IMAGE_SIZE), interpolation=cv2.INTER_AREA
+        )
         # imagenet-style backbones expect 3 channels; replicate grayscale
         img = np.repeat(img[np.newaxis, ...], 3, axis=0)
-        return torch.from_numpy(np.ascontiguousarray(img)).unsqueeze(0)  # [1, 3, 512, 512]
+        return np.ascontiguousarray(img)
 
-    def preprocess(self, input_data: InferenceInput) -> torch.Tensor:
+    def preprocess(self, input_data: InferenceInput) -> Any:
         img = self._load_image(input_data.data_path)
         # stash the windowed render (pre-normalization, [3,512,512] float 0..1 grayscale)
         # so postprocess can hand the frontend the actual radiograph for the 3D viewer
-        self._last_image = img[0, 0].cpu().numpy()  # [512, 512] float
-        img = self._transform(img)
-        return img.to(self._device)
+        self._last_image = img[0, 0].copy()
+        # The same normalisation the torch plugin used: scale to 0..1 if it
+        # is not already, then apply the ImageNet channel statistics.
+        if img.max() > 1.0:
+            img = img / 255.0
+        img = (img - 0.485) / 0.229
+        return img[np.newaxis, ...]
 
-    def infer(self, preprocessed: torch.Tensor, options: Dict[str, Any]) -> Dict[str, torch.Tensor]:
-        with torch.no_grad():
-            # Classification
-            cls_logits = self._classifier(preprocessed)
-            cls_probs = F.sigmoid(cls_logits)
+    # -- inference ----------------------------------------------------------
 
-            # Segmentation
-            seg_logits = self._segmenter(preprocessed)
-            seg_probs = F.softmax(seg_logits, dim=1)
+    def infer(self, preprocessed: Any, options: Dict[str, Any]) -> Any:
+        if self._classifier is None or self._segmenter is None:
+            self.load_model()
+        batch = np.asarray(preprocessed, dtype=np.float32)
+
+        cls_input = self._classifier.get_inputs()[0].name
+        cls_logits = self._classifier.run(None, {cls_input: batch})[0]
+
+        seg_input = self._segmenter.get_inputs()[0].name
+        seg_logits = self._segmenter.run(None, {seg_input: batch})[0]
 
         return {
-            "classification": cls_probs,
-            "segmentation": seg_probs
+            "classification": _sigmoid(np.asarray(cls_logits, dtype=np.float64)[0]),
+            "segmentation": _softmax(np.asarray(seg_logits, dtype=np.float64)[0], axis=0),
         }
 
     def _compute_measurements(self, seg_mask: np.ndarray) -> Dict[str, float]:
@@ -217,7 +163,9 @@ class CXRPlugin(ModalityPlugin):
         right_lung = (seg_mask == 2).astype(np.uint8)
 
         if heart_mask.sum() > 0:
-            heart_contours, _ = cv2.findContours(heart_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+            heart_contours, _ = cv2.findContours(
+                heart_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE
+            )
             if heart_contours:
                 heart_cnt = max(heart_contours, key=cv2.contourArea)
                 heart_bbox = cv2.boundingRect(heart_cnt)
@@ -225,7 +173,8 @@ class CXRPlugin(ModalityPlugin):
 
             lung_contours, _ = cv2.findContours(
                 (left_lung | right_lung).astype(np.uint8),
-                cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE
+                cv2.RETR_EXTERNAL,
+                cv2.CHAIN_APPROX_SIMPLE,
             )
             if lung_contours:
                 lung_cnt = max(lung_contours, key=cv2.contourArea)
@@ -242,23 +191,26 @@ class CXRPlugin(ModalityPlugin):
 
         return measurements
 
-    def postprocess(self, raw_output: Dict[str, torch.Tensor], options: Dict[str, Any]) -> InferenceOutput:
-        cls_probs = raw_output["classification"][0].cpu().numpy()
-        seg_probs = raw_output["segmentation"][0].cpu().numpy()
+    def postprocess(self, raw_output: Dict[str, Any], options: Dict[str, Any]) -> InferenceOutput:
+        cls_probs = raw_output["classification"]
+        seg_probs = raw_output["segmentation"]
         seg_mask = np.argmax(seg_probs, axis=0).astype(np.uint8)
 
         # Classification results
-        pathology_probs = {name: float(prob) for name, prob in zip(CHEXNET_PATHOLOGIES, cls_probs)}
-        positive_pathologies = [name for name, prob in pathology_probs.items() if prob > 0.5]
+        pathology_probs = {
+            name: float(prob) for name, prob in zip(CHEXNET_PATHOLOGIES, cls_probs)
+        }
+        positive_pathologies = [
+            name for name, prob in pathology_probs.items() if prob > 0.5
+        ]
 
         # Measurements
         measurements = self._compute_measurements(seg_mask)
 
         # Segmentation visualization (encode as base64 for frontend)
-        import base64
         seg_vis = self._create_segmentation_overlay(seg_mask)
-        _, buffer = cv2.imencode('.png', seg_vis)
-        seg_b64 = base64.b64encode(buffer).decode('utf-8')
+        _, buffer = cv2.imencode(".png", seg_vis)
+        seg_b64 = base64.b64encode(buffer).decode("utf-8")
 
         # Original radiograph (downsampled to 256x256) for the 3D viewer
         xray_b64 = None
@@ -267,16 +219,16 @@ class CXRPlugin(ModalityPlugin):
                 vis = np.clip(self._last_image, 0.0, 1.0)
                 vis = (vis * 255.0).astype(np.uint8)
                 vis = cv2.resize(vis, (256, 256), interpolation=cv2.INTER_AREA)
-                ok, xray_buffer = cv2.imencode('.png', vis)
+                ok, xray_buffer = cv2.imencode(".png", vis)
                 if ok:
-                    xray_b64 = base64.b64encode(xray_buffer).decode('utf-8')
+                    xray_b64 = base64.b64encode(xray_buffer).decode("utf-8")
             except Exception as e:
                 logger.warning(f"Could not encode xray image for 3D viewer: {e}")
 
         # Segmentation mask (grayscale class IDs) for 3D lung meshes
         mask_vis = seg_mask.astype(np.uint8)  # 0=bg, 1=left_lung, 2=right_lung, 3=heart, 4=trachea
-        _, mask_buffer = cv2.imencode('.png', mask_vis)
-        mask_b64 = base64.b64encode(mask_buffer).decode('utf-8')
+        _, mask_buffer = cv2.imencode(".png", mask_vis)
+        mask_b64 = base64.b64encode(mask_buffer).decode("utf-8")
 
         results = {
             "pathologies": pathology_probs,
@@ -284,7 +236,7 @@ class CXRPlugin(ModalityPlugin):
             "measurements": measurements,
             "segmentation_classes": LUNG_CLASSES,
             "segmentation_overlay": f"data:image/png;base64,{seg_b64}",
-            "segmentation_mask": f"data:image/png;base64,{mask_b64}"
+            "segmentation_mask": f"data:image/png;base64,{mask_b64}",
         }
         if xray_b64:
             results["xray_image"] = f"data:image/png;base64,{xray_b64}"
@@ -294,10 +246,10 @@ class CXRPlugin(ModalityPlugin):
             success=True,
             results=results,
             metadata={
-                "classifier": "DenseNet121",
-                "segmenter": "MobileNetV3-Small U-Net",
-                "input_resolution": "512x512"
-            }
+                "classifier": self.classifier_key,
+                "segmenter": self.segmenter_key,
+                "input_resolution": f"{IMAGE_SIZE}x{IMAGE_SIZE}",
+            },
         )
 
     def _create_segmentation_overlay(self, seg_mask: np.ndarray) -> np.ndarray:
@@ -316,11 +268,13 @@ class CXRPlugin(ModalityPlugin):
 
 
 def register_cxr_plugin(
-    classifier_path: Optional[str] = None,
-    segmenter_path: Optional[str] = None
+    classifier_key: str = "cxr_classifier_v1",
+    segmenter_key: str = "cxr_segmenter_v1",
+    model_manager: Any = None,
 ) -> None:
     plugin = CXRPlugin(
-        classifier_path=classifier_path,
-        segmenter_path=segmenter_path
+        classifier_key=classifier_key,
+        segmenter_key=segmenter_key,
+        model_manager=model_manager,
     )
     registry.register(plugin)

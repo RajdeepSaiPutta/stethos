@@ -60,6 +60,26 @@ def test_registry_handles_missing_directory(tmp_path):
     assert len(registry) == 0
 
 
+def test_registry_finds_the_newest_model_of_a_family(tmp_path):
+    """A re-trained model is installed next to the old one.
+
+    The sidecar has to pick the newer graph, but it still has to work
+    when only the old one is installed.
+    """
+    model_dir = tmp_path / "models"
+    model_dir.mkdir()
+    (model_dir / "ct_quant_v1.onnx").write_bytes(b"not-really-onnx")
+    (model_dir / "ct_quant_v2.onnx").write_bytes(b"not-really-onnx")
+    (model_dir / "ct_quant_v10.onnx").write_bytes(b"not-really-onnx")
+
+    registry = ModelRegistry(model_dir)
+
+    latest = registry.latest("ct_quant")
+    assert latest is not None
+    assert latest.key == "ct_quant_v10"
+    assert registry.latest("sleep_staging") is None
+
+
 def test_manager_budget_and_lru(tmp_path):
     _make_registry(tmp_path)
     manager = ModelManager(tmp_path / "models", vram_budget_gb=0.002)  # ~2 MB budget

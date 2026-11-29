@@ -107,19 +107,25 @@ def verify_onnx(
     input_names = [i.name for i in session.get_inputs()]
     output_names = [o.name for o in session.get_outputs()]
 
-    feed_source: Optional[np.ndarray] = None
+    feed: Dict[str, Any] = {}
     if sample_inputs:
-        feed_source = np.asarray(sample_inputs[0], dtype=np.float32)
+        arrays = list(sample_inputs)
+        if len(arrays) == len(input_names):
+            # A multi-input model: one sample per input, in order.
+            for name, array in zip(input_names, arrays):
+                feed[name] = np.asarray(array, dtype=np.float32)
+        else:
+            feed[input_names[0]] = np.asarray(arrays[0], dtype=np.float32)
     elif reference is not None:
         try:
-            feed_source = np.asarray(reference, dtype=np.float32)
+            feed[input_names[0]] = np.asarray(reference, dtype=np.float32)
         except Exception:
-            feed_source = None
+            feed = {}
 
-    if feed_source is None:
+    if not feed:
         return True, None, input_names, output_names
 
-    ort_outputs = session.run(None, {input_names[0]: feed_source})
+    ort_outputs = session.run(None, feed)
     if reference is None:
         return True, None, input_names, output_names
 
@@ -169,11 +175,20 @@ def export_onnx(
     verify: bool = True,
     atol: float = 1e-3,
     prefer_cuda_for_verify: bool = False,
+    dynamo: bool = False,
 ) -> ExportResult:
     """Export ``model`` to ONNX and optionally verify parity.
 
     ``model`` must be a callable returning a tensor or a tuple/dict of tensors.
     ``dummy_input`` is a tensor (or tuple of tensors) matching the model input.
+
+    ``dynamo=True`` selects PyTorch's new ONNX exporter. It is slower and
+    it is noisier, but it keeps the *shapes* dynamic where the old
+    TorchScript exporter baked them in - ``nn.MultiheadAttention``
+    reshapes its input to ``[batch * sequence, heads, head_dim]``, and
+    the old exporter froze that product at the value it had during the
+    trace. A model with a multi-head attention layer therefore needs the
+    new exporter when the sequence length or the batch size can change.
     """
     import torch
 
@@ -184,34 +199,57 @@ def export_onnx(
     if isinstance(dummy_input, torch.Tensor):
         sample = dummy_input.detach().cpu().numpy().astype("float32")
         torch_input = dummy_input.detach().cpu()
+        samples = [sample]
     else:
-        sample = np_stack(dummy_input)
+        # A multi-input model: one sample per input, in order. The samples
+        # keep their separate shapes - stacking them would only work if
+        # every input had the same shape.
+        samples = [t.detach().cpu().numpy().astype("float32") for t in dummy_input]
         torch_input = tuple(t.detach().cpu() for t in dummy_input)
 
-    with torch.no_grad():
-        reference = model(torch_input)
-    reference_tuple = _as_tuple(reference)
+    # A transformer encoder layer has a fused "fast path" that the ONNX
+    # exporter cannot express - it fails with
+    # "Exporting the operator 'aten::_transformer_encoder_layer_fwd' to
+    # ONNX opset version 19 is not supported". Turning the fast path off
+    # for the duration of the export makes the graph and the torch
+    # reference use the same code, so the parity check compares like
+    # with like.
+    fastpath_was_enabled = torch.backends.mha.get_fastpath_enabled()
+    if fastpath_was_enabled:
+        torch.backends.mha.set_fastpath_enabled(False)
+    try:
+        with torch.no_grad():
+            # A tuple of inputs is several positional arguments, not one
+            # tuple argument.
+            if isinstance(torch_input, tuple):
+                reference = model(*torch_input)
+            else:
+                reference = model(torch_input)
+        reference_tuple = _as_tuple(reference)
 
-    if dynamic_axes is None:
-        dynamic_axes = {
-            input_names[0]: {0: "batch"},
-        }
-        for name in output_names:
-            dynamic_axes.setdefault(name, {0: "batch"})
+        if dynamic_axes is None:
+            dynamic_axes = {
+                input_names[0]: {0: "batch"},
+            }
+            for name in output_names:
+                dynamic_axes.setdefault(name, {0: "batch"})
 
-    tmp_path = out_path.with_suffix(out_path.suffix + ".tmp")
-    with torch.no_grad():
-        torch.onnx.export(
-            model,
-            torch_input,
-            str(tmp_path),
-            opset_version=opset_version,
-            do_constant_folding=True,
-            input_names=list(input_names),
-            output_names=list(output_names),
-            dynamic_axes=dynamic_axes,
-            dynamo=False,
-        )
+        tmp_path = out_path.with_suffix(out_path.suffix + ".tmp")
+        with torch.no_grad():
+            torch.onnx.export(
+                model,
+                torch_input,
+                str(tmp_path),
+                opset_version=opset_version,
+                do_constant_folding=True,
+                input_names=list(input_names),
+                output_names=list(output_names),
+                dynamic_axes=dynamic_axes,
+                dynamo=dynamo,
+            )
+    finally:
+        if fastpath_was_enabled:
+            torch.backends.mha.set_fastpath_enabled(True)
     _finalise_onnx(tmp_path, out_path)
 
     result = ExportResult(onnx_path=out_path, outputs=list(output_names))
@@ -220,7 +258,7 @@ def export_onnx(
         ok, max_diff, input_names_found, output_names_found = verify_onnx(
             out_path,
             reference=reference_tuple,
-            sample_inputs=[sample],
+            sample_inputs=samples,
             atol=atol,
             prefer_cuda=prefer_cuda_for_verify,
         )
@@ -289,19 +327,6 @@ def _rewrite_external_references(tmp_path: Path, out_path: Path, data_file: Path
         onnx.save(model, str(tmp_path))
     except Exception:  # pragma: no cover - defensive
         logger.exception("could not rewrite external data references")
-
-
-def np_stack(value: Any):
-    """Convert a tensor/tuple of tensors into a float32 numpy array."""
-    import numpy as np
-    import torch
-
-    if isinstance(value, torch.Tensor):
-        return value.detach().cpu().numpy().astype("float32")
-    if isinstance(value, (list, tuple)):
-        arrays = [np_stack(v) for v in value]
-        return arrays[0] if len(arrays) == 1 else np.stack(arrays)
-    return np.asarray(value, dtype="float32")
 
 
 def json_safe(value: Any) -> Any:

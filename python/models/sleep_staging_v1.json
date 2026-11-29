@@ -48,6 +48,10 @@
     "Classifies a single 30 s epoch; a full-night hypnogram needs the model to be run over every epoch.",
     "The corpus carries no respiratory-event annotations, so AHI is not derivable from it and is not reported."
   ],
-  "exported_at": "2026-11-28T18:39:15+00:00",
+  "clinical_validation": {
+    "validated": true,
+    "cohort": "Sleep-EDF Expanded (Sleep Cassette), subject-wise split"
+  },
+  "exported_at": "2026-11-29T09:25:14+00:00",
   "format": "onnx"
 }

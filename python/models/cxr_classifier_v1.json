@@ -1,0 +1,78 @@
+{
+  "name": "cxr_pathology",
+  "version": "1",
+  "modality": "chest_xray",
+  "task": "Fourteen CheXNet-style pathology classes on a chest radiograph",
+  "input": {
+    "shape": [
+      1,
+      3,
+      512,
+      512
+    ],
+    "dtype": "float32",
+    "representation": "grayscale radiograph, resized to 512 x 512, replicated over three channels and normalised with the ImageNet statistics"
+  },
+  "outputs": {
+    "logits": [
+      "Atelectasis",
+      "Cardiomegaly",
+      "Consolidation",
+      "Edema",
+      "Effusion",
+      "Emphysema",
+      "Fibrosis",
+      "Hernia",
+      "Infiltration",
+      "Mass",
+      "Nodule",
+      "Pleural_Thickening",
+      "Pneumonia",
+      "Pneumothorax"
+    ]
+  },
+  "output_names": [
+    "logits"
+  ],
+  "input_names": [
+    "image"
+  ],
+  "vram_mb": 512,
+  "classes": [
+    "Atelectasis",
+    "Cardiomegaly",
+    "Consolidation",
+    "Edema",
+    "Effusion",
+    "Emphysema",
+    "Fibrosis",
+    "Hernia",
+    "Infiltration",
+    "Mass",
+    "Nodule",
+    "Pleural_Thickening",
+    "Pneumonia",
+    "Pneumothorax"
+  ],
+  "training": {
+    "dataset": "synthetic radiographs (5 000 generated images)",
+    "license": "n/a \u2014 generated in-house",
+    "split": "synthetic train/validation split"
+  },
+  "limitations": [
+    "Trained on **synthetic** data that was generated in-house, not on measured patient data. The labels are the ones the generator drew, not the findings of a clinician.",
+    "No clinical validation. The numbers in the training report are the performance on the synthetic validation set and say nothing about a real patient.",
+    "The per-class AUROC of the synthetic validation set says nothing about the performance on a real chest X-ray.",
+    "Use it to exercise the workstation; do not report its findings."
+  ],
+  "clinical_validation": {
+    "validated": false,
+    "reason": "Trained on synthetic data generated in-house. There is no cohort of measured patients behind this model, so it carries no clinical validation at all."
+  },
+  "provenance": {
+    "converted_from": "/home/rajdeep/stethos/python/models_legacy/cxr_classifier.pt",
+    "note": "Exported from the PyTorch checkpoint without retraining."
+  },
+  "exported_at": "2026-11-29T09:26:14+00:00",
+  "format": "onnx"
+}

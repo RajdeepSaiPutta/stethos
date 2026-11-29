@@ -7,7 +7,6 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Union
 from pathlib import Path
-import torch
 import numpy as np
 import logging
 from pydantic import BaseModel, Field
@@ -81,8 +80,13 @@ class ModalityPlugin(ABC):
         pass
 
     @abstractmethod
-    def load_model(self, device: torch.device) -> None:
-        """Load model weights onto device."""
+    def load_model(self, device: Any = None) -> None:
+        """Load model weights onto device.
+
+        Every shipped model runs through ONNX Runtime, so ``device`` is
+        only a hint for the few plugins that still own their weights. The
+        sidecar does not import the torch runtime.
+        """
         pass
 
     @abstractmethod
@@ -124,9 +128,11 @@ class ModalityPlugin(ABC):
             )
 
     def get_gpu_memory_usage(self) -> float:
-        """Get current GPU memory usage in MB."""
-        if torch.cuda.is_available():
-            return torch.cuda.memory_allocated() / (1024 ** 2)
+        """Get current GPU memory usage in MB.
+
+        The sidecar runs its models through ONNX Runtime, which owns the
+        device memory; torch is not imported here on purpose.
+        """
         return 0.0
 
 
@@ -150,7 +156,7 @@ class PluginRegistry:
         """List all registered plugins."""
         return [p.metadata for p in self._plugins.values()]
 
-    def load(self, name: str, device: torch.device) -> bool:
+    def load(self, name: str, device: Any = None) -> bool:
         """Load a plugin's model."""
         plugin = self._plugins.get(name)
         if not plugin:
