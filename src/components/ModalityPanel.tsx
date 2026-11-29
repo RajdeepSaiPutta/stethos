@@ -17,6 +17,7 @@ import {
   basenameOfPath,
   subscribeTauriDragDrop,
 } from '../lib/dragdrop'
+import { spirometryValue } from '../lib/format'
 
 interface ModalityPanelProps {
   modality: string
@@ -366,7 +367,7 @@ export function ModalityPanel({ modality, icon: Icon, title, description, result
                     <div key={k} className="bg-[var(--panel)] p-2.5">
                       <p className="text-[9.5px] uppercase tracking-wider text-[var(--text-faint)]">{k}</p>
                       <p className="mono text-[15px] text-white mt-0.5">
-                        {typeof v === 'number' ? v.toFixed(2) : String(v)}
+                        {spirometryValue(k, v)}
                       </p>
                     </div>
                   ))}
@@ -389,7 +390,7 @@ export function ModalityPanel({ modality, icon: Icon, title, description, result
                     <div key={k} className="bg-[var(--panel)] p-2.5">
                       <p className="text-[9.5px] uppercase tracking-wider text-[var(--text-faint)]">{k}</p>
                       <p className="mono text-[13px] mt-0.5" style={{ color: 'var(--text-muted)' }}>
-                        {typeof v === 'number' ? v.toFixed(2) : String(v)}
+                        {spirometryValue(k, v)}
                       </p>
                     </div>
                   ))}
@@ -400,7 +401,8 @@ export function ModalityPanel({ modality, icon: Icon, title, description, result
             <div className="p-3 inset-well">
               <p className="text-[12px] text-[var(--text-muted)]">
                 <span className="text-[var(--text-faint)]">trend</span> {r.trend}
-                <span className="text-[var(--text-faint)]"> · fev1/fvc</span> <span className="mono">{r.fev1_fvc_ratio?.toFixed(2)}</span>
+                <span className="text-[var(--text-faint)]"> · fev1/fvc</span>{' '}
+                <span className="mono">{spirometryValue('FEV1_FVC', r.fev1_fvc_ratio)}</span>
                 {patientContext?.bmi && (
                   <>
                     <span className="text-[var(--text-faint)]"> · bmi</span> <span className="mono">{patientContext.bmi.toFixed(1)}</span>

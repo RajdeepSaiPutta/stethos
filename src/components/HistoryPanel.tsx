@@ -7,6 +7,7 @@ import {
   type StudyRecord,
 } from '../lib/studies'
 import { assessConfidence } from '../lib/confidence'
+import { spirometryValue } from '../lib/format'
 
 const MODALITY_LABEL: Record<string, string> = {
   breath: 'breath',
@@ -323,7 +324,7 @@ export function StudyDetail({ study }: { study: StudyRecord }) {
           {Object.entries(d.measured_values).map(([k, v]) => (
             <div key={k} className="bg-[var(--panel)] p-2.5">
               <p className="text-[9.5px] uppercase tracking-wider text-[var(--text-faint)]">{k}</p>
-              <p className="mono text-[12px] text-white mt-0.5">{typeof v === 'number' ? v.toFixed(2) : String(v)}</p>
+              <p className="mono text-[12px] text-white mt-0.5">{spirometryValue(k, v)}</p>
             </div>
           ))}
         </div>

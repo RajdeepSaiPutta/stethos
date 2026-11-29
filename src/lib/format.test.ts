@@ -15,6 +15,8 @@ import {
   survivalPercent,
   survivalPercentNumber,
   probabilityPercent,
+  spirometryUnit,
+  spirometryValue,
 } from './format.ts'
 
 test('a missing measurement is an em dash, never a zero', () => {
@@ -70,4 +72,35 @@ test('a class probability is a fraction too', () => {
   assert.equal(probabilityPercent(0.81), '81.0%')
   assert.equal(probabilityPercent(0), '0.0%')
   assert.equal(probabilityPercent(undefined), '—')
+})
+
+// ---------------------------------------------------------------------------
+// the pulmonary function values
+// ---------------------------------------------------------------------------
+
+test('a spirometry value carries its unit', () => {
+  // A number without a unit is not a measurement.
+  assert.equal(spirometryValue('FVC', 6.64), '6.64 L')
+  assert.equal(spirometryValue('FEV1', 4.45), '4.45 L')
+  assert.equal(spirometryValue('PEF', 7.2), '7.20 L/s')
+  assert.equal(spirometryValue('FEF25_75', 1.87), '1.87 L/s')
+  assert.equal(spirometryValue('DLCO', 5.4), '5.40 mmol/min/kPa')
+})
+
+test('the ratio is a fraction and is shown as a percentage', () => {
+  // The ATS/ERS standard reports FEV1/FVC as a percentage.
+  assert.equal(spirometryValue('FEV1_FVC', 0.67), '67 %')
+  assert.equal(spirometryValue('FEV1_FVC', 0.58), '58 %')
+  assert.equal(spirometryUnit('FEV1_FVC'), '')
+})
+
+test('a parameter that is not in the table has no unit and no crash', () => {
+  assert.equal(spirometryUnit('SOMETHING_NEW'), '')
+  assert.equal(spirometryValue('SOMETHING_NEW', 1.5), '1.50')
+})
+
+test('a spirometry value that was not measured is an em dash', () => {
+  assert.equal(spirometryValue('FVC', undefined), '—')
+  assert.equal(spirometryValue('FVC', null), '—')
+  assert.equal(spirometryValue('FVC', NaN), '—')
 })
