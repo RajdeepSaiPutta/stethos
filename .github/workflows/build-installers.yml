@@ -184,7 +184,9 @@ jobs:
         run: sha256sum -c SHA256SUMS.txt || shasum -a 256 -c SHA256SUMS.txt
 
       # The publish job merges all artifact folders into one directory,
-      # so the per-platform checksum and readme files need unique names.
+      # so the per-platform files need unique names. Without this the CPU,
+      # CUDA and ROCm legs would all write "Stethos_0.1.0_amd64.deb" and
+      # the last one to finish would overwrite the other two.
       - name: Give artifacts unique names
         shell: bash
         working-directory: release/${{ matrix.platform }}
@@ -194,6 +196,23 @@ jobs:
           if [ "${{ matrix.rocm }}" = "true" ]; then suffix="-rocm"; fi
           if [ -f SHA256SUMS.txt ]; then mv SHA256SUMS.txt "SHA256SUMS-${{ matrix.platform }}${suffix}.txt"; fi
           if [ -f README.md ]; then mv README.md "README-${{ matrix.platform }}${suffix}.md"; fi
+          # The installers themselves: the suffix goes in front of the
+          # extension ("Stethos_0.1.0_amd64.deb" -> "..._amd64-cuda.deb").
+          # The one-line installer picks the CPU build by skipping every
+          # asset whose name contains "cuda" or "rocm".
+          if [ -n "$suffix" ]; then
+            for file in *.deb *.rpm *.AppImage *.msi *.exe *.dmg *.pkg.tar.zst; do
+              [ -e "$file" ] || continue
+              base="${file%.*}"
+              ext="${file##*.}"
+              # "*.pkg.tar.zst" has two extensions - keep them together
+              if [[ "$file" == *.pkg.tar.zst ]]; then
+                base="${file%.pkg.tar.zst}"
+                ext="pkg.tar.zst"
+              fi
+              mv "$file" "${base}${suffix}.${ext}"
+            done
+          fi
 
       - uses: actions/upload-artifact@v4
         with:

@@ -5,8 +5,11 @@
 
 set -euo pipefail
 
-REPO="rajdeepp11/stethos"
-HF_BASE="https://huggingface.co/$REPO/resolve/main"
+# The installers live on the GitHub Releases page — there is no model hub and
+# no other download location. The release tag is resolved through the API so
+# the script keeps working when the version changes.
+REPO="RajdeepSaiPutta/stethos"
+RELEASE_API="https://api.github.com/repos/$REPO/releases/latest"
 INSTALL_DIR="$HOME/.local/bin"
 DESKTOP_DIR="$HOME/.local/share/applications"
 ICON_DIR="$HOME/.local/share/icons/hicolor/64x64/apps"
@@ -18,24 +21,53 @@ mkdir -p "$INSTALL_DIR" "$DESKTOP_DIR" "$ICON_DIR"
 # Detect distro for package preference
 if command -v dpkg >/dev/null 2>&1; then
     PKG="deb"
-    PKG_NAME="Stethos_0.1.0_amd64.deb"
+    PKG_PATTERN="*_amd64.deb"
 elif command -v rpm >/dev/null 2>&1; then
     PKG="rpm"
-    PKG_NAME="Stethos-0.1.0-1.x86_64.rpm"
+    PKG_PATTERN="*.x86_64.rpm"
 elif command -v pacman >/dev/null 2>&1; then
     PKG="arch"
-    PKG_NAME="Stethos-0.1.0-1-x86_64.pkg.tar.zst"
+    PKG_PATTERN="*.pkg.tar.zst"
 else
     PKG="appimage"
-    PKG_NAME="Stethos_0.1.0_amd64.AppImage"
+    PKG_PATTERN="*_amd64.AppImage"
 fi
 
-echo "Downloading $PKG package..."
-cd /tmp
+echo "Looking up the latest release..."
+RELEASE_JSON="$(curl -fsSL "$RELEASE_API")"
+
+# The download URL of the asset whose name matches the pattern. jq is not
+# guaranteed to be installed, so the JSON is parsed with python.
+PKG_URL="$(printf '%s' "$RELEASE_JSON" | python3 -c '
+import json, re, sys
+pattern = sys.argv[1]
+release = json.load(sys.stdin)
+assets = release.get("assets", [])
+for asset in assets:
+    name = asset.get("name", "")
+    # the CUDA and ROCm variants carry the same package names as the CPU
+    # build, so they are skipped here: the one-line installer ships the CPU
+    # build, which runs everywhere.
+    if "cuda" in name or "rocm" in name:
+        continue
+    if re.match(pattern.replace("*", ".*") + "$", name) or name.endswith(pattern[1:]):
+        print(asset["browser_download_url"])
+        break
+' "$PKG_PATTERN")"
+
+if [ -z "$PKG_URL" ]; then
+    echo "No installer for this platform in the latest release." >&2
+    echo "Download it manually: https://github.com/$REPO/releases" >&2
+    exit 1
+fi
+
+PKG_NAME="$(basename "$PKG_URL")"
+echo "Downloading $PKG_NAME..."
+cd "$(mktemp -d)"
 if command -v wget >/dev/null 2>&1; then
-    wget -q "$HF_BASE/$PKG_NAME" -O "$PKG_NAME"
+    wget -q "$PKG_URL" -O "$PKG_NAME"
 else
-    curl -fsSL "$HF_BASE/$PKG_NAME" -o "$PKG_NAME"
+    curl -fsSL "$PKG_URL" -o "$PKG_NAME"
 fi
 
 echo "Installing..."
@@ -47,7 +79,7 @@ case $PKG in
         cp "$PKG_NAME" "$INSTALL_DIR/stethos"
         chmod +x "$INSTALL_DIR/stethos"
         # Extract icon & desktop file from AppImage
-        "$INSTALL_DIR/stethos" --appimage-extract >/dev/null 2>&1
+        (cd "$(dirname "$INSTALL_DIR/stethos")" && "$INSTALL_DIR/stethos" --appimage-extract >/dev/null 2>&1)
         cp squashfs-root/stethos.png "$ICON_DIR/stethos.png" 2>/dev/null || true
         cat > "$DESKTOP_DIR/stethos.desktop" <<DESK
 [Desktop Entry]

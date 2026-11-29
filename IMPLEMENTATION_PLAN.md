@@ -11,7 +11,7 @@
 > line to the Change Log (§9). Commit message format:
 > `feat(scope): description [W1-03]`.
 
-**Version:** 1.8
+**Version:** 1.9
 **Last updated:** 2026-11-29
 **Owner:** solo (rajdeep)
 **Plan horizon:** 8 weeks (56 days)
@@ -143,7 +143,7 @@ no obtainable open training data and is dropped from v1.0.
 | **W5** Sleep staging (Sleep-EDF corpus) | days 33–39 | 9 | 5 | 0 | 🟢 |
 | **W6** Prognostication + adherence | days 40–46 | 10 | 8 | 0 | 🟢 |
 | **W7** Integration (sidecar, UI, FHIR, batch) | days 47–52 | 16 | 12 | 0 | 🟢 |
-| **W8** Release (installers, signing, docs, smoke) | days 53–56 | 14 | 3 | 0 | 🟡 |
+| **W8** Release (installers, signing, docs, smoke) | days 53–56 | 16 | 5 | 0 | 🟡 |
 
 ### Current focus
 
@@ -179,10 +179,9 @@ no obtainable open training data and is dropped from v1.0.
 1. W3-13 — rebuild the CT quantitative corpus with negative patches, retrain,
    and validate at volume level against the expert TotalSegmentator masks.
 2. W3-14 — external validation on the 20 COVID-19 CT volumes.
-3. W8-03 — re-dispatch the ROCm installer leg and record the result.
+3. W8-03 — the ROCm installer leg is running (run `46235518286`); record the result.
 4. W7-10/W7-13 — air-gapped end-to-end test and the accessibility pass.
-5. W8-07/W8-08 — README quickstart and the troubleshooting guide.
-6. W6-09/W6-10 — the classical CV plugin (nodule / airway / PE rules).
+5. W6-09/W6-10 — the classical CV plugin (nodule / airway / PE rules).
 
 ### Verification evidence
 
@@ -384,15 +383,16 @@ Every row carries the commit that landed it. `—` = not yet applicable.
 | W8-04 | Windows CPU installers (.msi/.exe NSIS) | ✅ done | `4bffe75` | 2026-11-28 | **green in run `46173705269`** after the `shell: bash` fix |
 | W8-05 | macOS arm64 app + dmg | ✅ done | `4d45756` | 2026-11-28 | run `46173705269`: macOS leg green |
 | W8-06 | Notarisation (macOS) + code signing (Windows) | ⬜ todo | — | — | |
-| W8-07 | README: install, quickstart, CLI reference | ⬜ todo | — | — | |
-| W8-08 | Troubleshooting guide (VRAM OOM, CUDA, ROCm) | ⬜ todo | — | — | |
+| W8-07 | README: install, quickstart, CLI reference | ✅ done | *(W8 commit)* | 2026-11-29 | the README states which models carry a clinical validation and which do not, the quickstart is patient → study → AI → report, and the `stethos-batch` reference shows the clinical options of the survival and adherence runs; **every HuggingFace link is gone** — the one-line installer resolves the asset through the GitHub Releases API |
+| W8-08 | Troubleshooting guide (VRAM OOM, CUDA, ROCm) | ✅ done | *(W8 commit)* | 2026-11-29 | `docs/TROUBLESHOOTING.md` — nine real failure modes with the command that diagnoses each one |
 | W8-09 | Smoke test Ubuntu 22.04 CPU + CUDA | ⬜ todo | — | — | |
 | W8-10 | Smoke test Windows 11 CPU | ⬜ todo | — | — | |
 | W8-11 | Smoke test macOS 14 arm64 | ⬜ todo | — | — | |
-| W8-12 | SHA256SUMS published on GitHub Release | ⬜ todo | — | — | per-platform files are produced by the workflow |
+| W8-12 | SHA256SUMS published on GitHub Release | 🟡 wip | *(W8 commit)* | 2026-11-29 | the checksums are produced per platform; the publish job still has to verify that the merged release directory carries one checksum file per variant |
 | W8-13 | Sidecar drops the torch runtime (ONNX Runtime only, no torch in the installer) | 🟡 wip | *(W3 commit)* | 2026-11-29 | the ROCm leg now installs the **CPU** torch wheel on purpose: every shipped model runs through ONNX Runtime's execution provider, and the ROCm torch wheel adds ~3 GB to the runner disk for the five legacy `.pt` models that are being converted anyway |
 | W8-14 | CI disk-budget guard (fail early when the runner disk is too small) | ⬜ todo | — | — | the CUDA leg died inside linuxdeploy with no useful error |
 | W8-15 | The model manager must request the **ROCm** execution provider | ✅ done | *(W3 commit)* | 2026-11-29 | `plugins/base/model_manager.py` only asked for `CUDAExecutionProvider`, so an AMD build silently fell back to the CPU |
+| W8-16 | The release assets of the three Linux variants must not overwrite each other | ✅ done | *(W8 commit)* | 2026-11-29 | the publish job merges all artifact folders into one directory and the CPU, CUDA and ROCm legs produced the same file names — the last one to finish won. The installers now carry the variant suffix (`…_amd64-cuda.deb`), and the one-line installer skips every asset whose name contains `cuda` or `rocm` |
 
 ---
 
@@ -608,3 +608,4 @@ epoch sequence is not contiguous.
 | 2026-11-29 | Plan v1.6 — adherence models trained/exported/wired (DPI-Watch + Taylor), NSCLC-Radiomics cohort acquired and the survival model built (DeepSurv + Cox PH, 5-fold CV), FHIR observations for the three new modalities, CT quantitative corpus rebuilt on all 1228 TotalSegmentator subjects | *(W6 commit)* |
 | 2026-11-29 | Plan v1.7 — the CT quantitative model finished its 100-epoch run (val tissue Dice 0.833) and was exported; the NSCLC survival model was finalised and exported (**CV C-index 0.592 ± 0.042** after fixing the missing-age handling and dropping to the seven established prognostic factors); a volume-level validation exposed the CT model's over-segmentation (lung-centred patches only) → the corpus rebuild with negative patches is now W3-14 | *(W6 commit)* |
 | 2026-11-29 | Plan v1.8 — W7 integration: the five clinical workstations got their UI panels (with the clinical input forms), `stethos-batch` runs any modality over a folder of studies, `MODEL_CARDS.md` is generated from the shipped weights, and the front end compiles and builds clean | *(W7 commit)* |
+| 2026-11-29 | Plan v1.9 — W8 documentation: the README was rewritten (what is validated and what is not, the quickstart, the batch CLI), `docs/TROUBLESHOOTING.md` documents the nine real failure modes, the one-line installer now resolves its asset through the GitHub Releases API (**no HuggingFace link is left in the repository**) and the release job stops the three Linux variants from overwriting each other's installers | *(W8 commit)* |

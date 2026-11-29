@@ -1,106 +1,194 @@
-# stethos
+# Stethos
 
-local multimodal respiratory ml workstation. desktop app (tauri + rust) with bundled python sidecar for inference.
+A local, offline pulmonology workstation. Tauri desktop app (Rust) with a
+bundled Python sidecar for inference. Every model runs on the machine it is
+installed on — no account, no API key, no network call at inference time.
 
-## quick install
+> **Not a medical device.** Stethos is a research and teaching tool. The
+> models that carry a clinical validation state their measured performance in
+> [`MODEL_CARDS.md`](MODEL_CARDS.md); the ones that do not say so plainly.
 
-```bash
-# one-liner (linux)
-curl -fsSL https://raw.githubusercontent.com/RajdeepSaiPutta/stethos/main/install.sh | bash
+## What is inside
 
-# or download from GitHub Releases
-# https://github.com/RajdeepSaiPutta/stethos/releases
-```
+### The five clinical workstations (trained in-house on public data)
 
-## what's inside
+| workstation | what it does | data | validated |
+|---|---|---|---|
+| **CT quantification** | lung volume, LAV %, ground-glass %, mean HU from a whole CT | TotalSegmentator v2.0.1 (1228 CTs) | yes — volume-level validation against the expert masks |
+| **CT emphysema** | emphysema pattern (normal / centrilobular / panlobular / paraseptal) and severity | Computed Tomography Emphysema Database, Copenhagen | yes — val macro-F1 0.764 |
+| **Sleep staging** | AASM five-stage staging from a PSG epoch or a whole night | Sleep-EDF Expanded (Sleep Cassette), PhysioNet | yes — val macro-F1 0.792, κ 0.842 |
+| **Inhaler adherence** | doses detected vs doses taken, inhalation technique, peak flow | DPI-Watch (Zenodo 15221786) + Taylor et al. (Zenodo 5016951) | yes — test-subject macro-F1 1.00 |
+| **Survival prognosis** | risk score and 1/2/5-year survival for non-small-cell lung cancer | TCIA NSCLC-Radiomics (Lung1), 422 patients | yes — cross-validated C-index 0.592 ± 0.042 |
 
-| component | description |
-|-----------|-------------|
-| **breath sounds** | cnn classifier (normal / crackle / wheeze / both) |
-| **chest x-ray** | densenet121 classifier (14 pathologies) + mobilenetv3 u-net segmenter (lungs, heart, trachea) |
-| **spirometry** | pattern classifier (normal / obstructive / restrictive / mixed) |
-| **fusion** | combines all three modalities |
-| **3d lung viewer** | volumetric rendering + mpr quad view + segmentation-driven lung meshes |
+### The three original modalities (shipped, synthetic training data)
 
-## download (cpu installers)
+| modality | what it does | validated |
+|---|---|---|
+| **Breath sounds** | 12-class lung-sound classifier | **no** — trained on synthetic sounds |
+| **Chest X-ray** | 14-pathology DenseNet121 + MobileNetV3 U-Net segmenter (lungs, heart, trachea) | **no** — trained on synthetic radiographs |
+| **Spirometry** | obstruction pattern and GOLD stage | **no** — trained on synthetic flow-volume curves |
+| **Fusion** | cross-attention fusion of breath + X-ray + spirometry into one risk level | **no** — trained on synthetic combinations |
 
-| package | size | distro |
-|---------|------|--------|
-| `Stethos_0.1.0_amd64.deb` | 960 MB | debian/ubuntu/mint |
-| `Stethos-0.1.0-1.x86_64.rpm` | 960 MB | fedora/rhel/opensuse |
-| `Stethos_0.1.0_amd64.AppImage` | 566 MB | any linux (portable) |
-| `Stethos-0.1.0-1-x86_64.pkg.tar.zst` | 470 MB | arch/manjaro |
-| `Stethos_0.1.0_x64.msi` | ~1 GB | windows 10/11 |
-| `Stethos_0.1.0_x64-setup.exe` | ~1 GB | windows 10/11 (NSIS) |
-| `Stethos_0.1.0_aarch64.dmg` | ~1 GB | macOS 11+ (Apple Silicon) |
+The five clinical workstations are the models with a real cohort behind them.
+The four legacy models exercise the pipeline; their cards say so.
 
-all on GitHub Releases: **https://github.com/RajdeepSaiPutta/stethos/releases**
+### The 3D viewer
 
-cuda sidecar (3.0 GB) not packaged — run `python/dist-cuda/stethos-sidecar` standalone + dev binary.
-
-## test data
-
-realistic synthetic datasets (included in `test-data/`):
-
-- `breath/` — 39 wav files, 13 conditions
-- `cxr/` — 32 png images, 16 pathologies  
-- `spirometry/` — 32 patients × 4 visits, csv + json
-
-## 3d viewer features
-
-- **quad mpr**: axial / sagittal / coronal / 3d volume
+- **quad MPR**: axial / sagittal / coronal / 3D volume
 - **volume rendering**: 72 additive slices, window/level presets (lung, mediastinum, bone, soft tissue)
-- **lung meshes**: built from segmentation mask (distance transform → bulge heightfield → alpha-mapped surface)
+- **lung meshes**: built from the segmentation mask (distance transform → bulge heightfield → alpha-mapped surface)
 - **render modes**: surface, wireframe, points, volume, **lungs** (anatomical lobes)
-- **measurements**: distance (mm), angle (°), roi
+- **measurements**: distance (mm), angle (°), ROI
 - **colormaps**: radiograph, bone, thermal, hot-iron, mammography, inverted
 
-## build from source
+## Install
+
+### Linux
 
 ```bash
-# prerequisites: rust, node, python 3.11+, cuda 12 (optional)
+curl -fsSL https://raw.githubusercontent.com/RajdeepSaiPutta/stethos/main/install.sh | bash
+```
+
+or download the package for your distribution from
+[GitHub Releases](https://github.com/RajdeepSaiPutta/stethos/releases).
+
+### Windows and macOS
+
+Download the installer from
+[GitHub Releases](https://github.com/RajdeepSaiPutta/stethos/releases):
+
+| platform | packages | GPU |
+|---|---|---|
+| Linux x64 | `.deb`, `.rpm`, `.AppImage` | CPU, CUDA and ROCm variants |
+| Windows x64 | `.msi`, `-setup.exe` (NSIS) | CPU |
+| macOS arm64 | `.app`, `.dmg` | CPU (Apple Silicon) |
+
+Windows CUDA and Windows ROCm are **not** built: there is no CUDA toolkit on
+the Windows runners, and AMD publishes no ROCm wheels for Windows. The
+Windows build runs on the CPU, which is what the sidecar falls back to
+anyway.
+
+## Quickstart
+
+1. **Install** the package and start Stethos.
+2. **Create a patient** in the sidebar — the id, age and sex are used by the
+   survival model and by the report.
+3. **Drop a study** on the panel of its modality, or press *analyze* and
+   pick a file. Accepted formats are listed on each panel.
+4. **Read the result.** Every panel states what the number means and what it
+   does not mean. The CT quantitative panel, for example, says that LAV % is
+   the volume fraction of the lung below −950 HU.
+5. **Export** the report as a clinical PDF, a **FHIR bundle**, a DICOM SR or
+   raw JSON from the *Report* view.
+
+Nothing is uploaded. The session lives in the local profile; the models are
+files inside the installer.
+
+## Command line — unattended runs
+
+`stethos-batch` runs one modality over a folder of studies without the GUI:
+
+```bash
+python scripts/stethos_batch.py \
+    --input-dir  /data/studies \
+    --output-dir runs/batch/ct_quant \
+    --modality   ct_quant \
+    --format     both          # json | fhir | both
+```
+
+It writes one JSON per study, a `summary.csv` with the headline numbers, a
+`summary.json` with the run summary, and — with `--format fhir` — a FHIR
+bundle per study.
+
+```bash
+# the survival model needs the clinical information
+python scripts/stethos_batch.py \
+    --input-dir /data/ct --output-dir runs/batch/prognosis \
+    --modality prognostication \
+    --options '{"age": 68, "gender": "male", "stage": "III"}'
+
+# the inhaler model needs the microphone gain of the device
+python scripts/stethos_batch.py \
+    --input-dir /data/inhaler --output-dir runs/batch/adherence \
+    --modality adherence --options '{"calibration": 1.0}'
+```
+
+Useful flags: `--limit N`, `--pattern '*.nii.gz'`, `--device cpu|cuda`,
+`--patient-id PAT-001`.
+
+## Build from source
+
+```bash
 git clone https://github.com/RajdeepSaiPutta/stethos
 cd stethos
 
-# cpu sidecar
-cd python && pip install -r requirements-sidecar.txt --extra-index-url https://download.pytorch.org/whl/cpu
+# prerequisites: rust, node 20, python 3.12
+
+# the CPU sidecar
+cd python && pip install -r requirements-sidecar-base.txt \
+    --extra-index-url https://download.pytorch.org/whl/cpu
 pyinstaller --clean -y sidecar.spec
 cp dist/stethos-sidecar ../src-tauri/binaries/
 
-# app
+# the app
 npm ci && npm run build
 cd src-tauri && cargo build --release
 # or: cargo tauri build --bundles deb,appimage,rpm
 ```
 
-## project structure
+The GPU sidecars use `requirements-sidecar-cuda.txt` and
+`requirements-sidecar-rocm.txt` instead. ONNX Runtime loads the CUDA and
+ROCm providers lazily, so the sidecar keeps the GPU below 10 GB even with
+every model installed.
+
+### Training a model in-house
+
+```bash
+# prepare the corpus (the scripts download the public data themselves)
+python scripts/prepare_ct_quant.py --negative-patches-per-volume 3
+
+# train — checkpoints every epoch, resumes from latest.pt after a kill -9
+bash scripts/train_continuous.sh ct_quant
+
+# export to ONNX and check the parity with PyTorch
+cd python && python3 -m plugins.ct_quant.export
+```
+
+Every run writes an atomic checkpoint per epoch, a CSV and a JSONL log and a
+TensorBoard trace. `scripts/verify_resume.sh <model>` proves that a
+`kill -9` in the middle of a run loses nothing.
+
+## Troubleshooting
+
+See [`docs/TROUBLESHOOTING.md`](docs/TROUBLESHOOTING.md) — it covers the
+VRAM budget, CUDA and ROCm detection, a sidecar that will not start and the
+"model not registered" cases.
+
+## Project structure
 
 ```
-├── src/                    # tauri frontend (react + typescript + three.js)
+├── src/                       # tauri frontend (react + typescript + three.js)
 │   ├── components/
-│   │   ├── Xray3DViewer.tsx    # 3d mpr + volume + lung meshes
-│   │   ├── ModalityPanel.tsx   # per-modality results + 3d toggle
-│   │   └── ...
-├── src-tauri/              # rust backend + tauri config
-│   ├── src/
-│   │   ├── main.rs           # commands, sidecar management
-│   │   └── sidecar_manager.rs
-│   └── tauri.conf.json
-├── python/                 # fastapi sidecar
-│   ├── api/main.py         # endpoints: /health, /inference, /fusion, /device
-│   ├── plugins/
-│   │   ├── cxr.py          # classification + segmentation (returns mask)
-│   │   ├── breath.py
-│   │   ├── spirometry.py
-│   │   └── fusion.py
-│   ├── make_realistic_*.py # test data generators
-│   └── dist-cpu/           # cpu sidecar binary
-├── test-data/              # sample inputs (git)
-├── install.sh              # universal one-line installer
-└── scripts/                # installer builders
+│   │   ├── ModalityPanel.tsx     # the drop zone and the result of one modality
+│   │   ├── ClinicalResults.tsx   # the five clinical workstations
+│   │   ├── ClinicalOptions.tsx   # the clinical input forms
+│   │   └── Xray3DViewer.tsx      # 3d mpr + volume + lung meshes
+├── src-tauri/                 # rust backend + tauri config
+├── python/                    # fastapi sidecar
+│   ├── api/main.py            # /health, /inference, /fusion, /models, /export
+│   ├── plugins/               # one package per modality
+│   │   ├── base/              # checkpointing, trainer, memmap dataset, ONNX export
+│   │   ├── ct_quant/  ct_emphysema/  sleep_staging/
+│   │   └── adherence/  prognostication/
+│   └── models/                # the shipped weights + metadata sidecars
+├── scripts/                   # data acquisition, corpus builders, training, batch CLI
+├── test-data/                 # sample inputs
+├── MODEL_CARDS.md             # generated from the shipped weights
+├── IMPLEMENTATION_PLAN.md     # the plan and its progress
+└── install.sh                 # universal one-line installer
 ```
 
-## citation
+## Citation
 
 ```
 @software{stethos,
@@ -110,3 +198,6 @@ cd src-tauri && cargo build --release
   url = {https://github.com/RajdeepSaiPutta/stethos}
 }
 ```
+
+The datasets and the papers behind every model are cited in its card in
+[`MODEL_CARDS.md`](MODEL_CARDS.md).

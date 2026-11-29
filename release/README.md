@@ -4,10 +4,8 @@ ready-to-run installers for **linux**, **windows** and **macos**. each one is a 
 
 ## download
 
-- **github releases (cpu, all platforms):**
-  <https://github.com/RajdeepSaiPutta/stethos/releases/tag/v0.1.0>
-- **hugging face (cpu + cuda linux):**
-  <https://huggingface.co/rajdeepp11/stethos>
+- **github releases (all platforms and all GPU variants):**
+  <https://github.com/RajdeepSaiPutta/stethos/releases>
 
 the binaries are also in the folders below on a machine that built them.
 
@@ -16,8 +14,10 @@ release/
 ├── linux/            cpu  .deb  .rpm  .AppImage  .pkg.tar.zst  (+ install-linux.sh)
 ├── windows/          cpu  .exe (nsis)  .msi
 ├── macos/            cpu  .dmg
-└── cuda/
-    └── linux/        cuda .deb  .rpm  .AppImage  .pkg.tar.zst
+├── cuda/
+│   └── linux/        cuda .deb  .rpm  .AppImage  .pkg.tar.zst
+└── rocm/
+    └── linux/        rocm .deb  .rpm  .AppImage  .pkg.tar.zst
 ```
 
 every platform folder gets a `SHA256SUMS.txt` next to the installers. verify with:
@@ -34,8 +34,11 @@ certutil -hashfile <file> SHA256   # windows
 | --- | --- | --- | --- |
 | **cpu** | linux, windows, macos | ~330–500 mb | runs everywhere. macos uses metal (mps) on apple silicon automatically. |
 | **cuda** | linux x64 | ~2.9–3.1 gb | runs every model on an nvidia gpu. requires a cuda 13 capable driver (580 or newer). |
+| **rocm** | linux x64 | ~2.5–2.8 gb | runs every model on an amd gpu through the ROCm execution provider of onnx runtime. |
 
-the cpu and cuda linux packages have the same filenames, so install **one or the other**, not both. if you don't have an nvidia gpu, use the cpu build.
+the linux packages of the three builds have the same names, so install **one
+or the other**, not both. if you don't have an nvidia or amd gpu, use the cpu
+build.
 
 ## install
 
@@ -65,6 +68,7 @@ open `Stethos_<version>_aarch64.dmg` (apple silicon), drag stethos into **applic
 stethos uses the gpu automatically when one is available and falls back to cpu otherwise. the installer bundles the inference engine that matches its build:
 
 - **cuda build** (linux x64): ships the cuda runtime and nvidia kernels, so `/health` reports `"device": "cuda"`. these packages are ~2.9–3.1 gb.
+- **rocm build** (linux x64): ships the ROCm runtime libraries (hip, miopen, rocm-smi, roctracer), so onnx runtime can register its `ROCMExecutionProvider`. these packages are ~2.5–2.8 gb.
 - **cpu build** (linux, windows, macos): ~330–500 mb. on apple silicon pytorch enables metal (mps) automatically; elsewhere it runs on cpu.
 
 to check what an installed build picked, open the app and look at the status bar (bottom right: `gpu name · memory` or `cpu`), or run:
@@ -94,7 +98,7 @@ the arch package is built from the same artifacts:
 
 ### why the binaries are not committed to git
 
-github rejects tracked files over 100 mb and the cuda installers are ~3 gb, so installer binaries are excluded from the repository (see `.gitignore`). the cpu set is produced by `.github/workflows/build-installers.yml` and attached to the github **releases** page, which allows assets up to 2 gb each. the full set (cpu + cuda linux) is mirrored to hugging face, which allows larger files. the local `release/` folders on a build machine still contain the real files.
+github rejects tracked files over 100 mb and the gpu installers are ~3 gb, so installer binaries are excluded from the repository (see `.gitignore`). the full set is produced by `.github/workflows/build-installers.yml` and attached to the github **releases** page, which allows assets up to 2 gb each. the local `release/` folders on a build machine still contain the real files.
 
 ## platform notes
 
