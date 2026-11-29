@@ -854,7 +854,7 @@ export function App() {
               modality="spirometry"
               icon={Activity}
               title="Spirometry Analysis"
-              description="Flow-volume data → pattern classification, GOLD staging, trajectory."
+              description="Flow-volume data → the measured values, the pattern and the GOLD stage."
               result={modalityResults.spirometry}
               patientContext={patientContext}
               onRun={handleFileSelect}

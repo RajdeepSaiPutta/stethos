@@ -195,14 +195,17 @@ class SpirometryPlugin(ModalityPlugin):
             display_name="Spirometry Analysis",
             version="1.0.0",
             description=(
-                "Pulmonary function test interpretation: obstructive/restrictive "
-                "pattern, GOLD/GLI staging, longitudinal trajectory"
+                "Pulmonary function test interpretation: the measured values "
+                "of the spirometer, the obstructive/restrictive pattern and "
+                "the GOLD stage"
             ),
             input_types=["application/json", "text/csv"],
             output_types=["application/json"],
             gpu_memory_mb=64,
             supported_devices=["cuda", "rocm", "cpu"],
-            tags=["pulmonology", "spirometry", "pft", "gold", "gli"],
+            # No "gli": the plugin stages with the GOLD rule (the measured
+            # FEV1 against the predicted one), not with the GLI z-scores.
+            tags=["pulmonology", "spirometry", "pft", "gold"],
         )
 
     def load_model(self, device: Any = None) -> None:
