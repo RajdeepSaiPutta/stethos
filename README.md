@@ -53,12 +53,19 @@ it **conducts the test**:
 
 The panel shows the **measured** values ("measured at the spirometer") and
 the estimate of the model ("the model's estimate (not measured)") in two
-separate blocks, so the two can never be mistaken for one another.
+separate blocks, so the two can never be mistaken for one another. Every
+value carries its unit (FVC in litres, the flows in litres per second) and
+FEV₁/FVC is shown as the **percentage** the ATS/ERS standard reports it as.
+The model's estimate is only shown for the parameters that were actually
+measured — it estimates eleven of them, and the ones nobody measured are
+not estimates of anything the patient has.
 
 The **numbers are measured**; the obstruction pattern and the GOLD stage
 come from a model that was trained on synthetic traces and is **not
 clinically validated** — the app says so on the screen and in the
-exported record.
+exported record. The exported report follows the same rule: the PDF, the
+DICOM SR and the FHIR bundle carry the measured values, and the FHIR
+Observations never carry the estimate of the model.
 
 ### The 3D viewer
 

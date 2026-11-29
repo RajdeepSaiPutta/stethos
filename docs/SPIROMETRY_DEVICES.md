@@ -153,12 +153,29 @@ The best maneuver is the accepted one with the largest FVC.
 The **numbers are measured**: FVC, FEV₁, FEV₁/FVC, PEF, FEF₂₅, FEF₅₀,
 FEF₇₅, FEF₂₅₋₇₅, PIF and FIVC come out of the flow signal.
 
+Every one of them is shown **with its unit** — FVC in litres, the flows in
+litres per second, and FEV₁/FVC as the **percentage** the ATS/ERS standard
+reports it as (a measured 0.67 is shown as *67 %*).
+
 The **obstruction pattern, the GOLD stage and the predicted values** come
 from the spirometry model — and that model was trained on *synthetic*
 pulmonary function traces. It is **not clinically validated**. The app
 says so on the screen and in the exported record, and the result carries
 a `clinical_note` that says the same thing. Read the measured values and
 the loop, and interpret them yourself.
+
+The model's estimate is only shown for the parameters that were actually
+**measured**. The regression head estimates every parameter it knows —
+eleven of them — and the ones nobody measured are not estimates of
+anything the patient has: a maximum voluntary ventilation of 92 L/s is a
+number the model made up. The panel says how many of them it left out.
+
+The exported report follows the same rule. The PDF, the DICOM SR and the
+FHIR bundle carry the **measured** values with their units; the estimate
+of the model is either absent or labelled *"the model's estimate (not
+measured)"*; and the FHIR Observations carry the measured values only,
+because an Observation with a LOINC code for FVC states the value as a
+measurement of that patient.
 
 ---
 
