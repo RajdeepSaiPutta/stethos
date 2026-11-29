@@ -77,19 +77,28 @@ jobs:
           rm -rf ~/Library/Developer/Xcode/DerivedData || true
           rm -rf ~/Library/Caches/Homebrew || true
           rm -rf ~/Library/Developer/CoreSimulator/Caches || true
-          df -h / | tail -1
+          df -h /System/Volumes/Data | tail -1
 
       # The runner has ~14 GB of free disk. The AppImage bundling stages a
       # second copy of the sidecar, so a build that starts with less than
       # this fails inside linuxdeploy with no useful error. The check
       # happens BEFORE anything is downloaded.
+      #
+      # The measurement has to be portable: BSD `df` (macOS) does not know
+      # `--output`, and on macOS the root volume is the sealed system
+      # volume - the space a build may use is on the data volume.
       - name: Check the disk budget
         shell: bash
         run: |
-          FREE_MB=$(df -m --output=avail / | tail -1 | tr -dc '0-9')
-          echo "free disk: ${FREE_MB} MB"
-          REQUIRED_MB=9000
-          if [ "$FREE_MB" -lt "$REQUIRED_MB" ]; then
+          if [ "${{ matrix.platform }}" = "macos" ]; then
+            TARGET=/System/Volumes/Data
+          else
+            TARGET=/
+          fi
+          FREE_MB=$(df -m "$TARGET" | awk 'NR==2 {gsub(/[^0-9]/,"",$4); print $4}')
+          echo "free disk on ${TARGET}: ${FREE_MB} MB"
+          REQUIRED_MB=${{ matrix.platform == 'linux' && '9000' || '5000' }}
+          if [ -z "$FREE_MB" ] || [ "$FREE_MB" -lt "$REQUIRED_MB" ]; then
             echo "::error::only ${FREE_MB} MB free on the runner, ${REQUIRED_MB} MB are needed."
             echo "::error::the sidecar, the Tauri bundle and the installer all stage a copy."
             exit 1
@@ -213,10 +222,15 @@ jobs:
       - name: Check the disk budget before the installers
         shell: bash
         run: |
-          FREE_MB=$(df -m --output=avail / | tail -1 | tr -dc '0-9')
-          echo "free disk: ${FREE_MB} MB"
-          REQUIRED_MB=6000
-          if [ "$FREE_MB" -lt "$REQUIRED_MB" ]; then
+          if [ "${{ matrix.platform }}" = "macos" ]; then
+            TARGET=/System/Volumes/Data
+          else
+            TARGET=/
+          fi
+          FREE_MB=$(df -m "$TARGET" | awk 'NR==2 {gsub(/[^0-9]/,"",$4); print $4}')
+          echo "free disk on ${TARGET}: ${FREE_MB} MB"
+          REQUIRED_MB=${{ matrix.platform == 'linux' && '6000' || '4000' }}
+          if [ -z "$FREE_MB" ] || [ "$FREE_MB" -lt "$REQUIRED_MB" ]; then
             echo "::error::only ${FREE_MB} MB free after the sidecar build, ${REQUIRED_MB} MB are needed for the installers."
             exit 1
           fi
