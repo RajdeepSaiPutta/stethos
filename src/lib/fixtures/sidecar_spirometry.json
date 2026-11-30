@@ -1,0 +1,67 @@
+{
+  "_comment": "A real answer of the sidecar, captured for the contract between the app and the sidecar (W2-14). The Python test asserts that the live sidecar answers with the same keys; the TypeScript test reads this file and runs it through the code of the app. Nothing in here is made up: it is what the sidecar answered for the spirometry record below.",
+  "_input": {
+    "modality": "spirometry",
+    "data": {
+      "parameters": {
+        "FVC": 2.9,
+        "FEV1": 1.7,
+        "PEF": 8.5
+      }
+    }
+  },
+  "modality": "spirometry",
+  "success": true,
+  "results": {
+    "pattern": "Restrictive",
+    "pattern_probabilities": {
+      "Normal": 0.012301916903703759,
+      "Obstructive": 0.007826039523602672,
+      "Restrictive": 0.9194826132261326,
+      "Mixed": 0.060389430346560836
+    },
+    "gold_stage": null,
+    "predicted_values": {
+      "FVC": 2.7569651662790164,
+      "FEV1": 1.827336640717082,
+      "FEV1_FVC": 0.7519393027950061,
+      "FEF25_75": 2.6404724946536557,
+      "PEF": 6.247136959492309,
+      "FIVC": 2.744287604317165,
+      "FIF50": 3.5422140600260583,
+      "MVV": 88.441676705296,
+      "TLC": 4.686513763441681,
+      "RV": 1.2205617346105821,
+      "DLCO": 17.224020231159855
+    },
+    "measured_values": {
+      "FVC": 2.9000000953674316,
+      "FEV1": 1.7000000476837158,
+      "FEV1_FVC": 0.5862069129943848,
+      "PEF": 8.5
+    },
+    "trend": "stable",
+    "fev1_fvc_ratio": 0.5862069129943848,
+    "clinical_note": "The pattern and the predicted values come from a model that was trained on synthetic pulmonary function traces. It is not clinically validated: use the measured values and the flow-volume loop, and interpret them yourself."
+  },
+  "metadata": {
+    "model": "spirometry_v1",
+    "parameters": [
+      "FVC",
+      "FEV1",
+      "FEV1_FVC",
+      "FEF25_75",
+      "PEF",
+      "FIVC",
+      "FIF50",
+      "MVV",
+      "TLC",
+      "RV",
+      "DLCO"
+    ],
+    "clinical_validation": "none - synthetic training data"
+  },
+  "error": null,
+  "inference_time_ms": 1.8503665924072266,
+  "gpu_memory_used_mb": 0.0
+}
