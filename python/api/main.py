@@ -22,7 +22,11 @@ from plugins.base.model_manager import ModelManager
 from plugins.breath import register_breath_plugin
 from plugins.cxr import register_cxr_plugin
 from plugins.spirometry import register_spirometry_plugin
-from plugins.spirometry.device import CaptureSettings, SpirometerCapture
+from plugins.spirometry.device import (
+    CaptureSettings,
+    SpirometerCapture,
+    probe_device,
+)
 from plugins.fusion import register_fusion_plugin
 from plugins.fhir_export import export_fhir_from_stethos
 from plugins.uncertainty import create_breath_uq, create_cxr_uq, create_spirometry_uq
@@ -446,17 +450,59 @@ SPIROMETER_CAPTURE: Optional["SpirometerCapture"] = None
 class SpirometerStartRequest(BaseModel):
     port: str = "demo"
     baud: int = 9600
-    column: int = 0
+    #: The index of the flow in the line.  ``None`` means "guess": a
+    #: line with one number is the flow, a line with two numbers is the
+    #: timestamp and the flow.  It has to be optional - the front end
+    #: sends ``null`` when the technician did not set a column, and a
+    #: request that answered "422" for that would have made the device
+    #: path unusable with the default settings.
+    column: Optional[int] = None
     pattern: Optional[str] = None
     scale: float = 1.0
     sample_rate: float = 100.0
     label: str = ""
 
 
+class SpirometerProbeRequest(BaseModel):
+    """The settings of the device check."""
+
+    port: str = "demo"
+    baud: int = 9600
+    column: Optional[int] = None
+    pattern: Optional[str] = None
+    scale: float = 1.0
+    sample_rate: float = 100.0
+    seconds: float = 3.0
+
+
 @app.get("/spirometry/ports")
 async def spirometry_ports():
     """The serial ports of this machine, plus the synthetic test signal."""
     return {"ports": SpirometerCapture.list_ports()}
+
+
+@app.post("/spirometry/probe")
+async def spirometry_probe(request: SpirometerProbeRequest):
+    """Read the device for a few seconds and report what it sent.
+
+    The technician checks the device before the patient blows into it:
+    the answer says how many lines arrived, how many of them carried a
+    flow and what the lines looked like, so the flow column, the unit
+    factor and the baud rate can be set from what the device really
+    sends.  Nothing is analysed and nothing is stored.
+    """
+    settings = CaptureSettings(
+        port=request.port,
+        baud=request.baud,
+        column=request.column,
+        pattern=request.pattern,
+        scale=request.scale,
+        sample_rate=request.sample_rate,
+    )
+    try:
+        return probe_device(settings, seconds=request.seconds)
+    except Exception as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
 
 
 @app.post("/spirometry/start")

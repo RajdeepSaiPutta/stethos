@@ -125,6 +125,39 @@ async fn spirometry_ports() -> Result<serde_json::Value, String> {
     Ok(json)
 }
 
+/// Check a spirometer before the patient blows into it.
+///
+/// The sidecar opens the port, reads a few seconds and reports what the
+/// device sent: how many lines arrived, how many of them carried a flow
+/// and what the lines looked like.  The technician sets the flow column,
+/// the unit factor and the baud rate from that, and not from a guess at
+/// the bedside.
+#[command]
+async fn spirometry_probe(
+    settings: serde_json::Value,
+    seconds: Option<f64>,
+) -> Result<serde_json::Value, String> {
+    let client = reqwest::Client::new();
+    let mut payload = settings;
+    if let Some(seconds) = seconds {
+        if let Some(object) = payload.as_object_mut() {
+            object.insert("seconds".to_string(), serde_json::json!(seconds));
+        }
+    }
+    let resp = client
+        .post("http://127.0.0.1:8765/spirometry/probe")
+        .json(&payload)
+        .timeout(std::time::Duration::from_secs(30))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    let json: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
+    if let Some(detail) = json.get("detail").and_then(|value| value.as_str()) {
+        return Err(detail.to_string());
+    }
+    Ok(json)
+}
+
 /// Start reading a spirometer.
 #[command]
 async fn spirometry_start(settings: serde_json::Value) -> Result<serde_json::Value, String> {
@@ -382,6 +415,7 @@ fn main() {
             set_device,
             download_model,
             spirometry_ports,
+            spirometry_probe,
             spirometry_start,
             spirometry_stream,
             spirometry_stop,

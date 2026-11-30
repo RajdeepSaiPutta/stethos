@@ -25,6 +25,8 @@ import {
 } from '../lib/device/flowSource.ts'
 import { DEMO_PORT } from '../lib/device/deviceConstants.ts'
 import { spirometryValue } from '../lib/format.ts'
+import { SpirometryBalloon } from './SpirometryBalloon.tsx'
+import type { DeviceProbe } from '../lib/device/sidecar.ts'
 
 type Mode = 'device' | 'demo' | 'replay'
 
@@ -69,6 +71,12 @@ export function SpirometrySession({
   const [sampleCount, setSampleCount] = useState(0)
   const [showSettings, setShowSettings] = useState(false)
   const [replayLabel, setReplayLabel] = useState<string | null>(null)
+  const [probe, setProbe] = useState<DeviceProbe | null>(null)
+  const [probing, setProbing] = useState(false)
+  // A port that the machine does not list can still be typed in: some
+  // serial ports are not enumerated, and a technician who knows the
+  // path of the port should not be told that the device does not exist.
+  const [typedPort, setTypedPort] = useState('')
 
   const samplesRef = useRef<FlowSample[]>([])
   const sourceRef = useRef<FlowSource | null>(null)
@@ -138,6 +146,17 @@ export function SpirometrySession({
     [analyse],
   )
 
+  /**
+   * The settings the device is read with.
+   *
+   * The port that was typed in wins over the one that was picked from
+   * the list.
+   */
+  const deviceSettings = useMemo<CaptureSettings>(
+    () => ({ ...settings, port: typedPort.trim() || settings.port }),
+    [settings, typedPort],
+  )
+
   const start = useCallback(async () => {
     setError(null)
     samplesRef.current = []
@@ -149,7 +168,9 @@ export function SpirometrySession({
 
     const handlers = {
       onSample,
-      onStatus: (value: string) => setStatus(value.startsWith('running') ? 'running' : 'stopped'),
+      onStatus: (value: string) =>
+        // "connecting" is not "stopped": the capture is being opened.
+        setStatus(value === 'stopped' ? 'stopped' : 'running'),
       onError: (message: string) => setError(message),
       onEnd: () => {
         analyse(true)
@@ -163,7 +184,7 @@ export function SpirometrySession({
         source = createDemoSource(handlers, { rate: settings.sample_rate })
       } else if (mode === 'device') {
         const { createDeviceSource } = await import('../lib/device/sidecar.ts')
-        source = createDeviceSource(settings, handlers)
+        source = createDeviceSource(deviceSettings, handlers)
       } else {
         throw new Error('choose a recorded file first')
       }
@@ -174,13 +195,34 @@ export function SpirometrySession({
       setStatus('stopped')
       setError(cause instanceof Error ? cause.message : String(cause))
     }
-  }, [analyse, mode, onSample, settings])
+  }, [analyse, deviceSettings, mode, onSample])
 
   const stop = useCallback(async () => {
     await stopSource()
     analyse(true)
     setStatus('stopped')
   }, [analyse, stopSource])
+
+  /**
+   * Check the device before the patient blows into it.
+   *
+   * The port is opened for a few seconds and the answer says what the
+   * device sent.  The flow column, the unit factor and the baud rate
+   * are then set from what the device really sends, and not from a
+   * guess at the bedside.
+   */
+  const checkDevice = useCallback(async () => {
+    setProbing(true)
+    setProbe(null)
+    try {
+      const { probeSpirometer } = await import('../lib/device/sidecar.ts')
+      setProbe(await probeSpirometer(deviceSettings, 3))
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause))
+    } finally {
+      setProbing(false)
+    }
+  }, [deviceSettings])
 
   const playFile = useCallback(
     async (file: File) => {
@@ -236,10 +278,10 @@ export function SpirometrySession({
     onSave(
       buildSpirometryRecord(summary, patient ?? {}, {
         source: mode,
-        device: mode === 'device' ? settings.port : null,
+        device: mode === 'device' ? deviceSettings.port : null,
       }),
     )
-  }, [mode, onSave, patient, settings.port, summary])
+  }, [deviceSettings.port, mode, onSave, patient, summary])
 
   const coaching = useMemo(
     () =>
@@ -258,6 +300,12 @@ export function SpirometrySession({
       return next
     })
   }
+
+  // The balloon is filled from the measured volume of the effort that
+  // is running - and from nothing else.
+  const balloonVolume = live.volumes.length
+    ? live.volumes[live.volumes.length - 1]
+    : 0
 
   // -- the view -----------------------------------------------------------
 
@@ -329,12 +377,27 @@ export function SpirometrySession({
                   </option>
                 ))}
               </select>
+              <input
+                aria-label="The port of the spirometer, if it is not listed"
+                value={typedPort}
+                placeholder="/dev/ttyUSB0"
+                onChange={(event) => setTypedPort(event.target.value)}
+                className="input-field text-[11px] py-1 w-[150px] font-mono"
+                title="Not every serial port is listed. Type the path of the port of the spirometer."
+              />
               <button
                 onClick={() => setShowSettings((value) => !value)}
                 className="btn-ghost text-[11px]"
                 aria-expanded={showSettings}
               >
                 Device settings
+              </button>
+              <button
+                onClick={() => void checkDevice()}
+                disabled={probing}
+                className="btn-secondary text-[11px]"
+              >
+                {probing ? 'Reading the device…' : 'Check the device'}
               </button>
             </>
           )}
@@ -376,6 +439,35 @@ export function SpirometrySession({
             </button>
           )}
         </div>
+
+        {mode === 'device' && probe && (
+          <div className="p-3 border-b border-[var(--border-soft)]">
+            <h3 className="text-[11px] font-medium text-[var(--text-muted)] uppercase tracking-wide mb-1.5">
+              What the device sent
+            </h3>
+            <p className="text-[11.5px] text-[var(--text)]">{probe.message}</p>
+            <p className="text-[11px] text-[var(--text-faint)] mt-1 font-mono">
+              {probe.port} · {probe.baud} baud · {probe.lines} lines · {probe.parsed} with a
+              flow · {probe.rejected} skipped
+            </p>
+            {probe.raw.length > 0 && (
+              <pre className="mt-2 p-2 text-[10.5px] font-mono text-[var(--text-muted)] overflow-x-auto"
+                style={{ background: 'var(--inset)', borderRadius: 3 }}
+              >
+                {probe.raw.slice(0, 8).join('\n')}
+              </pre>
+            )}
+            {probe.samples.length > 0 && (
+              <p className="text-[11px] text-[var(--text-faint)] mt-1.5 font-mono">
+                read as:{' '}
+                {probe.samples
+                  .slice(0, 4)
+                  .map((sample) => `${sample.flow.toFixed(2)} L/s`)
+                  .join(' · ')}
+              </p>
+            )}
+          </div>
+        )}
 
         {showSettings && mode === 'device' && (
           <div className="p-3 border-b border-[var(--border-soft)] grid grid-cols-2 md:grid-cols-4 gap-3">
@@ -462,6 +554,25 @@ export function SpirometrySession({
                 </span>
               </div>
               <LoopChart shape={live} />
+            </div>
+
+            <div className="panel-inset p-3">
+              <div className="flex items-baseline justify-between mb-2">
+                <h3 className="text-[11px] font-medium text-[var(--text-muted)] uppercase tracking-wide">
+                  The balloon
+                </h3>
+                <span className="text-[11px] font-mono text-[var(--text-faint)]">
+                  the air the patient expired
+                </span>
+              </div>
+              <SpirometryBalloon
+                volumeL={balloonVolume}
+                caption={
+                  running
+                    ? 'It fills while the patient blows and holds the volume of the last effort.'
+                    : 'It holds the volume of the last effort.'
+                }
+              />
             </div>
 
             <div

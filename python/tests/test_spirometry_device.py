@@ -18,6 +18,7 @@ from plugins.spirometry.device import (  # noqa: E402
     SpirometerCapture,
     _demo_signal,
     parse_sample,
+    probe_device,
 )
 from plugins.spirometry import extract_parameters  # noqa: E402
 
@@ -178,6 +179,199 @@ def test_the_demo_signal_is_the_same_as_the_one_in_the_front_end():
     for index, (a, b) in enumerate(zip(front_end, sidecar)):
         assert abs(a["t"] - b["t"]) < 1e-9, f"the time differs at {index}"
         assert abs(a["flow"] - b["flow"]) < 1e-9, f"the flow differs at {index}"
+
+
+# ---------------------------------------------------------------------------
+# the device check
+# ---------------------------------------------------------------------------
+
+
+def _pseudo_terminal(lines: str):
+    """A pseudo terminal that plays the part of a spirometer.
+
+    A pty is a real serial device as far as pyserial is concerned: the
+    bytes written into the master end arrive at the slave end exactly
+    as they would from a USB box on the desk.
+
+    The bytes are written by a thread that waits a moment, because
+    pyserial flushes the input buffer when it opens the port - a device
+    that had written everything before the app opened it would look
+    like a device that says nothing.
+    """
+    pytest.importorskip("serial", reason="pyserial is needed to read a device")
+    import os
+    import pty
+    import threading
+    import time
+
+    master, slave = pty.openpty()
+    port = os.ttyname(slave)
+
+    def writer() -> None:
+        time.sleep(0.3)
+        try:
+            if lines:
+                os.write(master, lines.encode("utf-8"))
+        except OSError:
+            pass
+
+    thread = threading.Thread(target=writer, daemon=True)
+    thread.start()
+    return master, slave, port
+
+
+def os_close(*handles) -> None:
+    """Close the ends of the pseudo terminal."""
+    import os
+
+    for handle in handles:
+        try:
+            os.close(handle)
+        except OSError:
+            pass
+
+
+def test_the_check_reads_the_lines_of_the_device():
+    master, slave, port = _pseudo_terminal("0.010,-4.83\n0.020,-4.10\n0.030,-3.50\n")
+    try:
+        result = probe_device(CaptureSettings(port=port, baud=9600), seconds=1.0)
+    finally:
+        os_close(master, slave)
+
+    assert result["demo"] is False
+    assert result["lines"] == 3
+    assert result["parsed"] == 3
+    assert result["rejected"] == 0
+    # The flows are read out of the lines, in litres per second.
+    assert result["samples"][0]["flow"] == pytest.approx(-4.83)
+    assert result["raw"][0] == "0.010,-4.83"
+    assert "flow" in result["message"]
+
+
+def test_the_check_skips_the_lines_that_hold_no_flow():
+    master, slave, port = _pseudo_terminal("READY\n-4.83\n")
+    try:
+        result = probe_device(CaptureSettings(port=port, baud=9600), seconds=1.0)
+    finally:
+        os_close(master, slave)
+
+    assert result["lines"] == 2
+    assert result["parsed"] == 1
+    assert result["rejected"] == 1
+    assert "skipped" in result["message"]
+
+
+def test_the_check_says_when_the_device_sent_nothing():
+    master, slave, port = _pseudo_terminal("")
+    try:
+        result = probe_device(CaptureSettings(port=port, baud=9600), seconds=1.0)
+    finally:
+        os_close(master, slave)
+
+    assert result["lines"] == 0
+    assert result["parsed"] == 0
+    assert "sent nothing" in result["message"]
+
+
+def test_the_check_says_when_the_lines_hold_no_flow():
+    master, slave, port = _pseudo_terminal("READY\nIDLE\n")
+    try:
+        result = probe_device(CaptureSettings(port=port, baud=9600), seconds=1.0)
+    finally:
+        os_close(master, slave)
+
+    assert result["lines"] == 2
+    assert result["parsed"] == 0
+    assert "none of them held a flow" in result["message"]
+
+
+def test_the_check_reports_a_port_that_cannot_be_opened():
+    pytest.importorskip("serial", reason="pyserial is needed to read a device")
+    with pytest.raises(RuntimeError) as error:
+        probe_device(CaptureSettings(port="/dev/there-is-no-such-port", baud=9600), seconds=1.0)
+    assert "could not be opened" in str(error.value)
+
+
+def test_the_check_of_the_test_signal_reads_no_hardware():
+    result = probe_device(CaptureSettings(port=DEMO_PORT), seconds=1.0)
+    assert result["demo"] is True
+    assert result["parsed"] > 0
+    assert "no hardware was read" in result["message"]
+
+
+def test_the_capture_reads_a_device():
+    """The capture of a real device, not of the synthetic signal.
+
+    The pty plays the part of a USB spirometer on the desk: the bytes
+    arrive at the port and the capture has to turn them into samples.
+    """
+    master, slave, port = _pseudo_terminal("0.010,-4.83\n0.020,-4.10\n0.030,-3.50\n")
+    capture = SpirometerCapture(settings=CaptureSettings(port=port, baud=9600))
+    samples = []
+    try:
+        capture.start(capture.settings)
+        stream = capture.stream(timeout=0.5)
+        for _ in range(40):
+            try:
+                item = next(stream)
+            except StopIteration:
+                break
+            if item.get("event") == "sample":
+                samples.append(item)
+            if len(samples) >= 3:
+                break
+    finally:
+        capture.stop()
+        os_close(master, slave)
+
+    assert len(samples) == 3
+    assert samples[0]["flow"] == pytest.approx(-4.83)
+    assert samples[0]["t"] == pytest.approx(0.010)
+    assert samples[2]["flow"] == pytest.approx(-3.50)
+
+
+def test_the_endpoint_of_the_check_answers():
+    from fastapi.testclient import TestClient
+
+    from api.main import app
+
+    client = TestClient(app)
+    response = client.post(
+        "/spirometry/probe",
+        json={"port": DEMO_PORT, "baud": 9600, "column": None, "seconds": 1.0},
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["demo"] is True
+    assert body["parsed"] > 0
+
+
+def test_the_endpoint_of_the_check_refuses_a_port_that_is_not_there():
+    pytest.importorskip("serial", reason="pyserial is needed to read a device")
+    from fastapi.testclient import TestClient
+
+    from api.main import app
+
+    client = TestClient(app)
+    response = client.post(
+        "/spirometry/probe",
+        json={"port": "/dev/there-is-no-such-port", "baud": 9600, "seconds": 1.0},
+    )
+    assert response.status_code == 400
+    assert "could not be opened" in response.json()["detail"]
+
+
+def test_the_capture_of_a_device_accepts_a_null_column():
+    """The front end sends ``null`` when the technician set no column.
+
+    The request model used to ask for an integer, so the device path
+    answered "422" with the default settings - and the default settings
+    are the ones a technician starts with.
+    """
+    from api.main import SpirometerStartRequest
+
+    request = SpirometerStartRequest(port="/dev/ttyUSB0", column=None)
+    assert request.column is None
 
 
 # ---------------------------------------------------------------------------

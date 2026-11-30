@@ -15,14 +15,20 @@ written next to the other studies.
 
 1. **The technician picks a source.** A device that is plugged in, the
    synthetic test signal, or a flow file that was recorded earlier.
-2. **The patient blows into the mouthpiece.** The flow is measured
-   live and drawn as a flow-volume loop on the screen.
-3. **The app finds the maneuvers and grades them.** The zero point, the
+2. **The technician checks the device.** The port is opened for a few
+   seconds and the app reports what the device sent: how many lines
+   arrived, how many of them carried a flow, and what the lines looked
+   like. The flow column, the unit factor and the baud rate are set
+   from that and not from a guess at the bedside (§3).
+3. **The patient blows into the mouthpiece.** The flow is measured
+   live, drawn as a flow-volume loop on the screen, and shown as a
+   **balloon** that fills with the air the patient has expired (§4).
+4. **The app finds the maneuvers and grades them.** The zero point, the
    forced vital capacity, the FEV₁ and the quality grade follow the
    ATS/ERS 2019 spirometry standard.
-4. **The technician accepts or rejects each effort.** The best accepted
+5. **The technician accepts or rejects each effort.** The best accepted
    effort is the one that is reported.
-5. **The session is saved** and handed to the spirometry plugin, which
+6. **The session is saved** and handed to the spirometry plugin, which
    interprets it.
 
 The screen also gives the technician something to say to the patient
@@ -105,11 +111,41 @@ After that the new group membership takes effect at the next login. An
 empty list of ports almost always means this group membership is
 missing.
 
+### 2.6 A port that is not listed
+
+Not every serial port of a machine is enumerated. The **Device** tab
+has a field next to the list of ports: type the path of the port
+(`/dev/ttyUSB0`, `COM3`, `/dev/tty.usbmodem1234`) and the app reads
+that one. The typed path wins over the port that is picked from the
+list.
+
 ---
 
-## 3. What the app computes
+## 3. Checking the device
 
-### 3.1 The maneuvers
+The **Check the device** button opens the port, reads a few seconds and
+reports what came out of it:
+
+| what the app says | what it means |
+| --- | --- |
+| *"the device sent nothing"* | the port, the baud rate or the power is wrong — the device was never heard |
+| *"the device sent 40 lines but none of them held a flow"* | the lines are there; the **flow column** or the **sample pattern** has to be set |
+| *"the device sent 40 lines, 38 of them carried a flow and 2 were skipped"* | the device is speaking; the skipped lines were a header or a status line |
+| *"this is the synthetic test signal — no hardware was read"* | the **test signal** was checked, not the device on the desk |
+
+The raw lines and the flows that were read out of them are shown under
+the report, so the **unit factor** can be checked as well: a device
+that reports millilitres per second is read with a factor of `0.001`,
+and a flow of `4830` becomes `4.83 L/s`.
+
+Nothing is analysed and nothing is stored by the check — it reports, the
+session measures.
+
+---
+
+## 4. What the app computes
+
+### 4.1 The maneuvers
 
 An effort is a run of samples above the noise floor. The **zero point**
 is the last moment before the peak at which the flow was not positive.
@@ -121,7 +157,7 @@ and the volume axis, measured on a straight line drawn back from the
 point of maximal flow, parallel to the rising part of the curve. It is
 the criterion that catches an onset that was detected too early.
 
-### 3.2 The grade (ATS/ERS 2019)
+### 4.2 The grade (ATS/ERS 2019)
 
 | grade | when |
 | --- | --- |
@@ -137,7 +173,7 @@ the first second, a glottis that closed before the volume was exhaled, a
 hesitation at the start, and an expiration that ended while the flow was
 still strong.
 
-### 3.3 The repeatability
+### 4.3 The repeatability
 
 A session is repeatable when
 
@@ -148,7 +184,7 @@ A session is repeatable when
 
 The best maneuver is the accepted one with the largest FVC.
 
-### 3.4 What is measured and what is modelled
+### 4.4 What is measured and what is modelled
 
 The **numbers are measured**: FVC, FEV₁, FEV₁/FVC, PEF, FEF₂₅, FEF₅₀,
 FEF₇₅, FEF₂₅₋₇₅, PIF and FIVC come out of the flow signal.
@@ -179,7 +215,30 @@ measurement of that patient.
 
 ---
 
-## 4. The API
+## 5. The balloon
+
+The session shows a **balloon** next to the flow-volume loop. It fills
+with the air the patient has expired while the effort is running, and it
+holds the volume of the effort that was just made.
+
+The balloon is a picture and nothing more:
+
+* it is filled from the **measured** volume of the current effort and
+  from nothing else — there is no animation that runs on its own, and a
+  balloon that filled when nobody was blowing would teach the patient
+  the wrong thing;
+* the **litres are printed next to it**, because a picture of a volume
+  is not a measurement;
+* the scale is written down too (*the balloon is full at 6 L*), and a
+  volume beyond the scale fills the balloon without growing it further.
+
+The size of the balloon grows with the **cube root** of the fraction,
+because the volume of a balloon grows with the cube of its radius: a
+balloon that grew linearly would look far too full for a small effort.
+
+---
+
+## 6. The API
 
 The sidecar exposes the device. The desktop shell talks to these
 endpoints; anything else that wants to may as well.
@@ -187,6 +246,7 @@ endpoints; anything else that wants to may as well.
 | endpoint | what it does |
 | --- | --- |
 | `GET /spirometry/ports` | the serial ports of the machine, plus `demo` |
+| `POST /spirometry/probe` | checks the device: reads a few seconds and reports what it sent |
 | `POST /spirometry/start` | starts a capture; the body is the settings of §2.2 |
 | `GET /spirometry/stream` | the samples, as server-sent events (`data: {...}`) |
 | `POST /spirometry/stop` | stops the capture |
@@ -218,12 +278,13 @@ are the same numbers.
 
 ---
 
-## 5. Troubleshooting
+## 7. Troubleshooting
 
 | symptom | what to check |
 | --- | --- |
-| no ports are listed | the `dialout` group on Linux; the device is plugged in and powered |
-| the capture runs but every line is skipped | the flow column or the sample pattern; try "guess" first |
+| no ports are listed | the `dialout` group on Linux; the device is plugged in and powered; or type the path of the port into the field next to the list (§2.6) |
+| the check says *"the device sent nothing"* | the baud rate, the port and the power of the device |
+| the capture runs but every line is skipped | the flow column or the sample pattern; try "guess" first, and use the check (§3) to see what the lines look like |
 | the flow is a thousand times too large | the unit factor — a device in mL/s needs `0.001` |
 | the FVC is far too small | the sample rate is wrong; a device that sends no timestamps is read at the rate in the settings |
 | the FEV₁/FVC ratio is above 1 | the zero point was found in the wrong place; check that the flow is positive while the patient expires |

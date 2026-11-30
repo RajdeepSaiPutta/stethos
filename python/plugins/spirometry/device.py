@@ -44,7 +44,10 @@ __all__ = [
     "SpirometerCapture",
     "CaptureSettings",
     "parse_sample",
+    "probe_device",
     "DEMO_PORT",
+    "DEFAULT_BAUD",
+    "DEFAULT_SAMPLE_RATE",
 ]
 
 #: The port name that plays a synthetic signal instead of reading one.
@@ -143,6 +146,142 @@ def parse_sample(
     if column == 1 and len(numbers) >= 2:
         timestamp = numbers[0]
     return {"t": timestamp, "flow": numbers[column] * settings.scale}
+
+
+# ---------------------------------------------------------------------------
+# the device check
+# ---------------------------------------------------------------------------
+
+
+def probe_device(
+    settings: CaptureSettings,
+    seconds: float = 3.0,
+    max_lines: int = 20,
+) -> Dict[str, Any]:
+    """Read a device for a few seconds and report what it sent.
+
+    A spirometer is a dozen different boxes with a dozen different text
+    formats, and the technician has to say where in the line the flow is
+    and in which unit the device reports it.  Guessing that at the
+    patient is not acceptable, so the app can **check** the device
+    first: the port is opened, a few seconds of output are read, and the
+    answer says how many lines arrived, how many of them carried a flow
+    and what the lines looked like.
+
+    Nothing is analysed here and nothing is stored: the probe reports,
+    the session measures.
+    """
+    seconds = max(0.5, min(float(seconds), 15.0))
+    if settings.port == DEMO_PORT:
+        return _probe_demo(settings, seconds=seconds, max_lines=max_lines)
+
+    import serial
+
+    try:
+        connection = serial.Serial(settings.port, settings.baud, timeout=0.2)
+    except Exception as error:
+        raise RuntimeError(
+            f"the port {settings.port} could not be opened: {error}. "
+            "On Linux the account has to be in the dialout group."
+        ) from error
+
+    lines: List[str] = []
+    parsed: List[Dict[str, float]] = []
+    rejected = 0
+    index = 0
+    deadline = time.time() + seconds
+    try:
+        buffer = b""
+        while time.time() < deadline:
+            try:
+                chunk = connection.read(4096)
+            except Exception as error:  # pragma: no cover - device dependent
+                raise RuntimeError(f"the device stopped answering: {error}") from error
+            if not chunk:
+                continue
+            buffer += chunk
+            while b"\n" in buffer:
+                line, buffer = buffer.split(b"\n", 1)
+                text = line.decode("utf-8", errors="replace").strip()
+                if not text:
+                    continue
+                sample = parse_sample(text, settings, index / settings.sample_rate)
+                index += 1
+                if sample is None:
+                    rejected += 1
+                else:
+                    parsed.append({"t": sample["t"], "flow": sample["flow"]})
+                lines.append(text)
+    finally:
+        try:
+            connection.close()
+        except Exception:  # pragma: no cover - defensive
+            pass
+
+    return {
+        "port": settings.port,
+        "baud": settings.baud,
+        "demo": False,
+        "seconds": seconds,
+        "lines": len(lines),
+        "parsed": len(parsed),
+        "rejected": rejected,
+        "raw": lines[:max_lines],
+        "samples": parsed[:max_lines],
+        "message": _probe_message(len(lines), len(parsed), rejected),
+    }
+
+
+def _probe_demo(
+    settings: CaptureSettings,
+    seconds: float = 3.0,
+    max_lines: int = 20,
+) -> Dict[str, Any]:
+    """The check of the synthetic signal - it reads no hardware.
+
+    The answer says so, because a technician who checks the device and
+    is told "everything is fine" has to know that nothing was read.
+    """
+    samples = list(_demo_signal(duration=seconds, rate=settings.sample_rate))
+    lines = [f"{sample['t']:.3f},{sample['flow']:.4f}" for sample in samples]
+    return {
+        "port": DEMO_PORT,
+        "baud": settings.baud,
+        "demo": True,
+        "seconds": seconds,
+        "lines": len(lines),
+        "parsed": len(samples),
+        "rejected": 0,
+        "raw": lines[:max_lines],
+        "samples": [
+            {"t": sample["t"], "flow": sample["flow"]} for sample in samples[:max_lines]
+        ],
+        "message": (
+            "this is the synthetic test signal - no hardware was read. "
+            "Choose the port of the spirometer to check the real device."
+        ),
+    }
+
+
+def _probe_message(lines: int, parsed: int, rejected: int) -> str:
+    """What the check found, in words the technician can act on."""
+    if lines == 0:
+        return (
+            "the device sent nothing. Check that the right port and the right "
+            "baud rate are set, and that the device is switched on."
+        )
+    if parsed == 0:
+        return (
+            f"the device sent {lines} lines but none of them held a flow. "
+            "Set the flow column or the sample pattern, and check the unit "
+            "factor if the flow is there but far too large or too small."
+        )
+    if rejected:
+        return (
+            f"the device sent {lines} lines, {parsed} of them carried a flow "
+            f"and {rejected} were skipped (a header or a status line)."
+        )
+    return f"the device sent {lines} lines and every one of them carried a flow."
 
 
 #: The three synthetic expirations of the demo signal.  The values
