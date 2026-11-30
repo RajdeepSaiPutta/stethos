@@ -38,6 +38,10 @@ The schema follows the shape a clinical record has:
     one the whole project is about, so it is a column and not a comment.
 ``report``
     what was exported: the PDF, the DICOM SR, the FHIR bundle.
+``care_plan``
+    what the clinician intends to do. A plan states clinical intent, and
+    the app cannot infer intent — so the plan is **written by the
+    clinician** and kept exactly as it was written.
 ``audit_log``
     what was written and when. Every write to the record store leaves
     a row here.
@@ -151,6 +155,25 @@ MIGRATIONS: List[tuple] = [
         CREATE INDEX idx_observation_code ON observation(patient_id, code);
         CREATE INDEX idx_report_patient ON report(patient_id, created_at);
         CREATE INDEX idx_audit_entity ON audit_log(entity, entity_id);
+        """,
+    ),
+    (
+        2,
+        """
+        CREATE TABLE care_plan (
+            id           TEXT PRIMARY KEY,
+            patient_id   TEXT NOT NULL REFERENCES patient(id) ON DELETE CASCADE,
+            encounter_id TEXT REFERENCES encounter(id) ON DELETE SET NULL,
+            study_id     TEXT REFERENCES study(id) ON DELETE SET NULL,
+            intent       TEXT NOT NULL,
+            title        TEXT,
+            author       TEXT,
+            status       TEXT NOT NULL DEFAULT 'active',
+            created_at   TEXT NOT NULL,
+            updated_at   TEXT NOT NULL
+        );
+
+        CREATE INDEX idx_care_plan_patient ON care_plan(patient_id, updated_at DESC);
         """,
     ),
 ]
@@ -701,6 +724,154 @@ class Database:
                     "SELECT * FROM report ORDER BY created_at DESC"
                 ).fetchall()
             return [dict(row) for row in rows]
+        finally:
+            connection.close()
+
+    # -- care plans ----------------------------------------------------------
+
+    def upsert_care_plan(self, plan: Dict[str, Any]) -> Dict[str, Any]:
+        """Write the care plan of a patient.
+
+        A care plan states clinical **intent**: what is going to be done
+        for this patient and why. The app cannot infer intent — a model
+        that proposes a treatment is a model making a clinical decision,
+        and this app does not make clinical decisions — so the plan is
+        written by the clinician and stored as it was written.
+
+        What is kept: the intent itself, a title, who wrote it, the
+        status of the plan and the examination it belongs to. The
+        patient has to exist: a plan about nobody is not a plan.
+        """
+        self._ready()
+        patient_id = str(plan.get("patient_id") or "").strip()
+        if not patient_id:
+            raise ValueError("a care plan belongs to a patient")
+
+        intent = str(plan.get("intent") or "").strip()
+        if not intent:
+            raise ValueError("a care plan needs an intent")
+
+        plan_id = str(plan.get("id") or "").strip()
+        now = _now()
+        connection = self.connect()
+        try:
+            if not connection.execute(
+                "SELECT id FROM patient WHERE id = ?", (patient_id,)
+            ).fetchone():
+                # The patient is written first, so that the plan is never
+                # the only thing that knows the identifier.
+                self.upsert_patient({"patient_id": patient_id})
+                connection = self.connect()
+
+            if not plan_id:
+                import uuid
+
+                plan_id = str(uuid.uuid4())
+
+            existing = connection.execute(
+                "SELECT id FROM care_plan WHERE id = ?", (plan_id,)
+            ).fetchone()
+            if existing:
+                connection.execute(
+                    """
+                    UPDATE care_plan SET
+                        patient_id = ?, encounter_id = ?, study_id = ?, intent = ?,
+                        title = ?, author = ?, status = ?, updated_at = ?
+                    WHERE id = ?
+                    """,
+                    (
+                        patient_id,
+                        plan.get("encounter_id"),
+                        plan.get("study_id"),
+                        intent,
+                        plan.get("title"),
+                        plan.get("author"),
+                        str(plan.get("status") or "active"),
+                        now,
+                        plan_id,
+                    ),
+                )
+                action = "update"
+            else:
+                connection.execute(
+                    """
+                    INSERT INTO care_plan
+                        (id, patient_id, encounter_id, study_id, intent, title,
+                         author, status, created_at, updated_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        plan_id,
+                        patient_id,
+                        plan.get("encounter_id"),
+                        plan.get("study_id"),
+                        intent,
+                        plan.get("title"),
+                        plan.get("author"),
+                        str(plan.get("status") or "active"),
+                        now,
+                        now,
+                    ),
+                )
+                action = "record"
+            self.audit(
+                connection,
+                action,
+                "care_plan",
+                plan_id,
+                {"patient_id": patient_id, "status": plan.get("status") or "active"},
+            )
+            connection.commit()
+        finally:
+            connection.close()
+        return self.get_care_plan(plan_id) or {}
+
+    def get_care_plan(self, plan_id: str) -> Optional[Dict[str, Any]]:
+        """One care plan, or ``None``."""
+        self._ready()
+        connection = self.connect()
+        try:
+            row = connection.execute(
+                "SELECT * FROM care_plan WHERE id = ?", (plan_id,)
+            ).fetchone()
+            return dict(row) if row else None
+        finally:
+            connection.close()
+
+    def list_care_plans(self, patient_id: str) -> List[Dict[str, Any]]:
+        """The care plans of a patient, newest first."""
+        self._ready()
+        connection = self.connect()
+        try:
+            rows = connection.execute(
+                """
+                SELECT * FROM care_plan WHERE patient_id = ?
+                 ORDER BY updated_at DESC, created_at DESC
+                """,
+                (patient_id,),
+            ).fetchall()
+            return [dict(row) for row in rows]
+        finally:
+            connection.close()
+
+    def latest_care_plan(self, patient_id: str) -> Optional[Dict[str, Any]]:
+        """The plan that is in force, or ``None`` when there is none.
+
+        A plan whose status is not *active* — a plan that was completed
+        or that was withdrawn — is not the plan of the patient any more,
+        and it does not belong in an export.
+        """
+        self._ready()
+        connection = self.connect()
+        try:
+            row = connection.execute(
+                """
+                SELECT * FROM care_plan WHERE patient_id = ? AND status = 'active'
+                 ORDER BY updated_at DESC, created_at DESC LIMIT 1
+                """,
+                (patient_id,),
+            ).fetchone()
+            return dict(row) if row else None
         finally:
             connection.close()
 

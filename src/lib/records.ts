@@ -65,12 +65,33 @@ export interface StoredObservation {
   interpretation?: string | null
 }
 
+/**
+ * The care plan of a patient.
+ *
+ * A plan states clinical intent, and the app does not infer intent:
+ * the text is the one the clinician wrote. The record store keeps it
+ * as it is, and the export carries it as a FHIR `CarePlan`.
+ */
+export interface StoredCarePlan {
+  id: string
+  patient_id: string
+  intent: string
+  title?: string | null
+  author?: string | null
+  status: string
+  study_id?: string | null
+  encounter_id?: string | null
+  created_at?: string
+  updated_at?: string
+}
+
 /** Everything the store knows about one patient. */
 export interface Timeline {
   patient: StoredPatient
   studies: StoredStudy[]
   observations: StoredObservation[]
   reports: Array<Record<string, any>>
+  care_plans?: StoredCarePlan[]
 }
 
 async function request<T>(
@@ -146,6 +167,48 @@ export async function recordReport(report: {
 }): Promise<boolean> {
   const answer = await request<{ report: Record<string, any> }>('POST', '/reports', report)
   return !!answer?.report
+}
+
+/* ------------------------------------------------------------------------ */
+/* the care plan                                                             */
+/* ------------------------------------------------------------------------ */
+
+/** The care plans of a patient, newest first. */
+export async function listCarePlans(patientId: string): Promise<StoredCarePlan[] | null> {
+  if (!patientId) return null
+  const answer = await request<{ care_plans: StoredCarePlan[] }>(
+    'GET',
+    `/patients/${encodeURIComponent(patientId)}/care-plans`,
+  )
+  return answer?.care_plans ?? null
+}
+
+/**
+ * Write the care plan of a patient into the record.
+ *
+ * The plan is **written by the clinician**. The app never fills this in
+ * from a model: a plan that a model proposed would be a clinical
+ * decision, and this app does not make clinical decisions.
+ */
+export async function saveCarePlan(
+  patientId: string,
+  plan: {
+    intent: string
+    title?: string | null
+    author?: string | null
+    status?: string
+    study_id?: string | null
+    encounter_id?: string | null
+    id?: string | null
+  },
+): Promise<StoredCarePlan | null> {
+  if (!patientId) return null
+  const answer = await request<{ care_plan: StoredCarePlan }>(
+    'POST',
+    `/patients/${encodeURIComponent(patientId)}/care-plans`,
+    plan,
+  )
+  return answer?.care_plan ?? null
 }
 
 /** Everything the store knows about a patient. */

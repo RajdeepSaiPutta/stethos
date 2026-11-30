@@ -94,7 +94,18 @@ def export_report(format: str, data: Dict[str, Any], output_path: str) -> str:
         }
         fusion_result = data.get("fusion") or modality_results.get("fusion")
         patient_context = data.get("patient_context", {})
-        result = export_fhir_from_stethos(patient_id, modality_results, fusion_result, patient_context, str(output))
+        # The care plan of the clinician, when there is one. The app
+        # never writes a plan itself, and the bundle carries no CarePlan
+        # when nobody wrote one.
+        care_plan = data.get("care_plan")
+        result = export_fhir_from_stethos(
+            patient_id,
+            modality_results,
+            fusion_result,
+            patient_context,
+            str(output),
+            care_plan=care_plan,
+        )
         return str(output)
 
     elif format == "pdf":

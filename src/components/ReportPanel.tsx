@@ -1,6 +1,7 @@
-import { useState } from 'react'
-import { Download, Info, AlertCircle, CheckCircle } from 'lucide-react'
+import { useCallback, useEffect, useState } from 'react'
+import { Download, Info, AlertCircle, CheckCircle, ClipboardList } from 'lucide-react'
 import type { ModalityResult, FusionResult, PatientContext } from '../lib/types'
+import { listCarePlans, saveCarePlan, type StoredCarePlan } from '../lib/records'
 
 type ExportFormat = 'pdf' | 'fhir' | 'dicom-sr' | 'json'
 
@@ -22,6 +23,57 @@ export function ReportPanel({ patientContext, modalityResults, fusionResult, onE
   const completed = Object.entries(modalityResults).filter(([, r]) => r.success)
   const failed = Object.entries(modalityResults).filter(([, r]) => !r.success)
   const [exporting, setExportingName] = useState<ExportFormat | null>(null)
+
+  // The care plan of the clinician. It is **not** written by the app:
+  // the app cannot infer clinical intent, so the plan is whatever the
+  // clinician typed, and it goes into the record and into the FHIR
+  // bundle as it is.
+  const patientId = patientContext.patient_id ?? ''
+  const [plan, setPlan] = useState<StoredCarePlan | null>(null)
+  const [intent, setIntent] = useState('')
+  const [planNote, setPlanNote] = useState('')
+  const [savingPlan, setSavingPlan] = useState(false)
+
+  useEffect(() => {
+    let cancelled = false
+    if (!patientId) {
+      setPlan(null)
+      setIntent('')
+      return
+    }
+    void listCarePlans(patientId).then((plans) => {
+      if (cancelled) return
+      const first = plans?.[0] ?? null
+      setPlan(first)
+      setIntent(first?.intent ?? '')
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [patientId])
+
+  const writePlan = useCallback(async () => {
+    const text = intent.trim()
+    if (!patientId || !text) return
+    setSavingPlan(true)
+    try {
+      const saved = await saveCarePlan(patientId, {
+        intent: text,
+        title: plan?.title ?? null,
+        author: plan?.author ?? null,
+        status: plan?.status ?? 'active',
+        id: plan?.id ?? null,
+      })
+      if (saved) {
+        setPlan(saved)
+        setPlanNote('The plan is in the record of the patient and goes into the FHIR bundle.')
+      } else {
+        setPlanNote('The record store did not take the plan — it is not in the record.')
+      }
+    } finally {
+      setSavingPlan(false)
+    }
+  }, [intent, patientId, plan])
 
   const handleExport = async (format: ExportFormat) => {
     setExportingName(format)
@@ -135,6 +187,39 @@ export function ReportPanel({ patientContext, modalityResults, fusionResult, onE
             {completed.length === 0 && failed.length === 0 && (
               <p className="text-[12px] text-[var(--text-faint)]">No results yet — run a modality analysis first. The report fills itself as results arrive.</p>
             )}
+          </div>
+
+          {/* the care plan of the clinician */}
+          <div className="inset-well p-3">
+            <div className="flex items-center gap-2 mb-2">
+              <ClipboardList className="w-3.5 h-3.5 flex-shrink-0" style={{ color: 'var(--accent)' }} aria-hidden="true" />
+              <p className="text-[9.5px] uppercase tracking-widest text-[var(--text-faint)]">Care plan</p>
+              {plan && (
+                <span className="badge ml-auto">in the record</span>
+              )}
+            </div>
+            <label className="block">
+              <span className="sr-only">What is going to be done for this patient</span>
+              <textarea
+                value={intent}
+                onChange={(event) => setIntent(event.target.value)}
+                rows={3}
+                placeholder="What is going to be done for this patient, and why. Written by the clinician — the app does not propose a treatment."
+                className="w-full bg-[var(--bg)] border border-[var(--border-soft)] rounded-[3px] px-2 py-1.5 text-[12px] text-[var(--text)] resize-y"
+              />
+            </label>
+            <div className="flex items-center gap-2 mt-2">
+              <button
+                onClick={() => void writePlan()}
+                disabled={savingPlan || !intent.trim() || !patientId}
+                className="btn-secondary px-2.5 disabled:opacity-40"
+              >
+                {savingPlan ? 'Saving…' : plan ? 'Update the plan' : 'Save the plan'}
+              </button>
+              {planNote && (
+                <p className="text-[10.5px] text-[var(--text-faint)]">{planNote}</p>
+              )}
+            </div>
           </div>
 
           {/* disclaimer */}

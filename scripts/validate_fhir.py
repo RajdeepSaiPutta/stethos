@@ -200,6 +200,18 @@ def build_bundle(skip_slow: bool = False) -> Tuple[Dict[str, Any], Dict[str, Any
             "patient_id": patient["patient_id"],
             "modality_results": modality_results,
             "patient_context": patient,
+            # The care plan of the clinician. It is in the bundle that is
+            # validated, because a resource that only exists in a test is
+            # a resource nobody validated.
+            "care_plan": {
+                "intent": (
+                    "Continue the current inhaled therapy and repeat the "
+                    "spirometry in six weeks."
+                ),
+                "title": "Follow-up plan",
+                "author": "Dr A. Clinician",
+                "status": "active",
+            },
         },
     )
     if export.status_code != 200:

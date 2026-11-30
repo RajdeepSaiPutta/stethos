@@ -385,6 +385,28 @@ class ReportRequest(BaseModel):
     path: Optional[str] = None
     sha256: Optional[str] = None
 
+
+class CarePlanRequest(BaseModel):
+    """The care plan of a patient, as the clinician wrote it.
+
+    The plan states clinical intent, and the app does not invent intent:
+    the text is the clinician's, and the store keeps it as it is.
+    """
+
+    #: The identifier of the plan. A plan that is written again keeps
+    #: its identifier, so that the export carries one plan and not two.
+    id: Optional[str] = None
+    #: What is going to be done. It has to be there: a plan without an
+    #: intent is not a plan.
+    intent: str
+    title: Optional[str] = None
+    #: Who wrote it.
+    author: Optional[str] = None
+    #: ``active``, ``completed``, ``revoked`` — the status of the plan.
+    status: str = "active"
+    study_id: Optional[str] = None
+    encounter_id: Optional[str] = None
+
 # Health check
 @app.get("/health")
 async def health_check():
@@ -763,6 +785,10 @@ class FHIRExportRequest(BaseModel):
     fusion_result: Optional[Dict[str, Any]] = None
     patient_context: Optional[Dict[str, Any]] = None
     output_path: Optional[str] = None
+    #: The care plan of the clinician. It is **not** written by the
+    #: sidecar: the caller sends the plan it has, and when the caller
+    #: sends none, the plan of the record store is used.
+    care_plan: Optional[Dict[str, Any]] = None
 
 
 @app.post("/export/fhir")
@@ -781,12 +807,23 @@ async def export_fhir(request: FHIRExportRequest):
                 stored = None
             context = stored if stored else None
 
+        # The care plan comes from the record of the machine when the
+        # caller does not send one. A plan that was never written is
+        # **not** invented here: the bundle then carries no CarePlan.
+        plan = request.care_plan
+        if plan is None:
+            try:
+                plan = get_database().latest_care_plan(request.patient_id)
+            except Exception:
+                plan = None
+
         result = export_fhir_from_stethos(
             request.patient_id,
             request.modality_results,
             request.fusion_result,
             context,
-            request.output_path
+            request.output_path,
+            care_plan=plan,
         )
         return result
     except Exception as e:
@@ -835,6 +872,7 @@ async def get_patient(patient_id: str):
         "studies": database.list_studies(patient_id),
         "observations": database.list_observations(patient_id),
         "reports": database.list_reports(patient_id),
+        "care_plans": database.list_care_plans(patient_id),
     }
 
 
@@ -897,7 +935,30 @@ async def patient_timeline(patient_id: str):
         "studies": database.list_studies(patient_id),
         "observations": database.list_observations(patient_id),
         "reports": database.list_reports(patient_id),
+        "care_plans": database.list_care_plans(patient_id),
     }
+
+
+@app.get("/patients/{patient_id}/care-plans")
+async def list_patient_care_plans(patient_id: str):
+    """The care plans of a patient, newest first.
+
+    A plan is written by the clinician; the app never writes one itself.
+    """
+    return {"care_plans": get_database().list_care_plans(patient_id)}
+
+
+@app.post("/patients/{patient_id}/care-plans")
+async def save_patient_care_plan(patient_id: str, request: CarePlanRequest):
+    """Write the care plan of a patient into the record."""
+    payload = request.model_dump()
+    payload["patient_id"] = patient_id
+    try:
+        return {"care_plan": get_database().upsert_care_plan(payload)}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
 
 
 @app.post("/studies")

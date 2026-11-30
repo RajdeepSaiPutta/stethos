@@ -21,6 +21,7 @@ class FHIRResourceType(Enum):
     PATIENT = "Patient"
     ENCOUNTER = "Encounter"
     DOCUMENT_REFERENCE = "DocumentReference"
+    CARE_PLAN = "CarePlan"
 
 
 class LOINC_CODES:
@@ -301,6 +302,70 @@ class FHIRBundleBuilder:
             )
 
         return obs_ids
+
+    def add_care_plan(
+        self,
+        intent: str,
+        title: Optional[str] = None,
+        author: Optional[str] = None,
+        status: str = "active",
+        created: Optional[datetime] = None,
+    ) -> Optional[str]:
+        """Create the CarePlan of the patient — when there is one.
+
+        A care plan states clinical **intent**: what is going to be done
+        for this patient and why. The app cannot infer intent, and a
+        model that proposed a treatment would be making a clinical
+        decision — so the plan is written by the clinician and this
+        method only carries it.
+
+        That is why the plan is **absent** when nobody wrote one: an
+        empty CarePlan with a made-up activity would tell the reader of
+        the bundle that somebody had planned something, and nobody had.
+
+        What the resource carries: the intent as it was written, the
+        title, who wrote it, the status of the plan and the moment it
+        was made. It carries no activity, because an activity that
+        nobody wrote down is not in the record either.
+        """
+        text = (intent or "").strip()
+        if not text:
+            return None
+
+        made = created or datetime.utcnow()
+        plan_id = str(uuid.uuid4())
+        plan: Dict[str, Any] = {
+            "resourceType": "CarePlan",
+            "id": plan_id,
+            "meta": {"profile": ["http://hl7.org/fhir/StructureDefinition/CarePlan"]},
+            "status": status or "active",
+            "intent": "plan",
+            "description": text,
+            "subject": {"reference": f"Patient/{self.patient_id}"},
+            "encounter": {"reference": f"Encounter/{self.encounter_id}"},
+            "created": made.isoformat() + "Z",
+            "note": [
+                {
+                    "text": (
+                        "Written by the clinician in Stethos. The app does "
+                        "not infer clinical intent and does not add "
+                        "activities to a plan."
+                    )
+                }
+            ],
+        }
+        if title:
+            plan["title"] = title
+        if author:
+            # The author is a person, and the bundle does not carry a
+            # Practitioner resource — so the reference carries the name
+            # and nothing else. A dangling reference to a resource that
+            # is not in the bundle would be a reference that resolves to
+            # nothing.
+            plan["author"] = {"display": author}
+
+        self.entries.append({"resource": plan, "fullUrl": f"urn:uuid:{plan_id}"})
+        return plan_id
 
     def add_diagnostic_report(
         self,
@@ -1598,7 +1663,8 @@ def export_fhir_from_stethos(
     modality_results: Dict[str, Any],
     fusion_result: Optional[Dict[str, Any]] = None,
     patient_context: Optional[Dict[str, Any]] = None,
-    output_path: Optional[str] = None
+    output_path: Optional[str] = None,
+    care_plan: Optional[Dict[str, Any]] = None
 ) -> Dict[str, Any]:
     """
     Export Stethos results as FHIR Bundle + CDS Hooks cards.
@@ -1609,6 +1675,10 @@ def export_fhir_from_stethos(
         fusion_result: Optional fusion result
         patient_context: Optional patient demographics
         output_path: Optional file path to save bundle
+        care_plan: Optional care plan **written by the clinician**. It is
+            carried into the bundle as a ``CarePlan``; without one the
+            bundle has no CarePlan at all, because the app does not
+            infer clinical intent.
     Returns:
         Dict with 'bundle' and 'cds_hooks' keys
     """
@@ -1636,6 +1706,16 @@ def export_fhir_from_stethos(
     builder.add_patient(patient_context)
     builder.add_encounter(issued)
     builder.add_patient_observations(patient_context, issued)
+
+    # The care plan of the clinician, when there is one.
+    if care_plan:
+        builder.add_care_plan(
+            intent=str(care_plan.get("intent") or ""),
+            title=care_plan.get("title"),
+            author=care_plan.get("author"),
+            status=str(care_plan.get("status") or "active"),
+            created=issued,
+        )
 
     # Add modality diagnostic reports and observations
     for modality, result in successful.items():

@@ -673,6 +673,20 @@ export function App() {
       defaultPath: `stethos-report-${Date.now()}.${format === 'dicom-sr' ? 'dcm' : format}`
     })
     if (filePath) {
+      // The care plan of the clinician, when there is one. It is read
+      // from the record of the machine, so the exported bundle carries
+      // the plan that is in the record and not a second copy of it that
+      // only lives in the window. A patient without a plan gets a bundle
+      // without a CarePlan — the app never writes one itself.
+      let carePlan: records.StoredCarePlan | undefined
+      try {
+        const plans = await records.listCarePlans(patientContext.patient_id ?? '')
+        const active = (plans ?? []).find((plan) => (plan.status ?? 'active') === 'active')
+        if (active) carePlan = active
+      } catch {
+        // A record store that cannot be reached must not stop the
+        // export: the report is still worth writing.
+      }
       const data = {
         patient_context: patientContext,
         // every result of this session — the clinical modalities included, so
@@ -683,6 +697,7 @@ export function App() {
         cxr: modalityResults.cxr,
         spirometry: modalityResults.spirometry,
         fusion: fusionResult,
+        ...(carePlan ? { care_plan: carePlan } : {}),
       }
       if (insideTauri) {
         await invoke('export_report', { format, data, outputPath: filePath })
