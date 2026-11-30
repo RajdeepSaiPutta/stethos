@@ -14,6 +14,8 @@ import { ReportPanel } from './components/ReportPanel'
 import { ModelManager } from './components/ModelManager'
 import { StatusBar } from './components/StatusBar'
 import { HistoryPanel } from './components/HistoryPanel'
+import * as records from './lib/records'
+import { TimelinePanel } from './components/TimelinePanel'
 import { StreamingInference } from './components/StreamingInference'
 import { addStudy, basename, summarizeResult } from './lib/studies'
 import { extractProbabilities } from './lib/confidence'
@@ -63,6 +65,7 @@ type View =
   | 'classical_cv'
   | 'fusion'
   | 'history'
+  | 'timeline'
   | 'report'
   | 'models'
 
@@ -79,6 +82,7 @@ const VIEW_TITLES: Record<View, string> = {
   classical_cv: 'CT Measurements',
   fusion: 'Fusion',
   history: 'History & Compare',
+  timeline: 'Timeline',
   report: 'Report',
   models: 'Models',
 }
@@ -111,6 +115,7 @@ const OTHER_VIEWS: { id: View; label: string; icon: React.ComponentType<{ classN
   { id: 'dashboard', label: 'Session', icon: LayoutDashboard },
   { id: 'fusion', label: 'Fusion', icon: Layers },
   { id: 'history', label: 'History', icon: History },
+  { id: 'timeline', label: 'Timeline', icon: TrendingUp },
   { id: 'report', label: 'Report', icon: FileText },
   { id: 'models', label: 'Models', icon: Settings2 },
 ]
@@ -156,6 +161,62 @@ export function App() {
   useEffect(() => {
     try { localStorage.setItem('stethos.patients', JSON.stringify(patientRegistry)) } catch {}
   }, [patientRegistry])
+
+  // Read the patients of the machine.
+  //
+  // The registry of the browser profile is the copy the app works with;
+  // the record store of the machine is the copy that belongs to the
+  // clinic. The store is read once at the start and merged into the
+  // registry: a patient that is only in the store is a patient the
+  // clinician would otherwise not see. The store wins - it is the one
+  // that is written by every session of every profile.
+  useEffect(() => {
+    let cancelled = false
+    records.listPatients().then((stored) => {
+      if (cancelled || !stored || stored.length === 0) return
+      setPatientRegistry((previous) => {
+        const next = { ...previous }
+        for (const patient of stored) {
+          next[patient.patient_id] = {
+            patient_id: patient.patient_id,
+            age: patient.age ?? undefined,
+            sex: patient.sex ?? undefined,
+            height_cm: patient.height_cm ?? undefined,
+            weight_kg: patient.weight_kg ?? undefined,
+            bmi: patient.bmi ?? undefined,
+            medications: patient.medications ?? [],
+            allergies: patient.allergies ?? [],
+            comorbidities: patient.comorbidities ?? [],
+          }
+        }
+        return next
+      })
+    })
+    return () => { cancelled = true }
+  }, [])
+
+  // Write the current patient into the record of the machine.
+  //
+  // The write is delayed by a moment: the panel that edits the patient
+  // fires on every keystroke, and a record store that is written twice
+  // a second is a record store nobody trusts.
+  useEffect(() => {
+    if (!patientContext.patient_id) return
+    const timer = setTimeout(() => {
+      void records.savePatient({
+        patient_id: patientContext.patient_id,
+        age: patientContext.age,
+        sex: patientContext.sex,
+        height_cm: patientContext.height_cm,
+        weight_kg: patientContext.weight_kg,
+        bmi: patientContext.bmi,
+        medications: patientContext.medications,
+        allergies: patientContext.allergies,
+        comorbidities: patientContext.comorbidities,
+      })
+    }, 800)
+    return () => clearTimeout(timer)
+  }, [patientContext])
 
   // Persist current patient selection
   useEffect(() => {
@@ -334,6 +395,48 @@ export function App() {
     }
   }, [])
 
+  /**
+   * Write the run into the record of the machine: the examination, and
+   * every value that a device measured.
+   *
+   * The record store is the copy that belongs to the machine (the
+   * sidecar's SQLite file). The history of the browser profile stays
+   * where it is; this is the other copy, the one a clinic keeps.
+   */
+  const recordInStore = async (
+    modality: string,
+    result: ModalityResult,
+    label: string,
+  ) => {
+    const patientId = patientContext.patient_id
+    if (!patientId || !result?.success) return
+    try {
+      const performedAt = new Date().toISOString()
+      const studyId = await records.recordStudy({
+        patient_id: patientId,
+        modality,
+        performed_at: performedAt,
+        source: label,
+        summary: summarizeResult(modality, result),
+        result: result.results,
+        duration_ms:
+          typeof result.inference_time_ms === 'number'
+            ? Math.round(result.inference_time_ms)
+            : undefined,
+      })
+      const observations = records.observationsFromResult(
+        modality,
+        result,
+        patientId,
+        studyId,
+        performedAt,
+      )
+      if (observations.length) await records.recordObservations(observations)
+    } catch (e) {
+      console.error('the record store did not answer', e)
+    }
+  }
+
   const runModalityInference = async (modality: string, filePath: string, options: Record<string, any> = {}) => {
     setIsProcessing(true)
     try {
@@ -374,6 +477,8 @@ export function App() {
             duration_ms: result.inference_time_ms,
           })
         } catch (e) { console.error('history record failed', e) }
+        // and into the record of the machine
+        void recordInStore(modality, result, basename(filePath))
       }
 
       // Auto-run fusion once two of the three fused modalities have results.
@@ -445,6 +550,8 @@ export function App() {
             duration_ms: result.inference_time_ms,
           })
         } catch (e) { console.error('history record failed', e) }
+        // and into the record of the machine
+        void recordInStore(modality, result, label)
       }
 
       const newer = modalityResultsRef.current
@@ -959,6 +1066,10 @@ export function App() {
 
           {view === 'history' && (
             <HistoryPanel patientId={patientContext.patient_id} />
+          )}
+
+          {view === 'timeline' && (
+            <TimelinePanel patientId={patientContext.patient_id} />
           )}
 
           {view === 'report' && (

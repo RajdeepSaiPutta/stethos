@@ -32,6 +32,7 @@ from plugins.ct_quant.plugin import register_ct_quant_plugin
 from plugins.adherence.plugin import register_adherence_plugin
 from plugins.prognostication.plugin import register_prognostication_plugin
 from plugins.classical_cv.plugin import register_classical_cv_plugin
+from api.database import get_database
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -317,6 +318,68 @@ class ExportRequest(BaseModel):
 
 class ModelDownloadRequest(BaseModel):
     model: str
+
+# ---------------------------------------------------------------------------
+# The patient record store (W2-01, W2-02, W2-03)
+#
+# The app keeps the patient registry in the browser profile. The record
+# store is the copy that belongs to the machine: a SQLite file in the
+# data directory of the platform, written by the sidecar. It is the
+# place a clinic's patients live, and it is the place the audit trail
+# is written.
+# ---------------------------------------------------------------------------
+
+
+class PatientRequest(BaseModel):
+    patient_id: str
+    age: Optional[int] = None
+    sex: Optional[str] = None
+    height_cm: Optional[float] = None
+    weight_kg: Optional[float] = None
+    bmi: Optional[float] = None
+    medications: Optional[List[str]] = None
+    allergies: Optional[List[str]] = None
+    comorbidities: Optional[List[str]] = None
+
+
+class StudyRequest(BaseModel):
+    id: Optional[str] = None
+    patient_id: str
+    encounter_id: Optional[str] = None
+    modality: str
+    performed_at: Optional[str] = None
+    source: Optional[str] = None
+    summary: Optional[str] = None
+    result: Optional[Dict[str, Any]] = None
+    #: The duration of the run in milliseconds. It is a float and not an
+    #: int: the front end measures the time itself and a run of 0.4 ms
+    #: is a run, not an error.
+    duration_ms: Optional[float] = None
+
+
+class ObservationRequest(BaseModel):
+    patient_id: str
+    study_id: Optional[str] = None
+    encounter_id: Optional[str] = None
+    code: str
+    display: Optional[str] = None
+    value: Optional[float] = None
+    unit: Optional[str] = None
+    #: False when the value is the estimate of a model and not a
+    #: measurement. The column exists because the distinction is the
+    #: one the whole project is about.
+    measured: bool = True
+    observed_at: Optional[str] = None
+    interpretation: Optional[str] = None
+
+
+class ReportRequest(BaseModel):
+    id: Optional[str] = None
+    patient_id: str
+    study_id: Optional[str] = None
+    kind: str = "json"
+    path: Optional[str] = None
+    sha256: Optional[str] = None
 
 # Health check
 @app.get("/health")
@@ -660,11 +723,23 @@ class FHIRExportRequest(BaseModel):
 async def export_fhir(request: FHIRExportRequest):
     """Export results as FHIR Bundle + CDS Hooks."""
     try:
+        # The demographics come from the record of the machine when the
+        # caller does not send them: the bundle has to carry the patient
+        # the reports point at, and the record store is where the
+        # patient lives.
+        context = request.patient_context
+        if context is None:
+            try:
+                stored = get_database().get_patient(request.patient_id)
+            except Exception:
+                stored = None
+            context = stored if stored else None
+
         result = export_fhir_from_stethos(
             request.patient_id,
             request.modality_results,
             request.fusion_result,
-            request.patient_context,
+            context,
             request.output_path
         )
         return result
@@ -672,30 +747,190 @@ async def export_fhir(request: FHIRExportRequest):
         raise HTTPException(status_code=500, detail=str(e))
 
 
-# Federated learning client info
-@app.get("/federated/info")
-async def federated_info():
+# ---------------------------------------------------------------------------
+# The patient record store
+# ---------------------------------------------------------------------------
+
+
+@app.get("/patients")
+async def list_patients():
+    """Every patient of the record store."""
+    try:
+        return {"patients": get_database().list_patients()}
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+
+
+@app.post("/patients")
+async def save_patient(request: PatientRequest):
+    """Write a patient — the record of a person, not of a visit."""
+    try:
+        # Only the fields the caller actually sent are written: a
+        # partial update must not erase the rest of the record.
+        patient = get_database().upsert_patient(
+            request.model_dump(exclude_unset=True)
+        )
+        return {"patient": patient}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+
+
+@app.get("/patients/{patient_id}")
+async def get_patient(patient_id: str):
+    """One patient, with their studies, measurements and exports."""
+    database = get_database()
+    patient = database.get_patient(patient_id)
+    if patient is None:
+        raise HTTPException(status_code=404, detail=f"no patient {patient_id}")
     return {
-        "available": True,
-        "framework": "Flower (flwr)",
-        "modalities": ["breath", "cxr", "spirometry", "fusion"],
-        "privacy": ["differential_privacy", "secure_aggregation"]
+        "patient": patient,
+        "studies": database.list_studies(patient_id),
+        "observations": database.list_observations(patient_id),
+        "reports": database.list_reports(patient_id),
     }
 
 
-# Streaming inference status
+@app.put("/patients/{patient_id}")
+async def update_patient(patient_id: str, request: PatientRequest):
+    """Change a patient. The identifier of the path is the identifier."""
+    payload = request.model_dump(exclude_unset=True)
+    payload["patient_id"] = patient_id
+    try:
+        return {"patient": get_database().upsert_patient(payload)}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+
+
+@app.delete("/patients/{patient_id}")
+async def delete_patient(patient_id: str):
+    """Remove a patient and everything that belongs to them."""
+    removed = get_database().delete_patient(patient_id)
+    if not removed:
+        raise HTTPException(status_code=404, detail=f"no patient {patient_id}")
+    return {"deleted": patient_id}
+
+
+@app.get("/patients/{patient_id}/studies")
+async def list_patient_studies(patient_id: str, limit: int = 200):
+    """The examinations of a patient, newest first."""
+    return {"studies": get_database().list_studies(patient_id, limit)}
+
+
+@app.get("/patients/{patient_id}/observations")
+async def list_patient_observations(patient_id: str, code: str = "", limit: int = 2000):
+    """The measurements of a patient, oldest first.
+
+    This is the data of the timeline: the values the devices measured,
+    in the order they were measured.
+    """
+    return {
+        "observations": get_database().list_observations(
+            patient_id, code or None, limit
+        )
+    }
+
+
+@app.get("/patients/{patient_id}/timeline")
+async def patient_timeline(patient_id: str):
+    """Everything the record store knows about a patient, in one answer.
+
+    The front end draws the timeline from this: the examinations on one
+    axis and the measurements on the other. Nothing is computed here —
+    the values are the ones that were measured.
+    """
+    database = get_database()
+    patient = database.get_patient(patient_id)
+    if patient is None:
+        raise HTTPException(status_code=404, detail=f"no patient {patient_id}")
+    return {
+        "patient": patient,
+        "studies": database.list_studies(patient_id),
+        "observations": database.list_observations(patient_id),
+        "reports": database.list_reports(patient_id),
+    }
+
+
+@app.post("/studies")
+async def save_study(request: StudyRequest):
+    """Write one examination into the record."""
+    try:
+        return {"study": get_database().add_study(request.model_dump())}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+
+
+@app.post("/observations")
+async def save_observations(observations: List[ObservationRequest]):
+    """Write measurements into the record."""
+    try:
+        count = get_database().add_observations(
+            [observation.model_dump() for observation in observations]
+        )
+        return {"written": count}
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+
+
+@app.post("/reports")
+async def save_report(request: ReportRequest):
+    """Write down that a report was exported."""
+    try:
+        return {"report": get_database().add_report(request.model_dump())}
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+
+
+@app.get("/audit")
+async def audit_trail(limit: int = 100):
+    """What was written into the record, newest first."""
+    return {"entries": get_database().list_audit(limit)}
+
+
+# Federated learning is deliberately not part of Stethos.
+#
+# There was a ``plugins/federated.py`` in this repository that spoke to a
+# Flower server, and an endpoint that called it "available". Nothing
+# imported it, it needed a torch runtime the sidecar does not have, and
+# training across machines is the one thing this product promises not to
+# do: the record of a patient never leaves the machine it is on. The
+# module is gone and the endpoint now says what is true.
+@app.get("/federated/info")
+async def federated_info():
+    return {
+        "available": False,
+        "reason": (
+            "Stethos is local-only by design: no data and no gradient leaves "
+            "the machine. Federated learning needs a server, and there is none."
+        ),
+    }
+
+
+# Live breath-sound capture. The front end records the microphone
+# through an AudioWorklet, cuts it into windows and sends every window to
+# /inference as inline samples; the breath plugin classifies it with the
+# shipped model. The window size here is the one the front end uses.
 @app.get("/streaming/status")
 async def streaming_status():
+    breath = registry.get("breath")
     return {
-        "available": True,
+        "available": breath is not None,
         "modality": "breath",
         "config": {
             "sample_rate": 16000,
             "window_duration": 2.0,
             "hop_duration": 1.0,
-            "n_mels": 64
+            "n_mels": 64,
         },
-        "offline_support": True
+        "model": getattr(breath, "model_key", None) if breath is not None else None,
+        "note": (
+            "the samples travel over the loopback; nothing leaves the machine"
+        ),
     }
 
 

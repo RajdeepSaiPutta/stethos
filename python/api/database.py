@@ -1,0 +1,725 @@
+"""The patient record store of Stethos (W2-01, W2-02, W2-03).
+
+The app keeps the patient registry, the session results and the history
+in ``localStorage`` — the browser profile of the machine. That is enough
+to try the app out and it is **not** enough to run a clinic on:
+
+* the record of a patient disappears with the browser profile, and a
+  cleared profile is indistinguishable from a patient who was never seen,
+* there is one copy per browser profile, so two profiles on the same
+  machine disagree about who the patients are,
+* nothing is written down: there is no audit trail of what was measured,
+  when, and by which model.
+
+This module is the record store. It is a **SQLite** database in the data
+directory of the machine, opened by the sidecar — the process that
+already owns the models and that the app talks to over the loopback. The
+choice of SQLite is deliberate:
+
+* it is part of the Python standard library, so the installer does not
+  grow by a megabyte and the sidecar keeps no database driver,
+* it is a **single file** on the disk of the machine, so a backup is a
+  copy of one file and the record can leave the machine the way the
+  FHIR bundle leaves it — through an export, never through a cloud.
+
+The schema follows the shape a clinical record has:
+
+``patient``
+    who the patient is. The primary key is the identifier the app and
+    the exporters already use.
+``encounter``
+    one visit: a date and where it happened.
+``study``
+    one examination: a modality, when it was performed, the file it
+    came from and the summary of the result.
+``observation``
+    one measurement: the code, the value, the unit, and **whether the
+    value was measured or estimated by a model**. The distinction is the
+    one the whole project is about, so it is a column and not a comment.
+``report``
+    what was exported: the PDF, the DICOM SR, the FHIR bundle.
+``audit_log``
+    what was written and when. Every write to the record store leaves
+    a row here.
+
+Migrations are versioned and applied in order; the applied versions are
+recorded in ``schema_migrations``, so an old database is brought up to
+the current schema on the first start and never loses a row.
+
+The file is opened per operation instead of being kept open. SQLite
+handles that well, it keeps the lock handling out of the way of the
+threads FastAPI runs the endpoints in, and a connection that is not
+held open cannot leak a file handle when the sidecar is killed.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import sqlite3
+import threading
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Dict, Iterable, List, Optional
+
+__all__ = [
+    "Database",
+    "default_database_path",
+    "get_database",
+    "set_database",
+]
+
+
+#: The schema, one version at a time. A new version is **appended**; the
+#: versions that shipped are never changed, because a database in the
+#: field has already run them.
+MIGRATIONS: List[tuple] = [
+    (
+        1,
+        """
+        CREATE TABLE patient (
+            id            TEXT PRIMARY KEY,
+            age           INTEGER,
+            sex           TEXT,
+            height_cm     REAL,
+            weight_kg     REAL,
+            bmi           REAL,
+            medications   TEXT,
+            allergies     TEXT,
+            comorbidities TEXT,
+            created_at    TEXT NOT NULL,
+            updated_at    TEXT NOT NULL
+        );
+
+        CREATE TABLE encounter (
+            id          TEXT PRIMARY KEY,
+            patient_id  TEXT NOT NULL REFERENCES patient(id) ON DELETE CASCADE,
+            started_at  TEXT,
+            ended_at    TEXT,
+            kind        TEXT,
+            facility    TEXT
+        );
+
+        CREATE TABLE study (
+            id           TEXT PRIMARY KEY,
+            patient_id   TEXT NOT NULL REFERENCES patient(id) ON DELETE CASCADE,
+            encounter_id TEXT REFERENCES encounter(id) ON DELETE SET NULL,
+            modality     TEXT NOT NULL,
+            performed_at TEXT,
+            source       TEXT,
+            summary      TEXT,
+            result       TEXT,
+            duration_ms  INTEGER,
+            created_at   TEXT NOT NULL
+        );
+
+        CREATE TABLE observation (
+            id            TEXT PRIMARY KEY,
+            patient_id    TEXT NOT NULL REFERENCES patient(id) ON DELETE CASCADE,
+            encounter_id  TEXT REFERENCES encounter(id) ON DELETE SET NULL,
+            study_id      TEXT REFERENCES study(id) ON DELETE CASCADE,
+            code          TEXT NOT NULL,
+            display       TEXT,
+            value         REAL,
+            unit          TEXT,
+            measured      INTEGER NOT NULL DEFAULT 1,
+            observed_at   TEXT,
+            interpretation TEXT
+        );
+
+        CREATE TABLE report (
+            id          TEXT PRIMARY KEY,
+            patient_id  TEXT NOT NULL REFERENCES patient(id) ON DELETE CASCADE,
+            study_id    TEXT REFERENCES study(id) ON DELETE SET NULL,
+            kind        TEXT NOT NULL,
+            path        TEXT,
+            sha256      TEXT,
+            created_at  TEXT NOT NULL
+        );
+
+        CREATE TABLE audit_log (
+            id        INTEGER PRIMARY KEY AUTOINCREMENT,
+            at        TEXT NOT NULL,
+            action    TEXT NOT NULL,
+            entity    TEXT NOT NULL,
+            entity_id TEXT,
+            detail    TEXT
+        );
+
+        CREATE INDEX idx_study_patient ON study(patient_id, performed_at);
+        CREATE INDEX idx_observation_patient ON observation(patient_id, observed_at);
+        CREATE INDEX idx_observation_code ON observation(patient_id, code);
+        CREATE INDEX idx_report_patient ON report(patient_id, created_at);
+        CREATE INDEX idx_audit_entity ON audit_log(entity, entity_id);
+        """,
+    ),
+]
+
+
+def _now() -> str:
+    """The current time, in UTC, in the ISO format of the record."""
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def default_database_path() -> Path:
+    """Where the record store lives when nothing else is said.
+
+    The location is the data directory of the platform, and it can be
+    moved with ``STETHOS_DB_PATH`` — the tests use that, and so does an
+    installation that keeps the record on a separate volume.
+    """
+    override = os.environ.get("STETHOS_DB_PATH", "").strip()
+    if override:
+        return Path(override).expanduser()
+
+    system = os.name
+    if system == "nt":
+        base = Path(os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming")
+        return base / "Stethos" / "stethos.db"
+    if system == "posix" and Path("/System/Library/CoreServices").exists():
+        return Path.home() / "Library" / "Application Support" / "Stethos" / "stethos.db"
+    base = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share")
+    return base / "stethos" / "stethos.db"
+
+
+class Database:
+    """The patient record store."""
+
+    def __init__(self, path: Optional[Path | str] = None) -> None:
+        self.path = Path(path) if path is not None else default_database_path()
+        self._lock = threading.Lock()
+        self._migrated = False
+
+    # -- the connection -----------------------------------------------------
+
+    def connect(self) -> sqlite3.Connection:
+        """A connection to the store, with the pragmas a record wants."""
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        # The record holds identifiable data: the file belongs to the user
+        # alone and to nobody else on the machine. On POSIX the mode is
+        # set explicitly, because the umask of the shell that started the
+        # sidecar is not the mode a patient record should have.
+        if os.name != "nt":
+            try:
+                os.chmod(self.path.parent, 0o700)
+            except OSError:
+                pass
+        connection = sqlite3.connect(str(self.path), timeout=30.0)
+        if os.name != "nt":
+            try:
+                os.chmod(self.path, 0o600)
+            except OSError:
+                pass
+        connection.row_factory = sqlite3.Row
+        connection.execute("PRAGMA foreign_keys = ON")
+        connection.execute("PRAGMA journal_mode = WAL")
+        connection.execute("PRAGMA synchronous = NORMAL")
+        connection.execute("PRAGMA busy_timeout = 30000")
+        return connection
+
+    def migrate(self) -> int:
+        """Bring the database up to the current schema.
+
+        Returns the number of versions that were applied. Calling it
+        twice is harmless: the applied versions are recorded.
+        """
+        with self._lock:
+            connection = self.connect()
+            try:
+                connection.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS schema_migrations (
+                        version    INTEGER PRIMARY KEY,
+                        applied_at TEXT NOT NULL
+                    )
+                    """
+                )
+                applied = {
+                    int(row["version"])
+                    for row in connection.execute("SELECT version FROM schema_migrations")
+                }
+                count = 0
+                for version, script in MIGRATIONS:
+                    if version in applied:
+                        continue
+                    connection.executescript(script)
+                    connection.execute(
+                        "INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)",
+                        (version, _now()),
+                    )
+                    count += 1
+                connection.commit()
+                self._migrated = True
+                return count
+            finally:
+                connection.close()
+
+    def _ready(self) -> None:
+        if not self._migrated:
+            self.migrate()
+
+    # -- the audit trail ----------------------------------------------------
+
+    def audit(
+        self,
+        connection: sqlite3.Connection,
+        action: str,
+        entity: str,
+        entity_id: Optional[str] = None,
+        detail: Optional[Dict[str, Any]] = None,
+    ) -> None:
+        """Write one row into the audit trail."""
+        connection.execute(
+            "INSERT INTO audit_log (at, action, entity, entity_id, detail) VALUES (?, ?, ?, ?, ?)",
+            (
+                _now(),
+                action,
+                entity,
+                entity_id,
+                json.dumps(detail, sort_keys=True, default=str) if detail else None,
+            ),
+        )
+
+    def list_audit(self, limit: int = 100) -> List[Dict[str, Any]]:
+        """The most recent entries of the audit trail."""
+        self._ready()
+        connection = self.connect()
+        try:
+            rows = connection.execute(
+                "SELECT * FROM audit_log ORDER BY id DESC LIMIT ?", (int(limit),)
+            ).fetchall()
+            return [dict(row) for row in rows]
+        finally:
+            connection.close()
+
+    # -- patients -----------------------------------------------------------
+
+    @staticmethod
+    def _patient_row(row: sqlite3.Row) -> Dict[str, Any]:
+        patient = dict(row)
+        # The column is called ``id``; the app, the exporters and the
+        # FHIR bundle call the same thing ``patient_id``, and one name
+        # for one thing is worth more than the name of a column.
+        patient["patient_id"] = patient.pop("id")
+        for field in ("medications", "allergies", "comorbidities"):
+            raw = patient.get(field)
+            patient[field] = json.loads(raw) if raw else []
+        return patient
+
+    def list_patients(self) -> List[Dict[str, Any]]:
+        """Every patient of the record store."""
+        self._ready()
+        connection = self.connect()
+        try:
+            rows = connection.execute(
+                "SELECT * FROM patient ORDER BY updated_at DESC, id ASC"
+            ).fetchall()
+            return [self._patient_row(row) for row in rows]
+        finally:
+            connection.close()
+
+    def get_patient(self, patient_id: str) -> Optional[Dict[str, Any]]:
+        """One patient, or ``None``."""
+        self._ready()
+        connection = self.connect()
+        try:
+            row = connection.execute(
+                "SELECT * FROM patient WHERE id = ?", (patient_id,)
+            ).fetchone()
+            return self._patient_row(row) if row else None
+        finally:
+            connection.close()
+
+    def upsert_patient(self, patient: Dict[str, Any]) -> Dict[str, Any]:
+        """Write a patient — the record of a person, not of a visit.
+
+        The identifier is the one the app and the exporters use, so the
+        same patient is the same row in the FHIR bundle and in the
+        database.
+
+        A field that is **not in the dictionary** is left alone. A
+        clinical record that loses the sex or the height because
+        somebody updated the age is worse than no record at all, and
+        the app sends the whole patient context anyway.
+        """
+        self._ready()
+        patient_id = str(patient.get("patient_id") or patient.get("id") or "").strip()
+        if not patient_id:
+            raise ValueError("a patient needs an identifier")
+
+        def _list(value: Any) -> str:
+            if value is None:
+                return ""
+            if isinstance(value, str):
+                return json.dumps([value])
+            return json.dumps(list(value))
+
+        #: The columns of the patient table and how a value is written.
+        fields: Dict[str, Any] = {
+            "age": lambda value: value,
+            "sex": lambda value: value,
+            "height_cm": lambda value: value,
+            "weight_kg": lambda value: value,
+            "bmi": lambda value: value,
+            "medications": _list,
+            "allergies": _list,
+            "comorbidities": _list,
+        }
+
+        now = _now()
+        connection = self.connect()
+        try:
+            existing = connection.execute(
+                "SELECT id FROM patient WHERE id = ?", (patient_id,)
+            ).fetchone()
+            if existing:
+                updates = {
+                    column: writer(patient[column])
+                    for column, writer in fields.items()
+                    if column in patient
+                }
+                if updates:
+                    assignments = ", ".join(f"{column} = ?" for column in updates)
+                    connection.execute(
+                        f"UPDATE patient SET {assignments}, updated_at = ? WHERE id = ?",
+                        (*updates.values(), now, patient_id),
+                    )
+                else:
+                    connection.execute(
+                        "UPDATE patient SET updated_at = ? WHERE id = ?",
+                        (now, patient_id),
+                    )
+                action = "update"
+            else:
+                values = {
+                    column: writer(patient.get(column))
+                    for column, writer in fields.items()
+                }
+                connection.execute(
+                    """
+                    INSERT INTO patient
+                        (id, age, sex, height_cm, weight_kg, bmi,
+                         medications, allergies, comorbidities, created_at, updated_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        patient_id,
+                        values["age"],
+                        values["sex"],
+                        values["height_cm"],
+                        values["weight_kg"],
+                        values["bmi"],
+                        values["medications"],
+                        values["allergies"],
+                        values["comorbidities"],
+                        now,
+                        now,
+                    ),
+                )
+                action = "create"
+            self.audit(connection, action, "patient", patient_id, {"id": patient_id})
+            connection.commit()
+        finally:
+            connection.close()
+        return self.get_patient(patient_id) or {}
+
+    def delete_patient(self, patient_id: str) -> bool:
+        """Remove a patient and everything that belongs to them.
+
+        The row of the patient, their studies, their observations and
+        their reports go together — a study without its patient is
+        meaningless. The audit trail keeps the fact that it happened.
+        """
+        self._ready()
+        connection = self.connect()
+        try:
+            row = connection.execute(
+                "SELECT id FROM patient WHERE id = ?", (patient_id,)
+            ).fetchone()
+            if row is None:
+                return False
+            connection.execute("DELETE FROM patient WHERE id = ?", (patient_id,))
+            self.audit(connection, "delete", "patient", patient_id, {"id": patient_id})
+            connection.commit()
+            return True
+        finally:
+            connection.close()
+
+    # -- studies ------------------------------------------------------------
+
+    def add_study(self, study: Dict[str, Any]) -> Dict[str, Any]:
+        """Write one examination."""
+        self._ready()
+        patient_id = str(study.get("patient_id") or "")
+        if not patient_id:
+            raise ValueError("a study belongs to a patient")
+        study_id = str(study.get("id") or "").strip()
+        modality = str(study.get("modality") or "unknown")
+        now = _now()
+        performed_at = study.get("performed_at") or now
+
+        connection = self.connect()
+        try:
+            if not connection.execute(
+                "SELECT id FROM patient WHERE id = ?", (patient_id,)
+            ).fetchone():
+                # A study of a patient who is not in the record would be a
+                # study without a subject. The patient is written first.
+                self.upsert_patient({"patient_id": patient_id})
+                connection = self.connect()
+
+            if not study_id:
+                import uuid
+
+                study_id = str(uuid.uuid4())
+            result = study.get("result")
+            connection.execute(
+                """
+                INSERT INTO study
+                    (id, patient_id, encounter_id, modality, performed_at, source,
+                     summary, result, duration_ms, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET
+                    modality = excluded.modality,
+                    performed_at = excluded.performed_at,
+                    source = excluded.source,
+                    summary = excluded.summary,
+                    result = excluded.result,
+                    duration_ms = excluded.duration_ms
+                """,
+                (
+                    study_id,
+                    patient_id,
+                    study.get("encounter_id"),
+                    modality,
+                    performed_at,
+                    study.get("source"),
+                    study.get("summary"),
+                    json.dumps(result, default=str) if result is not None else None,
+                    study.get("duration_ms"),
+                    now,
+                ),
+            )
+            self.audit(
+                connection,
+                "record",
+                "study",
+                study_id,
+                {"patient_id": patient_id, "modality": modality},
+            )
+            connection.commit()
+        finally:
+            connection.close()
+        return {"id": study_id, "patient_id": patient_id, "modality": modality}
+
+    def list_studies(
+        self, patient_id: Optional[str] = None, limit: int = 200
+    ) -> List[Dict[str, Any]]:
+        """The examinations, newest first."""
+        self._ready()
+        connection = self.connect()
+        try:
+            if patient_id:
+                rows = connection.execute(
+                    """
+                    SELECT * FROM study WHERE patient_id = ?
+                     ORDER BY performed_at DESC, created_at DESC LIMIT ?
+                    """,
+                    (patient_id, int(limit)),
+                ).fetchall()
+            else:
+                rows = connection.execute(
+                    "SELECT * FROM study ORDER BY performed_at DESC, created_at DESC LIMIT ?",
+                    (int(limit),),
+                ).fetchall()
+            studies = []
+            for row in rows:
+                study = dict(row)
+                raw = study.get("result")
+                study["result"] = json.loads(raw) if raw else None
+                studies.append(study)
+            return studies
+        finally:
+            connection.close()
+
+    def get_study(self, study_id: str) -> Optional[Dict[str, Any]]:
+        """One examination, with its result."""
+        self._ready()
+        connection = self.connect()
+        try:
+            row = connection.execute(
+                "SELECT * FROM study WHERE id = ?", (study_id,)
+            ).fetchone()
+            if row is None:
+                return None
+            study = dict(row)
+            raw = study.get("result")
+            study["result"] = json.loads(raw) if raw else None
+            return study
+        finally:
+            connection.close()
+
+    # -- observations -------------------------------------------------------
+
+    def add_observations(self, observations: Iterable[Dict[str, Any]]) -> int:
+        """Write measurements.
+
+        ``measured`` says whether the value came from a device or from a
+        model. It is the distinction the app makes everywhere else, and
+        it is stored as a column so that a later export cannot lose it.
+        """
+        self._ready()
+        import uuid
+
+        rows = list(observations)
+        if not rows:
+            return 0
+        now = _now()
+        connection = self.connect()
+        written = 0
+        try:
+            for observation in rows:
+                patient_id = str(observation.get("patient_id") or "")
+                if not patient_id:
+                    continue
+                code = str(observation.get("code") or "").strip()
+                if not code:
+                    continue
+                connection.execute(
+                    """
+                    INSERT OR REPLACE INTO observation
+                        (id, patient_id, encounter_id, study_id, code, display, value,
+                         unit, measured, observed_at, interpretation)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        str(observation.get("id") or uuid.uuid4()),
+                        patient_id,
+                        observation.get("encounter_id"),
+                        observation.get("study_id"),
+                        code,
+                        observation.get("display"),
+                        observation.get("value"),
+                        observation.get("unit"),
+                        0 if observation.get("measured") is False else 1,
+                        observation.get("observed_at") or now,
+                        observation.get("interpretation"),
+                    ),
+                )
+                written += 1
+            self.audit(connection, "record", "observation", None, {"count": written})
+            connection.commit()
+            return written
+        finally:
+            connection.close()
+
+    def list_observations(
+        self,
+        patient_id: Optional[str] = None,
+        code: Optional[str] = None,
+        limit: int = 2000,
+    ) -> List[Dict[str, Any]]:
+        """The measurements of a patient, oldest first.
+
+        The order is the order in which they were made: the timeline of
+        the patient is read from the front end to the back.
+        """
+        self._ready()
+        connection = self.connect()
+        try:
+            query = "SELECT * FROM observation WHERE 1 = 1"
+            parameters: List[Any] = []
+            if patient_id:
+                query += " AND patient_id = ?"
+                parameters.append(patient_id)
+            if code:
+                query += " AND code = ?"
+                parameters.append(code)
+            query += " ORDER BY observed_at ASC, id ASC LIMIT ?"
+            parameters.append(int(limit))
+            rows = connection.execute(query, parameters).fetchall()
+            observations = []
+            for row in rows:
+                observation = dict(row)
+                observation["measured"] = bool(observation.get("measured"))
+                observations.append(observation)
+            return observations
+        finally:
+            connection.close()
+
+    # -- reports ------------------------------------------------------------
+
+    def add_report(self, report: Dict[str, Any]) -> Dict[str, Any]:
+        """Write down what was exported."""
+        self._ready()
+        import uuid
+
+        report_id = str(report.get("id") or uuid.uuid4())
+        now = _now()
+        connection = self.connect()
+        try:
+            connection.execute(
+                """
+                INSERT OR REPLACE INTO report
+                    (id, patient_id, study_id, kind, path, sha256, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    report_id,
+                    str(report.get("patient_id") or ""),
+                    report.get("study_id"),
+                    str(report.get("kind") or "json"),
+                    report.get("path"),
+                    report.get("sha256"),
+                    now,
+                ),
+            )
+            self.audit(
+                connection,
+                "export",
+                "report",
+                report_id,
+                {"kind": report.get("kind"), "patient_id": report.get("patient_id")},
+            )
+            connection.commit()
+        finally:
+            connection.close()
+        return {"id": report_id, "created_at": now}
+
+    def list_reports(self, patient_id: Optional[str] = None) -> List[Dict[str, Any]]:
+        """What was exported, newest first."""
+        self._ready()
+        connection = self.connect()
+        try:
+            if patient_id:
+                rows = connection.execute(
+                    "SELECT * FROM report WHERE patient_id = ? ORDER BY created_at DESC",
+                    (patient_id,),
+                ).fetchall()
+            else:
+                rows = connection.execute(
+                    "SELECT * FROM report ORDER BY created_at DESC"
+                ).fetchall()
+            return [dict(row) for row in rows]
+        finally:
+            connection.close()
+
+
+#: The store the sidecar uses. It is a module-level object so that the
+#: endpoints and the tests share one, and so that a test can point it
+#: somewhere else with :func:`set_database`.
+_DATABASE: Optional[Database] = None
+
+
+def get_database() -> Database:
+    """The record store of this process."""
+    global _DATABASE
+    if _DATABASE is None:
+        _DATABASE = Database()
+    return _DATABASE
+
+
+def set_database(database: Optional[Database]) -> None:
+    """Use another record store — the tests do this."""
+    global _DATABASE
+    _DATABASE = database

@@ -87,7 +87,7 @@ export function inferFile(
 /** Run one modality on data the front end already holds. */
 export function inferData(
   modality: string,
-  data: Record<string, unknown>,
+  data: Record<string, unknown> | unknown[],
   options: Record<string, unknown> = {},
 ): Promise<any> {
   return request('/inference', {

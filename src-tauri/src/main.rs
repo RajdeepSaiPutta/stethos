@@ -303,6 +303,40 @@ async fn download_model(model_name: String) -> Result<String, String> {
     Ok(json.get("message").and_then(|v| v.as_str()).unwrap_or("Done").to_string())
 }
 
+/// Call any endpoint of the sidecar.
+///
+/// The patient record store lives in the sidecar, and a Rust command for
+/// every endpoint of it would be a lot of Rust for a lot of JSON. The
+/// address is the loopback and nothing else: the path is checked, so a
+/// caller cannot use the sidecar as a way into the machine.
+#[command]
+async fn sidecar_request(
+    method: String,
+    path: String,
+    body: Option<serde_json::Value>,
+) -> Result<serde_json::Value, String> {
+    if !path.starts_with('/') || path.contains("..") {
+        return Err(format!("refusing the path {path}"));
+    }
+    let method = reqwest::Method::from_bytes(method.as_bytes())
+        .map_err(|_| format!("{method} is not a method"))?;
+    let url = format!("http://127.0.0.1:8765{path}");
+    let client = reqwest::Client::new();
+    let mut request = client
+        .request(method, &url)
+        .timeout(std::time::Duration::from_secs(60));
+    if let Some(body) = body {
+        request = request.json(&body);
+    }
+    let resp = request.send().await.map_err(|e| e.to_string())?;
+    let status = resp.status();
+    let text = resp.text().await.map_err(|e| e.to_string())?;
+    if !status.is_success() {
+        return Err(format!("the sidecar answered {status}: {text}"));
+    }
+    serde_json::from_str(&text).map_err(|e| e.to_string())
+}
+
 fn main() {
     tracing_subscriber::fmt()
         .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
@@ -350,7 +384,8 @@ fn main() {
             spirometry_ports,
             spirometry_start,
             spirometry_stream,
-            spirometry_stop
+            spirometry_stop,
+            sidecar_request
         ])
         .setup(|app| {
             let handle = app.handle().clone();

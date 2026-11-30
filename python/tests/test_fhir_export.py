@@ -289,7 +289,126 @@ def test_the_bundle_is_a_valid_fhir_bundle():
             "Observation",
             "ServiceRequest",
             "Patient",
+            "Encounter",
         }
+
+
+# ---------------------------------------------------------------------------
+# the patient and the encounter
+# ---------------------------------------------------------------------------
+
+
+def _resources(bundle: dict, resource_type: str) -> list:
+    return [
+        entry["resource"]
+        for entry in bundle["entry"]
+        if entry["resource"]["resourceType"] == resource_type
+    ]
+
+
+def test_the_bundle_carries_the_patient_the_reports_point_at():
+    output = export_fhir_from_stethos(
+        "PAT-40",
+        {
+            "spirometry": {
+                "success": True,
+                "results": {"measured_values": {"FVC": 3.2}, "pattern": "Normal"},
+            }
+        },
+        patient_context={"patient_id": "PAT-40", "age": 68, "sex": "male"},
+    )
+    bundle = output["bundle"]
+
+    patients = _resources(bundle, "Patient")
+    assert len(patients) == 1
+    assert patients[0]["id"] == "PAT-40"
+    assert patients[0]["gender"] == "male"
+
+    # The report points at the patient, and the patient is there.
+    reports = _resources(bundle, "DiagnosticReport")
+    assert reports
+    for report in reports:
+        assert report["subject"]["reference"] == "Patient/PAT-40"
+
+
+def test_the_bundle_carries_the_encounter_the_reports_point_at():
+    output = export_fhir_from_stethos(
+        "PAT-41",
+        {
+            "spirometry": {
+                "success": True,
+                "results": {"measured_values": {"FVC": 3.2}, "pattern": "Normal"},
+            }
+        },
+    )
+    bundle = output["bundle"]
+
+    encounters = _resources(bundle, "Encounter")
+    assert len(encounters) == 1
+    encounter = encounters[0]
+    assert encounter["status"] == "finished"
+    assert encounter["class"]["code"] == "AMB"
+    assert encounter["subject"]["reference"] == "Patient/PAT-41"
+
+    # Every reference to the encounter resolves.
+    for report in _resources(bundle, "DiagnosticReport"):
+        assert report["encounter"]["reference"] == f"Encounter/{encounter['id']}"
+    for observation in _resources(bundle, "Observation"):
+        assert observation["encounter"]["reference"] == f"Encounter/{encounter['id']}"
+
+
+def test_the_body_measurements_are_observations_and_not_fields_of_the_patient():
+    output = export_fhir_from_stethos(
+        "PAT-42",
+        {
+            "spirometry": {
+                "success": True,
+                "results": {"measured_values": {"FVC": 3.2}, "pattern": "Normal"},
+            }
+        },
+        patient_context={
+            "patient_id": "PAT-42",
+            "age": 68,
+            "sex": "female",
+            "height_cm": 172.0,
+            "weight_kg": 78.0,
+            "bmi": 26.4,
+        },
+    )
+    bundle = output["bundle"]
+
+    patient = _resources(bundle, "Patient")[0]
+    # The date of birth is not invented from the age.
+    assert "birthDate" not in patient
+    assert "name" not in patient
+
+    codes = set()
+    for observation in _resources(bundle, "Observation"):
+        codes |= _codes(observation)
+    assert "8302-2" in codes   # body height
+    assert "29463-7" in codes  # body weight
+    assert "39156-5" in codes  # body mass index
+
+
+def test_a_sex_that_is_not_a_gender_is_left_out():
+    output = export_fhir_from_stethos(
+        "PAT-43",
+        {"spirometry": {"success": True, "results": {"pattern": "Normal"}}},
+        patient_context={"patient_id": "PAT-43", "sex": "not recorded"},
+    )
+    patient = _resources(output["bundle"], "Patient")[0]
+    assert "gender" not in patient
+
+
+def test_the_bundle_carries_a_patient_even_without_any_demographics():
+    output = export_fhir_from_stethos(
+        "PAT-44",
+        {"spirometry": {"success": True, "results": {"pattern": "Normal"}}},
+    )
+    patients = _resources(output["bundle"], "Patient")
+    assert len(patients) == 1
+    assert patients[0]["id"] == "PAT-44"
+    assert "gender" not in patients[0]
 
 
 # ---------------------------------------------------------------------------

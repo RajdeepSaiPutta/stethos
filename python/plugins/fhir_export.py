@@ -155,6 +155,26 @@ class FHIRQuantity:
         }
 
 
+def _gender_of(sex: Any) -> str:
+    """The FHIR administrative gender of a recorded sex, or an empty string.
+
+    The record of the patient holds what the clinician typed. Anything
+    that is not one of the FHIR genders is **left out** rather than
+    guessed: a gender that is wrong is worse than a gender that is
+    missing.
+    """
+    if not isinstance(sex, str):
+        return ""
+    value = sex.strip().lower()
+    if value in ("male", "m", "man"):
+        return "male"
+    if value in ("female", "f", "woman"):
+        return "female"
+    if value in ("other", "o"):
+        return "other"
+    return ""
+
+
 class FHIRBundleBuilder:
     """Builds FHIR R4 bundles from Stethos inference results."""
 
@@ -162,6 +182,125 @@ class FHIRBundleBuilder:
         self.patient_id = patient_id
         self.encounter_id = encounter_id or str(uuid.uuid4())
         self.entries = []
+
+    def add_patient(self, demographics: Optional[Dict[str, Any]] = None) -> str:
+        """Create the Patient the reports and the observations point at.
+
+        The bundle has to carry the patient. A DiagnosticReport whose
+        ``subject`` points at a ``Patient`` that is not in the bundle
+        cannot be loaded into a FHIR server, and the record of the
+        patient is what makes the bundle worth anything.
+
+        What is carried is what the app actually knows:
+
+        * the identifier,
+        * the gender, when the record has one.
+
+        The app does not collect a name — it is not a patient
+        administration system — and it does not know the date of birth,
+        only the age. A date of birth guessed from an age is a date of
+        birth that is wrong, so there is none. The **age, the height and
+        the weight are measurements**, so they go into the bundle as
+        Observations and not as fields of the Patient.
+        """
+        demographics = demographics or {}
+        patient: Dict[str, Any] = {
+            "resourceType": "Patient",
+            "id": self.patient_id,
+            "meta": {"profile": ["http://hl7.org/fhir/StructureDefinition/Patient"]},
+        }
+
+        gender = _gender_of(demographics.get("sex"))
+        if gender:
+            patient["gender"] = gender
+
+        self.entries.insert(0, {"resource": patient, "fullUrl": f"urn:uuid:{self.patient_id}"})
+        return self.patient_id
+
+    def add_encounter(
+        self,
+        started_at: Optional[datetime] = None,
+        kind: str = "AMB",
+    ) -> str:
+        """Create the Encounter the reports and the observations point at.
+
+        Same reason as the Patient: the reference has to resolve. The
+        encounter is **ambulatory** — a workstation at a desk — and it is
+        ``finished``, because the export is written after the work.
+        """
+        started = started_at or datetime.utcnow()
+        encounter = {
+            "resourceType": "Encounter",
+            "id": self.encounter_id,
+            "meta": {"profile": ["http://hl7.org/fhir/StructureDefinition/Encounter"]},
+            "status": "finished",
+            "class": {
+                "system": "http://terminology.hl7.org/CodeSystem/v3-ActCode",
+                "code": kind,
+                "display": "ambulatory",
+            },
+            "subject": {"reference": f"Patient/{self.patient_id}"},
+            "period": {"start": started.isoformat() + "Z"},
+        }
+        self.entries.insert(1, {"resource": encounter, "fullUrl": f"urn:uuid:{self.encounter_id}"})
+        return self.encounter_id
+
+    def add_patient_observations(
+        self,
+        demographics: Optional[Dict[str, Any]] = None,
+        issued: Optional[datetime] = None,
+    ) -> List[str]:
+        """The body measurements of the patient, as Observations.
+
+        The height, the weight and the body mass index are **measured**,
+        so they are Observations of the patient with the standard LOINC
+        codes — and they are the only numbers of the record that can be
+        written down that way.
+        """
+        demographics = demographics or {}
+        issued = issued or datetime.utcnow()
+        obs_ids: List[str] = []
+
+        height = demographics.get("height_cm")
+        if isinstance(height, (int, float)) and height > 0:
+            obs_ids.append(
+                self._add_observation(
+                    code=self._loinc("8302-2", "Body height"),
+                    subject_id=self.patient_id,
+                    encounter_id=self.encounter_id,
+                    issued=issued,
+                    value_quantity=self._quantity(float(height), "cm", "cm"),
+                    category="vital-signs",
+                )
+            )
+
+        weight = demographics.get("weight_kg")
+        if isinstance(weight, (int, float)) and weight > 0:
+            obs_ids.append(
+                self._add_observation(
+                    code=self._loinc("29463-7", "Body weight"),
+                    subject_id=self.patient_id,
+                    encounter_id=self.encounter_id,
+                    issued=issued,
+                    value_quantity=self._quantity(float(weight), "kg", "kg"),
+                    category="vital-signs",
+                )
+            )
+
+        bmi = demographics.get("bmi")
+        if isinstance(bmi, (int, float)) and bmi > 0:
+            obs_ids.append(
+                self._add_observation(
+                    code=self._loinc("39156-5", "Body mass index (BMI) [Ratio]"),
+                    subject_id=self.patient_id,
+                    encounter_id=self.encounter_id,
+                    issued=issued,
+                    value_quantity=self._quantity(float(bmi), "kg/m2", "kg/m2"),
+                    category="vital-signs",
+                )
+            )
+
+        return obs_ids
 
     def add_diagnostic_report(
         self,
@@ -1477,11 +1616,31 @@ def export_fhir_from_stethos(
 
     issued = datetime.utcnow()
 
+    # Nothing that failed is written down. A run that produced no result
+    # produces no bundle: a bundle that holds a patient and nothing else
+    # is not a report of anything.
+    successful = {
+        modality: result
+        for modality, result in modality_results.items()
+        if result.get("success")
+    }
+    if not successful and not (fusion_result and fusion_result.get("success")):
+        return {
+            "bundle": builder.build_bundle(),
+            "cds_hooks": CDSHooksCardBuilder.from_fusion_result(fusion_result or {}, patient_id),
+        }
+
+    # The patient and the encounter come first: every report and every
+    # observation in the bundle points at them, and a reference that
+    # does not resolve is a bundle a FHIR server cannot load.
+    builder.add_patient(patient_context)
+    builder.add_encounter(issued)
+    builder.add_patient_observations(patient_context, issued)
+
     # Add modality diagnostic reports and observations
-    for modality, result in modality_results.items():
-        if result.get("success"):
-            builder.add_diagnostic_report(modality, result, issued=issued)
-            builder.add_observations(modality, result, issued=issued)
+    for modality, result in successful.items():
+        builder.add_diagnostic_report(modality, result, issued=issued)
+        builder.add_observations(modality, result, issued=issued)
 
     # Add fusion report
     if fusion_result and fusion_result.get("success"):

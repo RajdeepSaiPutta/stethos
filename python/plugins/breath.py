@@ -37,6 +37,11 @@ from plugins.legacy_specs import BREATH_CLASS_NAMES
 
 logger = logging.getLogger(__name__)
 
+#: A top probability below this is not a finding. With four classes
+#: chance is 25 %, and a window whose classes all sit near a quarter is a
+#: window the model could not separate.
+CONFIDENCE_FLOOR = 0.50
+
 __all__ = ["BreathPlugin", "register_breath_plugin"]
 
 
@@ -92,7 +97,13 @@ class BreathPlugin(ModalityPlugin):
 
     def preprocess(self, input_data: InferenceInput) -> Any:
         source = input_data.data if input_data.data is not None else input_data.data_path
-        if isinstance(source, np.ndarray):
+        if isinstance(source, (list, tuple)):
+            # The live capture of the microphone sends the samples with
+            # the request, so they arrive as a list of numbers.
+            samples = np.asarray(source, dtype=np.float32).ravel()
+            rate = int(input_data.options.get("sample_rate", SAMPLE_RATE))
+            signal = resample(samples, rate, SAMPLE_RATE)
+        elif isinstance(source, np.ndarray):
             samples = source.astype(np.float32).ravel()
             rate = int(input_data.options.get("sample_rate", SAMPLE_RATE))
             signal = resample(samples, rate, SAMPLE_RATE)
@@ -148,17 +159,38 @@ class BreathPlugin(ModalityPlugin):
         )
 
     def _interpret(self, probs: Dict[str, float]) -> str:
-        """Generate clinical interpretation."""
+        """Say what the model answered, and no more than that.
+
+        The panel used to turn a class label into a differential
+        diagnosis — *"crackles detected, consider CHF, pneumonia or
+        fibrosis"* — and it printed it for any confidence at all. With
+        four classes, a window whose probabilities all sit near 25 %
+        carries no information, and the old text still named three
+        diseases for it. The model was trained on synthetic waveforms
+        and is not clinically validated (``MODEL_CARDS.md``), so the
+        interpretation now states the class the model chose, its
+        probability, and whether the choice means anything.
+        """
         pred = max(probs, key=probs.get)
         confidence = probs[pred]
 
-        interpretations = {
-            "normal": "Breath sounds within normal limits. No adventitious sounds detected.",
-            "crackle": f"Crackles detected (confidence: {confidence:.1%}). Suggests alveolar/interstitial pathology. Consider CHF, pneumonia, or fibrosis.",
-            "wheeze": f"Wheezes detected (confidence: {confidence:.1%}). Indicates airway obstruction. Consider asthma, COPD, or bronchiolitis.",
-            "both": f"Both crackles and wheezes detected (confidence: {confidence:.1%}). Mixed obstructive and restrictive pattern. Urgent evaluation recommended.",
+        if confidence < CONFIDENCE_FLOOR:
+            return (
+                f"The model could not separate the classes on this window: "
+                f"the highest is '{pred}' at {confidence:.1%}, and every class "
+                f"is close to a quarter. No finding."
+            )
+
+        labels = {
+            "normal": "no adventitious sound class",
+            "crackle": "crackles",
+            "wheeze": "wheezes",
+            "both": "both crackles and wheezes",
         }
-        return interpretations.get(pred, "Unable to interpret")
+        return (
+            f"The model classified this window as {labels.get(pred, pred)} "
+            f"({confidence:.1%})."
+        )
 
 
 # Register plugin
