@@ -120,7 +120,7 @@ def install_network_guard() -> None:
 # ---------------------------------------------------------------------------
 
 
-def _synthetic_ct(path: Path) -> str:
+def synthetic_ct(path: Path) -> str:
     """A small CT-like volume with a round lesion."""
     import numpy as np
 
@@ -138,7 +138,7 @@ def _synthetic_ct(path: Path) -> str:
     return str(path)
 
 
-def _synthetic_edf(path: Path) -> str:
+def synthetic_edf(path: Path) -> str:
     """A tiny three-channel PSG recording.
 
     The sleep model expects exactly the three channels of the Sleep-EDF
@@ -187,7 +187,7 @@ def _synthetic_edf(path: Path) -> str:
     return str(path)
 
 
-def _synthetic_wav(path: Path) -> str:
+def synthetic_wav(path: Path) -> str:
     """A short recording with a puff (for the inhaler model)."""
     import numpy as np
     import wave
@@ -213,7 +213,7 @@ def _synthetic_wav(path: Path) -> str:
     return str(path)
 
 
-def _synthetic_spirometry(path: Path) -> str:
+def synthetic_spirometry(path: Path) -> str:
     payload = {
         "patient_id": "E2E-PAT-001",
         "age": 68,
@@ -299,10 +299,10 @@ def run(skip_slow: bool = False) -> Report:
     # -- 4. every modality runs ----------------------------------------------
     with tempfile.TemporaryDirectory(prefix="stethos-e2e-") as tmp:
         tmpdir = Path(tmp)
-        ct_path = _synthetic_ct(tmpdir / "volume.npy")
-        edf_path = _synthetic_edf(tmpdir / "recording.edf")
-        wav_path = _synthetic_wav(tmpdir / "inhaler.wav")
-        spiro_path = _synthetic_spirometry(tmpdir / "spirometry.json")
+        ct_path = synthetic_ct(tmpdir / "volume.npy")
+        edf_path = synthetic_edf(tmpdir / "recording.edf")
+        wav_path = synthetic_wav(tmpdir / "inhaler.wav")
+        spiro_path = synthetic_spirometry(tmpdir / "spirometry.json")
         png_path = REPO_ROOT / "test-data" / "cxr-high-risk.png"
 
         runs = [

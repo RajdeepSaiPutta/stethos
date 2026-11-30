@@ -1265,7 +1265,13 @@ class FHIRBundleBuilder:
                     "display": "Right-ventricular overload (RV/LV > 1)"
                 })
 
-        return codes
+        # ``DiagnosticReport.conclusionCode`` is a list of **CodeableConcept**,
+        # not a list of Coding. A bare Coding is not valid FHIR: the official
+        # HAPI validator parses it as an unknown element and reports
+        # "Unknown element 'system' found while parsing". The codes are
+        # built as Codings above, because that is what they are, and they are
+        # wrapped into their CodeableConcept once, here.
+        return [{"coding": [code]} for code in codes]
 
     def _build_observation_references(self, modality: str, result: Dict[str, Any]) -> List[Dict]:
         # Return references to the observation resources

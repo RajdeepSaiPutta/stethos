@@ -12,6 +12,71 @@ permissions:
   contents: write
 
 jobs:
+  # The quality gate. The five installer legs build the product; this job
+  # decides whether the product is allowed to ship. It runs the **Python**
+  # test suite as well - the sidecar, the plugins, the exporters and the
+  # spirometry device code are all Python, and until now none of it was
+  # tested in CI at all.
+  quality:
+    name: Tests (quality gate)
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Install the Python test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r python/requirements-sidecar.txt
+          # The training tests need torch. The CPU wheel is enough - they
+          # never touch a GPU - and it is a fraction of the size of the
+          # CUDA wheel.
+          pip install torch torchaudio --index-url https://download.pytorch.org/whl/cpu
+          pip install pytest
+
+      - name: Run the Python test suite
+        working-directory: python
+        run: python -m pytest -q
+
+      - name: Install the npm dependencies
+        run: npm ci
+
+      - name: Type-check and test the frontend
+        run: |
+          npx tsc --noEmit
+          npm run test:frontend
+
+      # The official FHIR validator. The jar is 351 MB and is not in the
+      # repository; the release of the HAPI FHIR project carries it.
+      - name: Download the HAPI FHIR validator
+        run: |
+          mkdir -p ~/.cache/hapi
+          curl -sSL -o ~/.cache/hapi/cli.zip \
+            https://github.com/hapifhir/hapi-fhir/releases/download/v9.0.0/hapi-fhir-9.0.0-cli.zip
+          unzip -q -o ~/.cache/hapi/cli.zip -d ~/.cache/hapi
+          rm ~/.cache/hapi/cli.zip
+          ls -lh ~/.cache/hapi/hapi-fhir-cli.jar
+
+      # The bundle the app exports is validated against FHIR R4 by the
+      # validator of the specification. A bundle that another system cannot
+      # read is a broken export, and the export is how the results leave
+      # the machine.
+      - name: Validate the FHIR export with the official validator
+        run: python scripts/validate_fhir.py
+
   build:
     name: ${{ matrix.label }}
     runs-on: ${{ matrix.os }}
@@ -296,7 +361,9 @@ jobs:
   publish:
     name: Attach to GitHub Release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: build
+    # The release waits for the tests as well. A clinical workstation that
+    # ships with a failing test suite is a workstation nobody should run.
+    needs: [build, quality]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4

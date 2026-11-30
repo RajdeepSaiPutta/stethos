@@ -394,3 +394,40 @@ def test_failed_inference_produces_no_resources():
         "PAT-5", {"ct_quant": {"success": False, "error": "no lung"}}
     )
     assert output["bundle"]["entry"] == []
+
+
+def test_the_conclusion_codes_are_codeable_concepts():
+    """``conclusionCode`` is a list of CodeableConcept, not of Coding.
+
+    A bare Coding is not valid FHIR: the official HAPI validator parses it
+    as an unknown element and reports "Unknown element 'system' found while
+    parsing". The validator is the gate of W2-06, and this is the defect
+    it found.
+    """
+    result = {
+        "success": True,
+        "results": {
+            "lung_volume_ml": 4210.5,
+            "lav_percent": 12.3,
+            "gg_percent": 8.1,
+            "solid_percent": 5.5,
+            "mean_hu": -812.0,
+            "severity": {"emphysema": "moderate", "ground_glass": "none"},
+        },
+        "metadata": {"model": "ct_quant_v2"},
+    }
+    output = export_fhir_from_stethos("PAT-20", {"ct_quant": result})
+    reports = [
+        entry["resource"]
+        for entry in output["bundle"]["entry"]
+        if entry["resource"]["resourceType"] == "DiagnosticReport"
+    ]
+    assert reports, "the CT report is missing from the bundle"
+
+    conclusion_codes = reports[0].get("conclusionCode", [])
+    assert conclusion_codes, "the emphysema conclusion did not reach the bundle"
+    for concept in conclusion_codes:
+        assert set(concept.keys()) == {"coding"}, concept
+        coding = concept["coding"][0]
+        assert coding["system"]
+        assert coding["code"]
