@@ -45,7 +45,10 @@ jobs:
           # never touch a GPU - and it is a fraction of the size of the
           # CUDA wheel.
           pip install torch torchaudio --index-url https://download.pytorch.org/whl/cpu
-          pip install pytest
+          # fastapi.testclient drives the real ASGI app in the endpoint
+          # tests and needs httpx; it is a test dependency, not a runtime
+          # one, so it is not in requirements-sidecar.txt.
+          pip install pytest httpx
 
       - name: Run the Python test suite
         working-directory: python
