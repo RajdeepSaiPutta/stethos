@@ -43,8 +43,9 @@ jobs:
           pip install -r python/requirements-sidecar.txt
           # The training tests need torch. The CPU wheel is enough - they
           # never touch a GPU - and it is a fraction of the size of the
-          # CUDA wheel.
-          pip install torch torchaudio --index-url https://download.pytorch.org/whl/cpu
+          # CUDA wheel. torchvision comes with it: the backbones of the
+          # CT and the X-ray models are torchvision networks.
+          pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cpu
           # fastapi.testclient drives the real ASGI app in the endpoint
           # tests and needs httpx; it is a test dependency, not a runtime
           # one, so it is not in requirements-sidecar.txt.

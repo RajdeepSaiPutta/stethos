@@ -234,6 +234,10 @@ def test_model_predicts_mask_attenuation_and_tissue():
     """The three heads have to agree on the output grid."""
     import torch
 
+    pytest.importorskip(
+        "torchvision", reason="the backbone of the model is a torchvision network"
+    )
+
     from plugins.ct_quant.model import OUTPUT_SIZE, CTQuantModel
 
     model = CTQuantModel(pretrained=False)

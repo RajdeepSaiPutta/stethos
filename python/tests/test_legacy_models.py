@@ -93,6 +93,9 @@ def test_the_breath_model_accepts_a_recording_of_any_length():
 
 
 def test_the_cxr_classifier_matches_the_checkpoint():
+    pytest.importorskip(
+        "torchvision", reason="the backbone of the model is a torchvision network"
+    )
     _, state = _load_state(CHECKPOINT_DIR / "cxr_classifier.pt")
     model = CXRClassifier(num_classes=14, pretrained=False)
     model.load_state_dict(state)
@@ -111,6 +114,9 @@ def test_the_cxr_classifier_matches_the_checkpoint():
 
 
 def test_the_cxr_segmenter_matches_the_checkpoint():
+    pytest.importorskip(
+        "torchvision", reason="the backbone of the model is a torchvision network"
+    )
     _, state = _load_state(CHECKPOINT_DIR / "cxr_segmenter.pt")
     model = MedSAMSegmenter(num_classes=5)
     model.load_state_dict(state)

@@ -37,6 +37,7 @@ requires_data = pytest.mark.skipif(
 )
 
 
+@requires_data
 def test_preprocess_produces_the_expected_tensor():
     from plugins.ct_emphysema.plugin import load_slice
 
@@ -56,6 +57,7 @@ def test_preprocess_handles_padding_values():
 
 
 @requires_model
+@requires_data
 def test_plugin_runs_inference():
     from plugins.base import InferenceInput
 
