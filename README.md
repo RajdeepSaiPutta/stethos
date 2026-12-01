@@ -51,6 +51,12 @@ it **conducts the test**:
 - the technician accepts or rejects each effort, and the best accepted
   effort is the one that is reported.
 
+While the effort runs, the patient watches a **balloon** fill with the air
+they have expired, and the litres are printed next to it. It is filled from
+the measured volume and from nothing else — nothing animates on its own —
+because a balloon that filled when nobody was blowing would teach the
+patient the wrong thing.
+
 The panel shows the **measured** values ("measured at the spirometer") and
 the estimate of the model ("the model's estimate (not measured)") in two
 separate blocks, so the two can never be mistaken for one another. Every
@@ -66,6 +72,39 @@ clinically validated** — the app says so on the screen and in the
 exported record. The exported report follows the same rule: the PDF, the
 DICOM SR and the FHIR bundle carry the measured values, and the FHIR
 Observations never carry the estimate of the model.
+
+### Sleep staging, and what the panel does not show
+
+A sleep study is read as a **hypnogram** — the stage of every 30 s epoch of
+the night, drawn as blocks — and the sleep panel draws one, from the stages
+the model predicted, with no smoothing and no gap filling: a smoothed
+hypnogram is not the answer of the model any more. The summary (sleep time,
+efficiency, the minutes in each stage) is computed from the same sequence,
+so the picture and the numbers cannot disagree.
+
+The panel does **not** show an apnoea–hypopnoea index. The model stages the
+epochs of the recording, and the respiratory events are not part of the
+input: an AHI has to come from annotated events, and the corpus this model
+was trained on carries none. The panel says that in the place where the
+number would stand, instead of printing a number nobody measured.
+
+### The record of the patient
+
+Patients, examinations, measurements and the reports live in a **SQLite**
+database in the data directory of the platform, owned by the user alone
+(`0600`, directory `0700`). Every write leaves a row in the audit trail, a
+partial update never erases a field that was not sent, and deleting a
+patient cascades to their studies and still leaves the audit row.
+
+- The **Timeline** draws the measured FEV₁, FVC and FEV₁/FVC over time. Only
+  what a device measured is on a line; an estimate of a model stays in the
+  table, labelled. The line is the record of the patient, **not a forecast**.
+- A **care plan** is text the clinician writes — the app does not propose
+  one, because a model that proposed a treatment would be making a clinical
+  decision. It is kept with the record and exported as a FHIR `CarePlan`
+  exactly as it was written. A patient without a plan gets a bundle without
+  a `CarePlan`, and a withdrawn plan stays in the record but does not go
+  into the export.
 
 ### The 3D viewer
 
