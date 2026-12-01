@@ -12,7 +12,7 @@
 > `feat(scope): description [W1-03]`.
 
 **Version:** 1.31
-**Last updated:** 2026-11-30
+**Last updated:** 2026-12-01
 **Owner:** solo (rajdeep)
 **Plan horizon:** 8 weeks (56 days)
 
