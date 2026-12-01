@@ -5,7 +5,7 @@ import {
   nightHours,
   stageColor,
   stageLabel,
-} from '../lib/sleep/hypnogram.ts'
+} from '../lib/sleep/hypnogram'
 
 /**
  * The hypnogram of a night of sleep.
