@@ -216,6 +216,18 @@ class SleepStagingPlugin(ModalityPlugin):
             "Automated AASM staging from a single channel set. Confirm against "
             "the full polysomnogram before clinical use."
         )
+        # The AHI is **not** in the answer, and the reason is written
+        # down: the model stages the epochs of the recording, and the
+        # respiratory events (the apnoeas and the hypopnoeas) are not
+        # part of the input. A number for the AHI would have to come
+        # from annotated events - a model that made one up would be
+        # making a clinical measurement.
+        results["ahi"] = None
+        results["ahi_reason"] = (
+            "not available: the model stages the epochs of the recording, "
+            "and the respiratory events are not part of the input. The AHI "
+            "has to come from annotated events."
+        )
         return InferenceOutput(
             modality=self.metadata.name,
             success=True,

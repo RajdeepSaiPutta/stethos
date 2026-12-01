@@ -79,6 +79,34 @@ def test_plugin_classifies_a_single_epoch():
 
 
 @requires_model
+def test_the_plugin_does_not_make_up_an_ahi():
+    """The AHI is not in the answer, and the reason is written down.
+
+    The model stages the epochs of the recording; the respiratory events
+    are not part of the input. A number for the AHI would be a clinical
+    measurement that nobody made.
+    """
+    from plugins.base import InferenceInput
+
+    manager = ModelManager(MODEL_DIR)
+    plugin = SleepStagingPlugin(model_key="sleep_staging_v1", model_manager=manager)
+    plugin.load_model()
+
+    epoch = np.zeros((3, EPOCH_SAMPLES), dtype=np.float32)
+    prepared = plugin.preprocess(
+        InferenceInput(modality="sleep_staging", data_path="memory", data=epoch)
+    )
+    raw = plugin.infer(prepared, {})
+    result = plugin.postprocess(raw, {})
+
+    assert result.results["ahi"] is None
+    assert "not available" in result.results["ahi_reason"]
+    assert "annotated events" in result.results["ahi_reason"]
+    # And no number that could pass for an AHI is hiding anywhere.
+    assert "ahi" not in result.results["summary"]
+
+
+@requires_model
 @requires_data
 def test_plugin_scores_a_whole_night():
     from plugins.base import InferenceInput
@@ -97,6 +125,11 @@ def test_plugin_scores_a_whole_night():
     summary = output.results["summary"]
     assert summary["epochs"] == len(stages)
     assert 0.0 <= summary["sleep_efficiency_percent"] <= 100.0
+    # The night is what the picture is drawn from: the number of epochs
+    # and the length of the recording agree.
+    assert summary["total_recording_minutes"] == pytest.approx(
+        len(stages) * 30 / 60, abs=0.1
+    )
 
 
 @requires_model

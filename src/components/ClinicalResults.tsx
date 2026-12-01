@@ -15,6 +15,8 @@ import React from 'react'
 import type { ModalityResult } from '../lib/types'
 import { ConfidenceBadge } from './ConfidenceBadge'
 import { fmt, survivalPercent } from '../lib/format'
+import { stageColor } from '../lib/sleep/hypnogram'
+import { SleepHypnogram } from './SleepHypnogram'
 
 /** The measurement grid.
  *
@@ -207,7 +209,7 @@ const STAGE_LABEL: Record<string, string> = {
   N1: 'N1 · light sleep',
   N2: 'N2 · deep sleep',
   N3: 'N3 · slow-wave sleep',
-  R: 'REM',
+  REM: 'REM',
 }
 
 export function SleepStagingResult({ result }: { result: ModalityResult }) {
@@ -260,7 +262,7 @@ export function SleepStagingResult({ result }: { result: ModalityResult }) {
                       className="block h-full"
                       style={{
                         width: `${Math.max(0, Math.min(100, percent[stage] as number))}%`,
-                        background: stage === 'W' ? 'var(--border-bright)' : 'var(--accent)',
+                        background: stageColor(stage),
                       }}
                     />
                   </span>
@@ -276,6 +278,32 @@ export function SleepStagingResult({ result }: { result: ModalityResult }) {
           </dl>
         </div>
       )}
+
+      {/* The night itself. The stages the model predicted, epoch by
+          epoch - the picture a sleep physician reads first. */}
+      {Array.isArray(r.stages) && r.stages.length > 1 && (
+        <SleepHypnogram stages={r.stages as string[]} />
+      )}
+
+      {/* The AHI. It is not there, and the panel says why instead of
+          showing a number nobody measured: the model stages the
+          epochs, and the respiratory events are not part of the input. */}
+      {r.ahi === null || r.ahi === undefined ? (
+        <div className="inset-well p-3">
+          <p className="text-[9.5px] uppercase tracking-widest text-[var(--text-faint)] mb-1">
+            AHI
+          </p>
+          <p className="text-[11px] text-[var(--text-muted)]">
+            {r.ahi_reason ??
+              'not available: the model stages the epochs of the recording, and the respiratory events are not part of the input.'}
+          </p>
+        </div>
+      ) : (
+        <StatGrid
+          items={[{ label: 'AHI', value: fmt(r.ahi as number, 1, ' /h') }]}
+        />
+      )}
+
       {r.probabilities && Object.keys(r.probabilities).length > 0 && (
         <div className="space-y-2">
           <p className="section-title">epoch probability</p>

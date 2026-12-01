@@ -27,6 +27,15 @@
   --good: #58a672;
   --warn: #c9964d;
   --bad: #d15555;
+
+  /* The stages of the hypnogram. The sleep picture is read by its
+     colours: wake is warm, REM is violet, and the three sleep stages
+     are three shades of blue - light sleep light, deep sleep dark. */
+  --stage-wake: #c9964d;
+  --stage-rem: #a97fc0;
+  --stage-n1: #6f9fc4;
+  --stage-n2: #47739a;
+  --stage-n3: #2f4f73;
 }
 
 * {
