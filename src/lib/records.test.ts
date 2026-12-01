@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import {
   observationsFromResult,
   seriesFor,
+  timelineHasContent,
   type StoredObservation,
 } from './records.ts'
 
@@ -130,4 +131,69 @@ test('the timeline reads from the front to the back', () => {
 
   const everything = seriesFor(observations, '19905-7', false)
   assert.equal(everything.length, 3)
+})
+
+/* ------------------------------------------------------------------ */
+/* The record, and what counts as something in it                       */
+/* ------------------------------------------------------------------ */
+
+const EMPTY_TIMELINE = {
+  patient: { patient_id: 'P-1' },
+  studies: [],
+  observations: [],
+  reports: [],
+  care_plans: [],
+}
+
+test('a record with a plan is not an empty record', () => {
+  // A patient with a care plan and no examination yet is not a patient
+  // with nothing recorded: the plan is in the record, and a panel that
+  // said "nothing recorded" would hide the plan the clinician wrote.
+  assert.equal(
+    timelineHasContent({
+      ...EMPTY_TIMELINE,
+      care_plans: [
+        {
+          id: 'plan-1',
+          patient_id: 'P-1',
+          intent: 'Review in eight weeks.',
+          status: 'active',
+        },
+      ],
+    }),
+    true,
+  )
+})
+
+test('a record with an examination is not an empty record', () => {
+  assert.equal(
+    timelineHasContent({
+      ...EMPTY_TIMELINE,
+      studies: [{ id: 's-1', patient_id: 'P-1', modality: 'spirometry' } as any],
+    }),
+    true,
+  )
+})
+
+test('a record with nothing in it is empty', () => {
+  assert.equal(timelineHasContent(EMPTY_TIMELINE as any), false)
+})
+
+test('a record that was never read is not content', () => {
+  // The timeline of a patient the store did not answer for is null, and
+  // null must not be read as "there is something here".
+  assert.equal(timelineHasContent(null), false)
+  assert.equal(timelineHasContent(undefined), false)
+})
+
+test('a timeline without the optional plan list still counts its examinations', () => {
+  const { care_plans: _dropped, ...withoutPlans } = EMPTY_TIMELINE
+  assert.equal(timelineHasContent(withoutPlans as any), false)
+  assert.equal(
+    timelineHasContent({
+      ...withoutPlans,
+      observations: [{ code: '19905-7', value: 1.9 } as any],
+    }),
+    true,
+  )
 })

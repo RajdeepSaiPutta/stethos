@@ -94,6 +94,23 @@ export interface Timeline {
   care_plans?: StoredCarePlan[]
 }
 
+/**
+ * Does the record of this patient hold anything at all?
+ *
+ * The timeline says *"nothing recorded for this patient yet"* when the
+ * answer is no, and a care plan is part of the record: a patient with a
+ * plan and no examination yet is not a patient with nothing recorded,
+ * and a panel that said so would hide the plan the clinician wrote.
+ */
+export function timelineHasContent(timeline: Timeline | null | undefined): boolean {
+  if (!timeline) return false
+  return (
+    (timeline.studies?.length ?? 0) > 0 ||
+    (timeline.observations?.length ?? 0) > 0 ||
+    (timeline.care_plans?.length ?? 0) > 0
+  )
+}
+
 async function request<T>(
   method: string,
   path: string,

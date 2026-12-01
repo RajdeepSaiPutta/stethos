@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Activity, Database, TrendingUp } from 'lucide-react'
+import { Activity, Database, FileText, TrendingUp } from 'lucide-react'
 
 import {
   timeline,
+  timelineHasContent,
   seriesFor,
+  type StoredCarePlan,
   type StoredObservation,
   type StoredStudy,
   type Timeline,
@@ -60,9 +62,10 @@ export function TimelinePanel({ patientId }: { patientId: string }) {
         return
       }
       setData(answer)
-      const hasSomething =
-        answer.studies.length > 0 || answer.observations.length > 0
-      setState(hasSomething ? 'ready' : 'empty')
+      // A plan is part of the record too. A patient with a care plan and
+      // no examination yet is not a patient with nothing recorded, and
+      // the panel must not say so.
+      setState(timelineHasContent(answer) ? 'ready' : 'empty')
     })
     return () => { cancelled = true }
   }, [patientId])
@@ -115,39 +118,123 @@ export function TimelinePanel({ patientId }: { patientId: string }) {
 
   return (
     <div className="max-w-4xl mx-auto space-y-3 animate-fade-in">
-      <div className="panel">
-        <div className="panel-header" style={{ background: 'var(--panel)' }}>
-          <span className="flex items-center gap-2">
-            <TrendingUp className="w-3.5 h-3.5 text-[var(--accent)]" />
-            <span className="panel-title">Timeline · {patientId}</span>
-          </span>
-          <span className="mono text-[10px] text-[var(--text-faint)]">
-            {data.studies.length} examinations · {measured.length} measured values
-          </span>
-        </div>
+      {data.observations.length > 0 ? (
+        <div className="panel">
+          <div className="panel-header" style={{ background: 'var(--panel)' }}>
+            <span className="flex items-center gap-2">
+              <TrendingUp className="w-3.5 h-3.5 text-[var(--accent)]" />
+              <span className="panel-title">Timeline · {patientId}</span>
+            </span>
+            <span className="mono text-[10px] text-[var(--text-faint)]">
+              {data.studies.length} examinations · {measured.length} measured values
+            </span>
+          </div>
 
-        <div className="p-3.5 grid grid-cols-1 sm:grid-cols-3 gap-3">
-          {TRACKS.map((track) => (
-            <Track
-              key={track.code}
-              label={track.label}
-              unit={track.unit}
-              digits={track.digits}
-              points={seriesFor(data.observations, track.code)}
-            />
-          ))}
-        </div>
+          <div className="p-3.5 grid grid-cols-1 sm:grid-cols-3 gap-3">
+            {TRACKS.map((track) => (
+              <Track
+                key={track.code}
+                label={track.label}
+                unit={track.unit}
+                digits={track.digits}
+                points={seriesFor(data.observations, track.code)}
+              />
+            ))}
+          </div>
 
-        <p className="px-3.5 pb-3 text-[10.5px] text-[var(--text-faint)]">
-          the values the devices measured, in the order they were measured. this is the
-          record of the patient, not a forecast — the model that was supposed to predict
-          the trajectory had no trained weights and was removed.
-        </p>
-      </div>
+          <p className="px-3.5 pb-3 text-[10.5px] text-[var(--text-faint)]">
+            the values the devices measured, in the order they were measured. this is the
+            record of the patient, not a forecast — the model that was supposed to predict
+            the trajectory had no trained weights and was removed.
+          </p>
+        </div>
+      ) : (
+        <div className="panel p-3.5">
+          <p className="text-[11.5px] text-[var(--text-muted)]">
+            no examination has been recorded for this patient yet, so there is no line to
+            draw.
+          </p>
+        </div>
+      )}
 
       <MeasurementTable observations={data.observations} />
 
+      <CarePlanList plans={data.care_plans ?? []} />
+
       <StudyList studies={data.studies} />
+    </div>
+  )
+}
+
+/**
+ * The care plan of the patient.
+ *
+ * A plan states clinical intent, and the app does not infer intent: the
+ * text below is the one the clinician wrote, printed as it was written.
+ * A withdrawn plan stays in the record and is shown as withdrawn - it
+ * does not go into the export, and the card says so, because a plan
+ * that quietly disappeared would look like a plan that never existed.
+ */
+function CarePlanList({ plans }: { plans: StoredCarePlan[] }) {
+  if (plans.length === 0) return null
+
+  const active = plans.filter((plan) => plan.status !== 'revoked')
+  const withdrawn = plans.filter((plan) => plan.status === 'revoked')
+
+  return (
+    <div className="panel p-3.5 space-y-3">
+      <p className="section-title">care plan</p>
+
+      {active.length === 0 && (
+        <p className="text-[11.5px] text-[var(--text-muted)]">
+          every plan written for this patient has been withdrawn. a withdrawn plan stays in
+          the record and does not go into the export.
+        </p>
+      )}
+
+      {active.map((plan) => (
+        <div key={plan.id} className="inset-well p-3 space-y-1.5">
+          <div className="flex items-baseline justify-between gap-3">
+            <p className="text-[12px] text-[var(--text)] font-medium">
+              {plan.title || 'care plan'}
+            </p>
+            <span className="mono text-[10px] text-[var(--text-faint)] shrink-0">
+              {plan.author ? `${plan.author} · ` : ''}
+              {(plan.updated_at || plan.created_at || '').slice(0, 10)}
+            </span>
+          </div>
+          <p className="text-[11.5px] text-[var(--text-muted)] whitespace-pre-wrap">
+            {plan.intent}
+          </p>
+        </div>
+      ))}
+
+      {withdrawn.length > 0 && (
+        <details className="text-[11px] text-[var(--text-faint)]">
+          <summary className="cursor-pointer">
+            {withdrawn.length} withdrawn {withdrawn.length === 1 ? 'plan' : 'plans'}
+          </summary>
+          <div className="space-y-2 mt-2">
+            {withdrawn.map((plan) => (
+              <div key={plan.id} className="inset-well p-2.5 space-y-1 opacity-70">
+                <p className="text-[11.5px] text-[var(--text-muted)]">
+                  {plan.title || 'care plan'}{' '}
+                  <span className="mono text-[10px]">· withdrawn</span>
+                </p>
+                <p className="text-[11px] text-[var(--text-faint)] whitespace-pre-wrap">
+                  {plan.intent}
+                </p>
+              </div>
+            ))}
+          </div>
+        </details>
+      )}
+
+      <p className="text-[10.5px] text-[var(--text-faint)] flex items-start gap-1.5">
+        <FileText className="w-3 h-3 mt-0.5 shrink-0" aria-hidden="true" />
+        written by the clinician — the app does not propose a plan, and the export carries
+        it as a FHIR CarePlan exactly as it was written.
+      </p>
     </div>
   )
 }
