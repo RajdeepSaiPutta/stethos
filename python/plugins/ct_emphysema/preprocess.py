@@ -87,9 +87,20 @@ def resize_square(image: np.ndarray, size: int = TRAIN_SIZE) -> np.ndarray:
             anti_aliasing=True,
             preserve_range=True,
         )
-    except ImportError:
-        import torch
-        import torch.nn.functional as F
+    except ImportError as exc:
+        # The fallback is the torch resize, and torch is a **training**
+        # package: the shipped sidecar does not carry it. So when neither
+        # is there the message has to say which package is missing -
+        # a bare "No module named 'torch'" would send whoever reads it
+        # looking for the wrong thing.
+        try:
+            import torch
+            import torch.nn.functional as F
+        except ImportError as torch_exc:
+            raise ImportError(
+                "the resize needs scikit-image or torch: install scikit-image "
+                "(the sidecar ships it)"
+            ) from torch_exc
 
         tensor = torch.from_numpy(np.asarray(image, dtype=np.float32))[None, None]
         resized = F.interpolate(tensor, size=(size, size), mode="bilinear", align_corners=False)

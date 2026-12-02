@@ -26,6 +26,13 @@ tifffile>=2026.1.14
 scipy
 scikit-image
 opencv-python-headless
+# The NIfTI reader. A CT is a NIfTI file in the formats the radiology
+# departments export, and the three CT plugins (quantification, the
+# classical rules and the survival model) read it: the voxel size is
+# in the header of the file, and without it the millilitres would be a
+# guess. It is a pure-Python package and it depends on numpy, which is
+# already here.
+nibabel
 fastapi
 uvicorn[standard]
 pydantic

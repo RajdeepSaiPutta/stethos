@@ -61,6 +61,13 @@ hiddenimports = [
     "onnxruntime.capi.onnxruntime_pybind11_state",
     "tifffile",
     "pyedflib",
+    # The NIfTI reader. The import sits inside a function, so the name
+    # is written here as well: a missing entry would show up as a
+    # runtime error in the clinic ("No module named 'nibabel'") when a
+    # CT is dropped in, and not as a build failure.
+    "nibabel",
+    "nibabel.files",
+    "nibabel.loadsave",
     # The serial port of a spirometer. The list_ports backend is
     # different on every platform, and PyInstaller's hook does not
     # always find it.
