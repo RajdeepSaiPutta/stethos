@@ -176,12 +176,71 @@ MIGRATIONS: List[tuple] = [
         CREATE INDEX idx_care_plan_patient ON care_plan(patient_id, updated_at DESC);
         """,
     ),
+    (
+        3,
+        """
+        CREATE TABLE clinical_score (
+            id          TEXT PRIMARY KEY,
+            patient_id  TEXT NOT NULL REFERENCES patient(id) ON DELETE CASCADE,
+            study_id    TEXT REFERENCES study(id) ON DELETE SET NULL,
+            score_id    TEXT NOT NULL,
+            name        TEXT NOT NULL,
+            inputs      TEXT NOT NULL,
+            result      TEXT NOT NULL,
+            score_value REAL,
+            band        TEXT,
+            computed_at TEXT NOT NULL,
+            author      TEXT
+        );
+
+        CREATE INDEX idx_clinical_score_patient
+            ON clinical_score(patient_id, computed_at DESC);
+        """,
+    ),
+    (
+        4,
+        """
+        CREATE TABLE visit_note (
+            id           TEXT PRIMARY KEY,
+            patient_id   TEXT NOT NULL REFERENCES patient(id) ON DELETE CASCADE,
+            encounter_id TEXT REFERENCES encounter(id) ON DELETE SET NULL,
+            study_id     TEXT REFERENCES study(id) ON DELETE SET NULL,
+            title        TEXT,
+            body         TEXT NOT NULL,
+            author       TEXT,
+            signed_at    TEXT,
+            created_at   TEXT NOT NULL,
+            updated_at   TEXT NOT NULL
+        );
+
+        CREATE INDEX idx_visit_note_patient
+            ON visit_note(patient_id, updated_at DESC);
+        """,
+    ),
 ]
 
 
 def _now() -> str:
     """The current time, in UTC, in the ISO format of the record."""
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+#: The tables whose rows belong to exactly one patient.
+#:
+#: A write that names the identifier of a row in one of these tables may
+#: only do so when the row belongs to the patient the write is about.
+#: The list is closed: a table that is not in it is not protected by
+#: ``Database._assert_belongs_to_patient``.
+_PATIENT_SCOPED_TABLES = frozenset(
+    {
+        "study",
+        "observation",
+        "report",
+        "care_plan",
+        "clinical_score",
+        "visit_note",
+    }
+)
 
 
 def default_database_path() -> Path:
@@ -280,6 +339,44 @@ class Database:
     def _ready(self) -> None:
         if not self._migrated:
             self.migrate()
+
+    # -- whose record is it -------------------------------------------------
+
+    def _assert_belongs_to_patient(
+        self,
+        connection: sqlite3.Connection,
+        table: str,
+        row_id: Optional[str],
+        patient_id: str,
+    ) -> None:
+        """Refuse to write over a row that belongs to another patient.
+
+        A write may name the identifier of an existing row - that is how
+        a record is updated rather than duplicated - but only when that
+        row belongs to the patient the write is about. Without this
+        check, naming the identifier of another patient's row would
+        replace it: the write would succeed, the other patient's record
+        would be gone, and the audit trail would show an ordinary write
+        rather than a deletion. The delete endpoint has always checked
+        this; every write now checks it too.
+
+        The table name is one of the keys of ``_PATIENT_SCOPED_TABLES``
+        and never comes from a caller.
+        """
+        if table not in _PATIENT_SCOPED_TABLES:
+            raise ValueError(f"{table} is not a patient-scoped table")
+        if not row_id:
+            return
+        row = connection.execute(
+            f"SELECT patient_id FROM {table} WHERE id = ?", (str(row_id),)
+        ).fetchone()
+        if row is None:
+            return
+        existing = str(row["patient_id"] or "")
+        if existing != str(patient_id or ""):
+            raise ValueError(
+                f"{row_id} belongs to another patient and cannot be written to"
+            )
 
     # -- the audit trail ----------------------------------------------------
 
@@ -495,6 +592,11 @@ class Database:
                 import uuid
 
                 study_id = str(uuid.uuid4())
+            # A write may update a study of this patient, but it may not
+            # take over the study of another one.
+            self._assert_belongs_to_patient(
+                connection, "study", study_id, patient_id
+            )
             result = study.get("result")
             connection.execute(
                 """
@@ -608,6 +710,13 @@ class Database:
                 code = str(observation.get("code") or "").strip()
                 if not code:
                     continue
+                observation_id = str(observation.get("id") or uuid.uuid4())
+                # A measurement may be written again - the device sends
+                # the same one twice - but only for the patient it
+                # belongs to.
+                self._assert_belongs_to_patient(
+                    connection, "observation", observation_id, patient_id
+                )
                 connection.execute(
                     """
                     INSERT OR REPLACE INTO observation
@@ -616,7 +725,7 @@ class Database:
                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
-                        str(observation.get("id") or uuid.uuid4()),
+                        observation_id,
                         patient_id,
                         observation.get("encounter_id"),
                         observation.get("study_id"),
@@ -678,9 +787,15 @@ class Database:
         import uuid
 
         report_id = str(report.get("id") or uuid.uuid4())
+        patient_id = str(report.get("patient_id") or "")
         now = _now()
         connection = self.connect()
         try:
+            # The audit trail of an export belongs to the patient it was
+            # made for, like every other row.
+            self._assert_belongs_to_patient(
+                connection, "report", report_id, patient_id
+            )
             connection.execute(
                 """
                 INSERT OR REPLACE INTO report
@@ -689,7 +804,7 @@ class Database:
                 """,
                 (
                     report_id,
-                    str(report.get("patient_id") or ""),
+                    patient_id,
                     report.get("study_id"),
                     str(report.get("kind") or "json"),
                     report.get("path"),
@@ -767,6 +882,15 @@ class Database:
                 import uuid
 
                 plan_id = str(uuid.uuid4())
+
+            # A plan may be written again - the clinician revises it -
+            # but only for the patient it belongs to. Without this check,
+            # naming the identifier of another patient's plan would
+            # overwrite the text that clinician wrote and move the plan
+            # to this patient.
+            self._assert_belongs_to_patient(
+                connection, "care_plan", plan_id, patient_id
+            )
 
             existing = connection.execute(
                 "SELECT id FROM care_plan WHERE id = ?", (plan_id,)
@@ -872,6 +996,297 @@ class Database:
                 (patient_id,),
             ).fetchone()
             return dict(row) if row else None
+        finally:
+            connection.close()
+
+    # -- visit notes ----------------------------------------------------------
+
+    def upsert_visit_note(self, note: Dict[str, Any]) -> Dict[str, Any]:
+        """Write the visit note of a patient.
+
+        A visit note is **written by the clinician**. The app cannot
+        write one: a note that the machine drafted is a note nobody
+        wrote, and a note that nobody wrote does not belong in the
+        record of a patient. The app stores the text exactly as it was
+        typed, and prints it.
+
+        What is kept: the text of the note, a title, who wrote it, the
+        examination it belongs to, and the moment it was signed. A note
+        without a text is not a note, and it is refused.
+        """
+        self._ready()
+        patient_id = str(note.get("patient_id") or "").strip()
+        if not patient_id:
+            raise ValueError("a visit note belongs to a patient")
+
+        body = str(note.get("body") or "").strip()
+        if not body:
+            raise ValueError("a visit note needs a text")
+
+        note_id = str(note.get("id") or "").strip()
+        now = _now()
+        connection = self.connect()
+        try:
+            if not connection.execute(
+                "SELECT id FROM patient WHERE id = ?", (patient_id,)
+            ).fetchone():
+                # The patient is written first, so that the note is
+                # never the only thing that knows the identifier.
+                self.upsert_patient({"patient_id": patient_id})
+                connection = self.connect()
+
+            if not note_id:
+                import uuid
+
+                note_id = str(uuid.uuid4())
+
+            # A note may be written again - the clinician revises it -
+            # but only for the patient it belongs to. Without this check,
+            # naming the identifier of another patient's note would
+            # overwrite the text that clinician wrote and move the note
+            # to this patient.
+            self._assert_belongs_to_patient(
+                connection, "visit_note", note_id, patient_id
+            )
+
+            existing = connection.execute(
+                "SELECT id FROM visit_note WHERE id = ?", (note_id,)
+            ).fetchone()
+            if existing:
+                connection.execute(
+                    """
+                    UPDATE visit_note SET
+                        patient_id = ?, encounter_id = ?, study_id = ?, title = ?,
+                        body = ?, author = ?, signed_at = ?, updated_at = ?
+                    WHERE id = ?
+                    """,
+                    (
+                        patient_id,
+                        note.get("encounter_id"),
+                        note.get("study_id"),
+                        note.get("title"),
+                        body,
+                        note.get("author"),
+                        note.get("signed_at"),
+                        now,
+                        note_id,
+                    ),
+                )
+                action = "update"
+            else:
+                connection.execute(
+                    """
+                    INSERT INTO visit_note
+                        (id, patient_id, encounter_id, study_id, title, body,
+                         author, signed_at, created_at, updated_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        note_id,
+                        patient_id,
+                        note.get("encounter_id"),
+                        note.get("study_id"),
+                        note.get("title"),
+                        body,
+                        note.get("author"),
+                        note.get("signed_at"),
+                        now,
+                        now,
+                    ),
+                )
+                action = "record"
+            self.audit(
+                connection,
+                action,
+                "visit_note",
+                note_id,
+                {"patient_id": patient_id, "signed_at": note.get("signed_at")},
+            )
+            connection.commit()
+        finally:
+            connection.close()
+        return self.get_visit_note(note_id) or {}
+
+    def get_visit_note(self, note_id: str) -> Optional[Dict[str, Any]]:
+        """One visit note, or ``None``."""
+        self._ready()
+        connection = self.connect()
+        try:
+            row = connection.execute(
+                "SELECT * FROM visit_note WHERE id = ?", (note_id,)
+            ).fetchone()
+            return dict(row) if row else None
+        finally:
+            connection.close()
+
+    def list_visit_notes(self, patient_id: str) -> List[Dict[str, Any]]:
+        """The visit notes of a patient, newest first."""
+        self._ready()
+        connection = self.connect()
+        try:
+            rows = connection.execute(
+                """
+                SELECT * FROM visit_note WHERE patient_id = ?
+                 ORDER BY updated_at DESC, created_at DESC
+                """,
+                (patient_id,),
+            ).fetchall()
+            return [dict(row) for row in rows]
+        finally:
+            connection.close()
+
+    def latest_visit_note(self, patient_id: str) -> Optional[Dict[str, Any]]:
+        """The most recent note of the patient, or ``None``."""
+        self._ready()
+        connection = self.connect()
+        try:
+            row = connection.execute(
+                """
+                SELECT * FROM visit_note WHERE patient_id = ?
+                 ORDER BY updated_at DESC, created_at DESC LIMIT 1
+                """,
+                (patient_id,),
+            ).fetchone()
+            return dict(row) if row else None
+        finally:
+            connection.close()
+
+    # -- clinical scores -----------------------------------------------------
+    def add_clinical_score(self, record: Dict[str, Any]) -> Dict[str, Any]:
+        """Store a score that was computed from the published rule.
+
+        A clinical score is **derived**, not measured: it is the output
+        of a calculator applied to the inputs of the patient. The store
+        keeps both the inputs and the whole result, so the calculation
+        can be checked later instead of being taken on trust.
+        """
+        self._ready()
+        import uuid
+
+        patient_id = str(record.get("patient_id") or "").strip()
+        if not patient_id:
+            raise ValueError("a clinical score belongs to a patient")
+        score_id = str(record.get("score_id") or "").strip()
+        if not score_id:
+            raise ValueError("a clinical score needs a score identifier")
+
+        result = record.get("result") or {}
+        inputs = record.get("inputs") or {}
+        if not isinstance(result, dict) or not isinstance(inputs, dict):
+            raise ValueError("inputs and result must be objects")
+
+        record_id = str(record.get("id") or uuid.uuid4())
+        now = _now()
+        connection = self.connect()
+        try:
+            if not connection.execute(
+                "SELECT id FROM patient WHERE id = ?", (patient_id,)
+            ).fetchone():
+                raise ValueError(f"no patient {patient_id}")
+            # A score may be written again - the clinician revises the
+            # inputs - but only for the patient it belongs to. Without
+            # this check, naming the identifier of another patient's
+            # score would replace it: the other patient's record would
+            # be gone and the audit trail would show an ordinary write
+            # rather than a deletion.
+            self._assert_belongs_to_patient(
+                connection, "clinical_score", record_id, patient_id
+            )
+            connection.execute(
+                """
+                INSERT OR REPLACE INTO clinical_score
+                    (id, patient_id, study_id, score_id, name, inputs, result,
+                     score_value, band, computed_at, author)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    record_id,
+                    patient_id,
+                    record.get("study_id"),
+                    score_id,
+                    str(record.get("name") or score_id),
+                    json.dumps(inputs, ensure_ascii=False, sort_keys=True),
+                    json.dumps(result, ensure_ascii=False, sort_keys=True),
+                    result.get("score"),
+                    result.get("band"),
+                    record.get("computed_at") or now,
+                    record.get("author"),
+                ),
+            )
+            self.audit(
+                connection,
+                "record",
+                "clinical_score",
+                record_id,
+                {"patient_id": patient_id, "score_id": score_id},
+            )
+            connection.commit()
+        finally:
+            connection.close()
+        return self.get_clinical_score(record_id) or {}
+
+    @staticmethod
+    def _clinical_score_row(row: sqlite3.Row) -> Dict[str, Any]:
+        record = dict(row)
+        for field in ("inputs", "result"):
+            try:
+                record[field] = json.loads(record.get(field) or "{}")
+            except (TypeError, ValueError):
+                record[field] = {}
+        return record
+
+    def get_clinical_score(self, record_id: str) -> Optional[Dict[str, Any]]:
+        """One stored score, or ``None``."""
+        self._ready()
+        connection = self.connect()
+        try:
+            row = connection.execute(
+                "SELECT * FROM clinical_score WHERE id = ?", (record_id,)
+            ).fetchone()
+            return self._clinical_score_row(row) if row else None
+        finally:
+            connection.close()
+
+    def list_clinical_scores(
+        self, patient_id: str, limit: int = 200
+    ) -> List[Dict[str, Any]]:
+        """The scores of a patient, newest first."""
+        self._ready()
+        connection = self.connect()
+        try:
+            rows = connection.execute(
+                """
+                SELECT * FROM clinical_score WHERE patient_id = ?
+                 ORDER BY computed_at DESC, id DESC LIMIT ?
+                """,
+                (patient_id, int(limit)),
+            ).fetchall()
+            return [self._clinical_score_row(row) for row in rows]
+        finally:
+            connection.close()
+
+    def delete_clinical_score(self, record_id: str) -> bool:
+        """Remove one stored score. The audit trail keeps the fact."""
+        self._ready()
+        connection = self.connect()
+        try:
+            row = connection.execute(
+                "SELECT * FROM clinical_score WHERE id = ?", (record_id,)
+            ).fetchone()
+            if row is None:
+                return False
+            connection.execute(
+                "DELETE FROM clinical_score WHERE id = ?", (record_id,)
+            )
+            self.audit(
+                connection,
+                "delete",
+                "clinical_score",
+                record_id,
+                {"patient_id": row["patient_id"], "score_id": row["score_id"]},
+            )
+            connection.commit()
+            return True
         finally:
             connection.close()
 

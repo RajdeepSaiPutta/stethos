@@ -253,6 +253,19 @@ class AdherencePlugin(ModalityPlugin):
             if estimate is not None:
                 techniques.append(estimate)
 
+        # The gain of the recording device cancels out in the ratio to
+        # the strongest inhalation of the same session, so that profile is
+        # reported whether the recording is calibrated or not.
+        strongest = max((t["envelope_peak"] for t in techniques), default=0.0)
+        for estimate in techniques:
+            estimate["envelope_peak_relative"] = (
+                round(estimate["envelope_peak"] / strongest, 3)
+                if strongest > 0
+                else None
+            )
+            estimate.pop("envelope_peak", None)
+
+        calibrated = bool(calibration != 1.0)
         results: Dict[str, Any] = {
             "events": events,
             "event_counts": {
@@ -267,10 +280,11 @@ class AdherencePlugin(ModalityPlugin):
             "adherence_status": _adherence_status(len(actuations), doses_taken),
             "warnings": _warnings(actuations, inhalations, techniques),
         }
-        if techniques:
+        if calibrated and techniques:
             results["mean_peak_flow_lpm"] = round(
                 float(np.mean([t["peak_flow_lpm"] for t in techniques])), 1
             )
+        results["calibrated"] = calibrated
         results["clinical_note"] = (
             "Automated analysis of an inhaler session recording. The peak "
             "inspiratory flow estimate depends on the microphone gain and "
@@ -294,7 +308,21 @@ class AdherencePlugin(ModalityPlugin):
     def _estimate_flow(
         self, signal: np.ndarray, inhalation: Dict[str, Any], calibration: float
     ) -> Optional[Dict[str, Any]]:
-        """Estimate the peak inspiratory flow of one inhalation."""
+        """Estimate the peak inspiratory flow of one inhalation.
+
+        The **absolute** estimate needs the gain of the recording device.
+        The reference corpus was recorded with one microphone at one
+        distance, and the model was fitted on the absolute level of that
+        envelope: a recording ten times quieter moves the estimate from
+        57 L/min to 29 L/min and changes the technique band of four
+        inhalations out of five.  So the absolute flow and the band are
+        only reported when the recording has been calibrated, and they are
+        **absent** - not zero - when it has not.
+
+        The relative level - how strong this inhalation was against the
+        strongest inhalation of the same session - is free of the gain and
+        is always reported.
+        """
         if self._technique_session is None:
             return None
         start = int(inhalation["start_s"] * SAMPLE_RATE)
@@ -312,26 +340,46 @@ class AdherencePlugin(ModalityPlugin):
             self._technique_session.run(None, {input_name: features[None, :].astype(np.float32)})[0]
             .reshape(-1)[0]
         )
-        flow = float(np.exp(log_flow)) * float(calibration)
-        band = "inadequate"
-        for name, low, high in TECHNIQUE_BANDS:
-            if low <= flow < high:
-                band = name
-                break
-        return {
+        calibrated = bool(calibration != 1.0)
+        estimate: Dict[str, Any] = {
             "start_s": inhalation["start_s"],
             "duration_s": inhalation["duration_s"],
-            "peak_flow_lpm": round(flow, 1),
-            "band": band,
-            "calibrated": bool(calibration != 1.0),
+            "calibrated": calibrated,
+            # the absolute level of the envelope, kept so that the session
+            # can be compared against itself
+            "envelope_peak": float(np.exp(features[0])),
         }
+        if calibrated:
+            flow = float(np.exp(log_flow)) * float(calibration)
+            band = "inadequate"
+            for name, low, high in TECHNIQUE_BANDS:
+                if low <= flow < high:
+                    band = name
+                    break
+            estimate["peak_flow_lpm"] = round(flow, 1)
+            estimate["band"] = band
+        else:
+            # An absolute flow that depends on an unknown microphone gain
+            # is not a measurement. It is absent, not zero.
+            estimate["peak_flow_lpm"] = None
+            estimate["band"] = None
+        return estimate
 
 
 def _technique_score(techniques: List[Dict[str, Any]]) -> Optional[float]:
-    """A 0-100 score from the estimated peak flow of the session."""
-    if not techniques:
+    """A 0-100 score from the estimated peak flow of the session.
+
+    The score is built on the **absolute** peak flow, so it needs a
+    calibrated recording: an uncalibrated estimate is not a measurement
+    and the score is absent rather than wrong.
+    """
+    flows = [
+        t["peak_flow_lpm"]
+        for t in techniques
+        if t.get("peak_flow_lpm") is not None
+    ]
+    if not flows:
         return None
-    flows = [t["peak_flow_lpm"] for t in techniques]
     # 35 L/min is the threshold a dry-powder inhaler needs; 60 L/min is
     # comfortably above it.
     median = float(np.median(flows))
@@ -363,7 +411,15 @@ def _warnings(
             "The inhaler was actuated but no inhalation was detected - the "
             "dose may not have been inhaled."
         )
-    inadequate = [t for t in techniques if t["band"] == "inadequate"]
+    uncalibrated = [t for t in techniques if not t.get("calibrated")]
+    if uncalibrated:
+        warnings.append(
+            "The recording is not calibrated: the peak flow estimate and the "
+            "technique band depend on the microphone gain of the device and "
+            "are therefore not reported. Calibrate the device with one "
+            "reference inhalation of a known peak flow to get them."
+        )
+    inadequate = [t for t in techniques if t.get("band") == "inadequate"]
     if inadequate:
         warnings.append(
             f"{len(inadequate)} inhalation(s) were too fast for a dry-powder "

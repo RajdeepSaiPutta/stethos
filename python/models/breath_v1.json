@@ -36,68 +36,69 @@
     "both"
   ],
   "training": {
-    "dataset": "synthetic lung sounds (10 000 generated waveforms)",
-    "license": "n/a \u2014 generated in-house",
-    "split": "synthetic train/validation split",
-    "epochs_completed": 1,
+    "dataset": "SPRSound (IEEE BioCAS Respiratory Sound Track Challenge)",
+    "dataset_url": "https://github.com/SJTU-YONGFU-RESEARCH-GRP/SPRSound",
+    "license": "CC BY 4.0",
+    "citation": "Q. Zhang, et al. \u201cSPRSound: Open-Source SJTU Paediatric Respiratory Sound Database\u201d, IEEE Transactions on Biomedical Circuits and Systems (TBioCAS), vol. 16, no. 5, pp. 867-881, Oct, 2022.",
+    "population": "paediatric: 12 007 of the 12 016 windows come from patients under 18 years old and the median age is 4.0 years",
+    "recording": "Yunting model II stethoscope at the paediatric respiratory department of Shanghai Children's Medical Center",
+    "split": "by patient: 298 patients (9 372 windows) for training, 75 patients (2 644 windows) for validation. No recording of a validation patient is in the training set.",
+    "seed": 20261201,
+    "epochs_completed": 42,
+    "selected_on": "macro F1 on the validation patients",
+    "best_val_f1": 0.5611608186418453,
+    "val_accuracy": 0.8891830559757943,
     "metrics": {
-      "loss": 0.09501582011580467,
-      "acc": 0.9375,
-      "report": {
+      "loss": 0.03806889167199621,
+      "accuracy": 0.8891830559757943,
+      "macro_f1": 0.5611608186418453,
+      "weighted_f1": 0.8899863558973938,
+      "per_class": {
         "normal": {
-          "precision": 1.0,
-          "recall": 1.0,
-          "f1-score": 1.0,
-          "support": 4.0
+          "precision": 0.9481481481481482,
+          "recall": 0.9304861426624261,
+          "f1_score": 0.9392341206145379,
+          "support": 2201.0
         },
         "crackle": {
-          "precision": 1.0,
-          "recall": 1.0,
-          "f1-score": 1.0,
-          "support": 13.0
+          "precision": 0.5507246376811594,
+          "recall": 0.59375,
+          "f1_score": 0.5714285714285714,
+          "support": 192.0
         },
         "wheeze": {
-          "precision": 0.8181818181818182,
-          "recall": 1.0,
-          "f1-score": 0.9,
-          "support": 9.0
+          "precision": 0.6872727272727273,
+          "recall": 0.7875,
+          "f1_score": 0.7339805825242719,
+          "support": 240.0
         },
         "both": {
-          "precision": 1.0,
-          "recall": 0.6666666666666666,
-          "f1-score": 0.8,
-          "support": 6.0
-        },
-        "accuracy": 0.9375,
-        "macro avg": {
-          "precision": 0.9545454545454546,
-          "recall": 0.9166666666666666,
-          "f1-score": 0.925,
-          "support": 32.0
-        },
-        "weighted avg": {
-          "precision": 0.9488636363636364,
-          "recall": 0.9375,
-          "f1-score": 0.9343750000000001,
-          "support": 32.0
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1_score": 0.0,
+          "support": 11.0
         }
       }
-    }
+    },
+    "front_end": "plugins.breath_audio.log_mel_spectrogram - the same function the sidecar calls"
   },
   "limitations": [
-    "Trained on **synthetic** data that was generated in-house, not on measured patient data. The labels are the ones the generator drew, not the findings of a clinician.",
-    "No clinical validation. The numbers in the training report are the performance on the synthetic validation set and say nothing about a real patient.",
-    "The model cannot distinguish a real crackle from a synthetic one that looks like it.",
-    "Use it to exercise the workstation; do not report its findings."
+    "**The corpus is paediatric and this workstation is used on adults.** SPRSound is the first open-access respiratory sound database in children: 12 007 of its 12 016 windows come from patients under 18 and the median age is 4 years. The chest of a four-year-old does not sound like the chest of a sixty-year-old, and the model has almost never heard an adult. Its performance on adults is unknown, and unknown is not good enough to report.",
+    "**The \"both\" class is not learnable at this sample size.** SPRSound holds 36 windows in which a crackle and a wheeze overlap - 25 of them in the training set and 11 in the validation set. The classifier does not recognise that class; its F1 is 0.00, and a recording that holds both sounds is reported as one of them.",
+    "**The performance is not a clinical result.** These are the numbers on held-out patients of one public corpus, measured with the labels of that corpus. They are not the sensitivity and specificity of auscultation by a clinician, and they say nothing about any other population, device or recording condition.",
+    "**The corpus is small and unevenly distributed.** 78 % of the windows are normal. The accuracy is therefore high while the macro F1 is 0.56; the macro F1 is the number to read.",
+    "**The model was trained on 1.28-second windows** and is served whole recordings. The network pools over time, so a long recording is answered, but the statistics of a long recording are not those of the window the model was trained on.",
+    "**The recordings were made with a Yunting model II stethoscope**, not with the microphone of this workstation and not with a handheld stethoscope. The front end normalises the dynamic range per clip, so a recording made with the microphone far from the chest is not the same input as one made close to it.",
+    "Rhonchi and stridor were not used: a rhonchus is not a wheeze, and a stridor is a sound of the upper airway. They are counted in the preparation report rather than folded into a class."
   ],
   "clinical_validation": {
     "validated": false,
-    "reason": "Trained on synthetic data generated in-house. There is no cohort of measured patients behind this model, so it carries no clinical validation at all."
+    "reason": "The model was trained on a public research corpus of paediatric respiratory sounds and evaluated on held-out patients of that corpus. No clinical study, no comparison against auscultation by a clinician and no prospective validation was carried out, and the corpus is paediatric while this workstation is used on adults."
   },
   "provenance": {
-    "converted_from": "/home/rajdeep/stethos/python/models_legacy/breath_cnn.pt",
-    "note": "Exported from the PyTorch checkpoint without retraining. The NumPy front end was checked against torchaudio to 5e-5."
+    "checkpoint": "/home/rajdeep/stethos/python/training_runs/breath_sprsound/breath_cnn_best.pt",
+    "note": "Exported from the PyTorch checkpoint without retraining. The front end of the training pipeline and the front end of the sidecar are the same function."
   },
-  "exported_at": "2026-11-29T09:26:13+00:00",
+  "exported_at": "2026-12-01T23:58:04+00:00",
   "format": "onnx"
 }

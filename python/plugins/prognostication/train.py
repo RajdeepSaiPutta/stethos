@@ -54,6 +54,7 @@ from plugins.prognostication.model import (  # noqa: E402
     DeepSurv,
     concordance_index,
     cox_partial_loss,
+    scaling_parameters,
     standardise,
 )
 
@@ -596,7 +597,12 @@ def main() -> int:
     (x_prepared,), medians = prepare_matrix(x)
     indices = selected_feature_indices()
     x_selected = select_features(x_prepared, indices)
-    x_scaled, = standardise(x_selected)
+    # The scaling parameters are the mean and the standard deviation of the
+    # **prepared** features, and they travel in the checkpoint: the sidecar
+    # has to standardise a patient exactly the way the trainer did.  The
+    # statistics of the scaled table are 0 and 1 and are not the same thing.
+    scale_mean, scale_std = scaling_parameters(x_selected)
+    x_scaled = ((x_selected - scale_mean) / scale_std).astype(np.float32)
     model, info = train_deepsurv(
         x_scaled,
         time,
@@ -638,8 +644,8 @@ def main() -> int:
         "feature_names": list(SELECTED_FEATURE_NAMES),
         "all_feature_names": list(FEATURE_NAMES),
         "feature_indices": indices,
-        "feature_mean": x_scaled.mean(axis=0).tolist(),
-        "feature_std": x_scaled.std(axis=0).tolist(),
+        "feature_mean": scale_mean.tolist(),
+        "feature_std": scale_std.tolist(),
         "cox_coefficients": cox.coefficients.tolist(),
         "cox_baseline_times": cox.baseline_times.tolist() if cox.baseline_times is not None else [],
         "cox_baseline_hazard": cox.baseline_hazard.tolist() if cox.baseline_hazard is not None else [],
@@ -679,17 +685,32 @@ def main() -> int:
 
 
 def evaluate_checkpoint(path: Path, corpus: Path) -> int:
-    """Score a saved model on the whole cohort (sanity check)."""
+    """Score a saved model on the whole cohort (sanity check).
+
+    The check walks the **same road the sidecar walks**: the corpus is
+    imputed and transformed, the selected features are picked, and the
+    scaling parameters of the checkpoint are applied.  A check that skipped
+    any of those steps would score a model on an input it never sees.
+    """
     x, time, event, patient_ids = load_corpus(corpus)
     payload = torch.load(path, map_location="cpu", weights_only=False)
+
+    (prepared,), _ = prepare_matrix(x)
+    indices = [int(i) for i in payload.get("feature_indices") or range(prepared.shape[1])]
+    selected = select_features(prepared, indices)
 
     mean = np.asarray(payload["feature_mean"], dtype=np.float64)
     std = np.asarray(payload["feature_std"], dtype=np.float64)
     std[std < 1e-8] = 1.0
-    x_scaled = ((x - mean) / std).astype(np.float32)
+    if mean.size != selected.shape[1]:
+        raise ValueError(
+            f"the checkpoint carries {mean.size} scaling parameters but the "
+            f"model takes {selected.shape[1]} features"
+        )
+    x_scaled = ((selected - mean) / std).astype(np.float32)
 
     model = DeepSurv(
-        int(payload.get("n_features", x.shape[1])),
+        int(payload.get("n_features", x_scaled.shape[1])),
         hidden=tuple(payload.get("hidden", (32, 16))),
         dropout=float(payload.get("dropout", 0.0)),
     )

@@ -61,13 +61,23 @@ class FusionInput(BaseModel):
 
 
 class FusionOutput(BaseModel):
-    """Output from cross-modality fusion."""
+    """Output from cross-modality fusion.
+
+    ``available`` says whether the fusion head was able to produce a
+    finding at all.  The head shipped with Stethos was never trained, so
+    it answers ``False`` and carries a ``reason``: the request was served
+    and the graph ran, but the numbers it computed are the response of an
+    untrained network and are not reported.  A model that cannot answer
+    must not print a number.
+    """
     success: bool
     fused_results: Dict[str, Any] = Field(default_factory=dict)
     modality_contributions: Dict[str, float] = Field(default_factory=dict)
     confidence: float = 0.0
     explanation: Optional[str] = None
     error: Optional[str] = None
+    available: bool = True
+    reason: Optional[str] = None
 
 
 class ModalityPlugin(ABC):

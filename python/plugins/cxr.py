@@ -99,27 +99,47 @@ class CXRPlugin(ModalityPlugin):
     # -- preprocessing ------------------------------------------------------
 
     def _load_image(self, path: str) -> np.ndarray:
-        """Load DICOM, PNG or JPEG and convert to a [3, 512, 512] array."""
+        """Load DICOM, PNG or JPEG and convert to a [3, 512, 512] array.
+
+        The chain is the training transform of this model, step for step
+        (``python/train_cxr.py``):
+
+        1. read the radiograph as **8-bit grey** - a DICOM is min/max
+           normalised and quantised to uint8, a PNG or JPEG is already
+           uint8;
+        2. resize it to 512 x 512 with ``cv2.INTER_LINEAR``, which is what
+           ``albumentations.A.Resize`` does by default - and it runs on the
+           uint8 image, so the result is rounded back to 8 bit;
+        3. replicate the grey channel three times and scale it to [0, 1].
+
+        The runtime used to resize a float array with ``cv2.INTER_AREA``:
+        a different operator (it averages the source window instead of
+        interpolating between the pixels) on a different dtype (no
+        rounding), so the network was shown something the corpus never
+        contained.
+        """
         path = Path(path)
         if path.suffix.lower() in [".dcm", ".dicom"]:
             import pydicom
 
             ds = pydicom.dcmread(path)
             img = ds.pixel_array.astype(np.float32)
-            # Normalize DICOM
+            # Normalize DICOM and quantise it, exactly as the trainer does
             img = (img - img.min()) / (img.max() - img.min() + 1e-8)
+            img = (img * 255).astype(np.uint8)
         else:
             img = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
             if img is None:
                 raise ValueError(f"could not read the radiograph: {path}")
-            img = img.astype(np.float32) / 255.0
 
-        # Resize to 512x512
+        # Resize to 512x512 on the uint8 image
         img = cv2.resize(
-            img, (IMAGE_SIZE, IMAGE_SIZE), interpolation=cv2.INTER_AREA
+            img, (IMAGE_SIZE, IMAGE_SIZE), interpolation=cv2.INTER_LINEAR
         )
         # imagenet-style backbones expect 3 channels; replicate grayscale
-        img = np.repeat(img[np.newaxis, ...], 3, axis=0)
+        img = np.repeat(
+            img.astype(np.float32)[np.newaxis, ...], 3, axis=0
+        ) / 255.0
         return np.ascontiguousarray(img)
 
     def preprocess(self, input_data: InferenceInput) -> Any:

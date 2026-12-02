@@ -321,6 +321,28 @@ class SpirometryPlugin(ModalityPlugin):
             ),
         }
 
+    def _reference(
+        self, options: Dict[str, Any], measured: Dict[str, float]
+    ) -> Dict[str, Any]:
+        """The reference values of the measurements, from the GLI-2012.
+
+        The reference equations need the age, the sex and the height of
+        the patient. When the record does not hold them, there is no
+        reference value - and a missing reference value is **absent**,
+        not zero.
+        """
+        from clinical.pft_reference import reference_values
+
+        demographics = (options or {}).get("patient_demographics") or {}
+        ethnicity = (options or {}).get("ethnicity") or "caucasian"
+        return reference_values(
+            age_years=demographics.get("age"),
+            sex=demographics.get("sex"),
+            height_cm=demographics.get("height_cm"),
+            measured=measured,
+            ethnicity=ethnicity,
+        )
+
     def postprocess(self, raw_output: Dict[str, Any], options: Dict[str, Any]) -> InferenceOutput:
         predicted = np.asarray(raw_output["predicted"], dtype=np.float64)
         pattern_logits = raw_output["pattern_logits"]
@@ -367,9 +389,26 @@ class SpirometryPlugin(ModalityPlugin):
         # GOLD staging. The grade is the measured FEV1 as a fraction of
         # the predicted one - the rule the guidelines use - and not the
         # measured FEV1 against a fixed litre threshold.
+        #
+        # The predicted one is the value of the **reference equations**
+        # when the record holds the age, the sex and the height of the
+        # patient. The model also predicts a value, but that one comes
+        # from a model trained on synthetic traces: it is the model's
+        # opinion about the patient, not what the published equations
+        # say about a person of that age, sex and height. The two are
+        # kept apart, and the reference value is the one that stages.
+        reference = self._reference(options, measured_dict)
         gold_stage = None
         fev1_measured = measured_dict.get("FEV1")
-        fev1_predicted = predicted_dict.get("FEV1")
+        fev1_predicted = None
+        if reference.get("available"):
+            fev1_predicted = (
+                reference.get("values", {}).get("FEV1", {}) or {}
+            ).get("predicted")
+        if not fev1_predicted:
+            # No reference value: the model's prediction is the best
+            # that is at hand, and the note says so.
+            fev1_predicted = predicted_dict.get("FEV1")
         if pattern in ("Obstructive", "Mixed"):
             if fev1_measured and fev1_predicted and fev1_predicted > 0:
                 ratio = fev1_measured / fev1_predicted
@@ -392,6 +431,27 @@ class SpirometryPlugin(ModalityPlugin):
                 trend = "improving"
         self._last_fev1 = float(measured_dict.get("FEV1") or fev1_predicted or 0.0)
 
+        if reference.get("available"):
+            clinical_note = (
+                "The reference values are the ones of the GLI-2012 "
+                "equations, for the age, the sex and the height of the "
+                "patient. The pattern and the predicted values of the "
+                "model come from a model that was trained on synthetic "
+                "pulmonary function traces: it is not clinically "
+                "validated, and it is not what stages the obstruction. "
+                "Use the measured values and the reference ranges, and "
+                "interpret them yourself."
+            )
+        else:
+            clinical_note = (
+                "The pattern and the predicted values come from a model "
+                "that was trained on synthetic pulmonary function traces. "
+                "It is not clinically validated: use the measured values "
+                "and the flow-volume loop, and interpret them yourself. "
+                "There are no reference values because "
+                f"{reference.get('reason', 'the demographics of the patient are not in the record')}."
+            )
+
         return InferenceOutput(
             modality=self.metadata.name,
             success=True,
@@ -403,16 +463,12 @@ class SpirometryPlugin(ModalityPlugin):
                 "gold_stage": gold_stage,
                 "predicted_values": predicted_dict,
                 "measured_values": measured_dict,
+                "reference_values": reference,
                 "trend": trend,
                 "fev1_fvc_ratio": measured_dict.get(
                     "FEV1_FVC", predicted_dict.get("FEV1_FVC", 0)
                 ),
-                "clinical_note": (
-                    "The pattern and the predicted values come from a model "
-                    "that was trained on synthetic pulmonary function traces. "
-                    "It is not clinically validated: use the measured values "
-                    "and the flow-volume loop, and interpret them yourself."
-                ),
+                "clinical_note": clinical_note,
             },
             metadata={
                 "model": self.model_key,

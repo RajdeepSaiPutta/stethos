@@ -322,5 +322,119 @@ def test_an_unknown_format_is_refused(tmp_path):
         export_report("docx", _session(), str(tmp_path / "report.docx"))
 
 
+# ---------------------------------------------------------------------------
+# the reference values of the GLI-2012 equations
+# ---------------------------------------------------------------------------
+
+
+def _session_with_reference() -> dict:
+    """A session whose spirometry carries the reference values.
+
+    The numbers are the ones of the GLI-2012 equations for a man of 68
+    years and 172 cm.
+    """
+    session = _session()
+    session["results"]["spirometry"]["results"]["reference_values"] = {
+        "available": True,
+        "equations": "GLI-2012",
+        "citation": (
+            "Quanjer PH, Stanojevic S, Cole TJ, et al. Multi-ethnic reference "
+            "values for spirometry for the 3-95-yr age range: the Global Lung "
+            "Function 2012 equations. Eur Respir J. 2012;40(6):1324-43."
+        ),
+        "age_years": 68.0,
+        "sex": "male",
+        "height_cm": 172.0,
+        "ethnicity": "caucasian",
+        "values": {
+            "FEV1": {
+                "measured": 2.4,
+                "predicted": 3.348,
+                "z_score": -2.02,
+                "percent_predicted": 71.7,
+                "lower_limit_of_normal": 2.68,
+                "upper_limit_of_normal": 4.02,
+                "unit": "L",
+                "below_lower_limit_of_normal": True,
+                "above_upper_limit_of_normal": False,
+            },
+            "FEV1_FVC": {
+                "measured": 0.6,
+                "predicted": 0.7775,
+                "z_score": -1.51,
+                "percent_predicted": 77.2,
+                "lower_limit_of_normal": 0.6766,
+                "upper_limit_of_normal": 0.8817,
+                "unit": "ratio",
+                "below_lower_limit_of_normal": True,
+                "above_upper_limit_of_normal": False,
+            },
+        },
+    }
+    return session
+
+
+def _pdf_bytes(session: dict, out: Path) -> bytes:
+    """The report, with the compression turned off so it can be read."""
+    from reportlab import rl_config
+
+    rl_config.pageCompression = 0
+    try:
+        export_report("pdf", session, str(out))
+        return out.read_bytes()
+    finally:
+        rl_config.pageCompression = 1
+
+
+def test_the_pdf_carries_the_reference_values_and_their_citation(tmp_path):
+    raw = _pdf_bytes(_session_with_reference(), tmp_path / "report.pdf")
+
+    assert b"Reference values" in raw
+    assert b"GLI-2012" in raw
+    # The predicted value of the equations is in the report...
+    assert b"3.35" in raw
+    # ... and the citation says where it comes from.
+    assert b"Quanjer" in raw
+    assert b"Eur Respir J" in raw
+
+
+def test_the_pdf_shows_the_ratio_as_a_percentage(tmp_path):
+    """The ratio is a fraction in the answer and a percentage in the
+    report, which is how the ATS/ERS standard reports it."""
+    raw = _pdf_bytes(_session_with_reference(), tmp_path / "report.pdf")
+    assert b"60.0 %" in raw
+
+
+def test_the_pdf_says_when_there_are_no_reference_values(tmp_path):
+    """A record without the age, the sex or the height has no reference
+    values, and the report says why instead of printing a zero."""
+    session = _session()
+    session["results"]["spirometry"]["results"]["reference_values"] = {
+        "available": False,
+        "reason": (
+            "the reference equations need the age, sex, height of the "
+            "patient, and the record does not hold them"
+        ),
+        "citation": "Quanjer PH et al. Eur Respir J. 2012;40(6):1324-43.",
+    }
+    raw = _pdf_bytes(session, tmp_path / "report.pdf")
+
+    assert b"No reference values" in raw
+    # The reason is in the report; the text of a reportlab paragraph is
+    # wrapped over several lines in the content stream, so the words are
+    # looked for one by one.
+    assert b"reference equations need the age" in raw
+    assert b"does not hold them" in raw
+    # And there is no row of zeros pretending to be a predicted value.
+    assert b"Reference values (GLI-2012)" not in raw
+
+
+def test_a_record_without_a_reference_block_at_all_is_not_invented(tmp_path):
+    """An old result, written before the equations were wired in, has no
+    reference block. The report does not make one up."""
+    raw = _pdf_bytes(_session(), tmp_path / "report.pdf")
+    assert b"Reference values" not in raw
+
+
 if __name__ == "__main__":
     sys.exit(pytest.main([__file__, "-v"]))

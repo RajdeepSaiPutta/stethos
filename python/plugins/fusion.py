@@ -10,6 +10,13 @@ information at all; it is shipped so that the workstation can be
 exercised end to end. It also only accepts the three modalities it was
 built for - the clinical workstations are outside of it on purpose. See
 ``MODEL_CARDS.md``.
+
+Because of that, :meth:`FusionPlugin.run_fusion` does **not** report the
+numbers the graph produces.  A risk level, five probabilities and four
+contributions read like a finding, and an untrained network's answer is
+not one.  The request is served, the graph is run so that the
+workstation path stays exercised, and the answer says plainly that there
+is no finding - without a single number.
 """
 
 from __future__ import annotations
@@ -31,12 +38,30 @@ from plugins.legacy_specs import (
     CHEXNET_PATHOLOGIES,
     FUSION_MODALITY_DIMS,
     PFT_PARAMETERS,
-    RISK_LEVELS,
 )
 
 logger = logging.getLogger(__name__)
 
 __all__ = ["FusionPlugin", "register_fusion_plugin"]
+
+#: Why the fusion head cannot answer.  It is the same sentence the model
+#: card and the README carry, so the panel, the report and the card all
+#: say the same thing.
+FUSION_UNAVAILABLE_REASON = (
+    "The fusion head shipped with Stethos was never trained: it carries the "
+    "initial weights of its architecture, so its risk level, its "
+    "probabilities and its per-modality contributions carry no information "
+    "about the patient. The sidecar runs the graph so that the workstation "
+    "path stays exercised, but it reports no finding. Use the individual "
+    "modalities for the assessment."
+)
+
+#: The explanation the panel and the report show instead of a risk level.
+FUSION_UNAVAILABLE_EXPLANATION = (
+    "No fusion finding: the multimodal head was never trained, so it cannot "
+    "assess risk. The individual modalities stand on their own - read them "
+    "rather than this panel."
+)
 
 
 def _softmax(x: np.ndarray) -> np.ndarray:
@@ -100,7 +125,14 @@ class FusionPlugin(ModalityPlugin):
     # -- the real entry point -----------------------------------------------
 
     def run_fusion(self, fusion_input: FusionInput) -> FusionOutput:
-        """Run fusion inference on multiple modality outputs."""
+        """Run the fusion graph and report what it can honestly report.
+
+        The graph is an **untrained** network, so its outputs are not
+        reported.  The request is served and the answer says that there is
+        no finding - it never carries a risk level, a probability or a
+        contribution, because a number that came out of an untrained
+        network would be read as a finding and is not one.
+        """
         import time
 
         start = time.time()
@@ -180,38 +212,26 @@ class FusionPlugin(ModalityPlugin):
                 [present], dtype=np.float32
             )
 
-            outputs = self._session.run(None, feed)
-            risk_probs = np.asarray(outputs[0])[0]
-            contributions = np.asarray(outputs[1])[0]
+            # The graph runs so that the workstation path stays exercised.
+            # Its outputs are the response of an untrained network to these
+            # features; they are not read out, and nothing below reports
+            # them.
+            self._session.run(None, feed)
 
-            risk_levels = list(RISK_LEVELS)
-            risk_idx = int(np.argmax(risk_probs))
-
-            contribution_map = {
-                name: float(contributions[index])
-                for index, name in enumerate(names)
-                if present[index] > 0.5
-            }
-
-            # Generate explanation
-            explanation = self._generate_explanation(
-                risk_levels[risk_idx],
-                contribution_map,
-                fusion_input.modalities,
+            logger.debug(
+                "the fusion graph ran on %d modalities; the head was never "
+                "trained, so no finding is reported",
+                len(modality_features),
             )
 
             return FusionOutput(
                 success=True,
-                fused_results={
-                    "risk_level": risk_levels[risk_idx],
-                    "risk_probabilities": {
-                        lvl: float(p) for lvl, p in zip(risk_levels, risk_probs)
-                    },
-                    "risk_score": float(risk_idx) / (len(risk_levels) - 1),
-                },
-                modality_contributions=contribution_map,
-                confidence=float(np.max(risk_probs)),
-                explanation=explanation,
+                available=False,
+                reason=FUSION_UNAVAILABLE_REASON,
+                fused_results={},
+                modality_contributions={},
+                confidence=0.0,
+                explanation=FUSION_UNAVAILABLE_EXPLANATION,
             )
 
         except Exception as e:
@@ -224,7 +244,15 @@ class FusionPlugin(ModalityPlugin):
         contributions: Dict[str, float],
         modalities: Dict[str, Any],
     ) -> str:
-        """Generate clinical explanation."""
+        """Build the sentence a *trained* fusion head would explain itself with.
+
+        The shipped head was never trained, so
+        :meth:`run_fusion` never calls this: there is no risk level to
+        explain and no contribution to point at.  The method is kept
+        because it is the contract a future, trained head has to meet -
+        and because "urgent clinical evaluation recommended" must never
+        be generated from an untrained network.
+        """
         # Sort modalities by contribution
         sorted_mods = sorted(
             contributions.items(), key=lambda x: x[1], reverse=True

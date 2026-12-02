@@ -181,7 +181,16 @@ def _measurements_for(modality: str, r: Dict[str, Any]) -> List[Any]:
             text(note, "Clinical note")
     elif modality == "fusion":
         fused = r.get("fused_results") or {}
-        text(fused.get("risk_level"), "Risk level")
+        risk = fused.get("risk_level")
+        if risk:
+            text(risk, "Risk level")
+        else:
+            # The shipped fusion head was never trained, so it produced no
+            # risk level. The SR says so instead of leaving it silent.
+            text(
+                "no finding - the fusion head was never trained",
+                "Risk level",
+            )
         text(r.get("explanation"), "Explanation")
     elif modality == "ct_emphysema":
         text(r.get("pattern"), "Emphysema pattern")

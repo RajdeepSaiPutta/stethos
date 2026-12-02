@@ -26,6 +26,7 @@ __all__ = [
     "cox_partial_loss",
     "concordance_index",
     "fit_cox_ph",
+    "scaling_parameters",
     "standardise",
 ]
 
@@ -351,13 +352,25 @@ class CoxPH:
         }
 
 
+def scaling_parameters(train: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
+    """The mean and the standard deviation that z-score a feature table.
+
+    The two numbers are the **scaling parameters** of the model: the sidecar
+    has to subtract the same mean and divide by the same standard deviation
+    as the trainer did, so they travel in the model metadata.  The statistics
+    of the *already scaled* table are 0 and 1 and are not the same thing.
+    """
+    mean = np.asarray(train, dtype=np.float64).mean(axis=0)
+    std = np.asarray(train, dtype=np.float64).std(axis=0)
+    std[std < 1e-8] = 1.0
+    return mean, std
+
+
 def standardise(
     train: np.ndarray, *others: np.ndarray
 ) -> Tuple[np.ndarray, ...]:
     """Z-score the features using the training statistics."""
-    mean = np.asarray(train, dtype=np.float64).mean(axis=0)
-    std = np.asarray(train, dtype=np.float64).std(axis=0)
-    std[std < 1e-8] = 1.0
+    mean, std = scaling_parameters(train)
 
     def apply(values: np.ndarray) -> np.ndarray:
         return ((np.asarray(values, dtype=np.float64) - mean) / std).astype(np.float32)

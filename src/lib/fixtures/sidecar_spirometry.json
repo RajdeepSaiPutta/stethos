@@ -2,6 +2,7 @@
   "_comment": "A real answer of the sidecar, captured for the contract between the app and the sidecar (W2-14). The Python test asserts that the live sidecar answers with the same keys; the TypeScript test reads this file and runs it through the code of the app. Nothing in here is made up: it is what the sidecar answered for the spirometry record below.",
   "_input": {
     "modality": "spirometry",
+    "input_path": "",
     "data": {
       "parameters": {
         "FVC": 2.9,
@@ -40,9 +41,14 @@
       "FEV1_FVC": 0.5862069129943848,
       "PEF": 8.5
     },
+    "reference_values": {
+      "available": false,
+      "reason": "the reference equations need the age, sex, height of the patient, and the record does not hold them",
+      "citation": "Quanjer PH, Stanojevic S, Cole TJ, et al. Multi-ethnic reference values for spirometry for the 3-95-yr age range: the Global Lung Function 2012 equations. Eur Respir J. 2012;40(6):1324-43."
+    },
     "trend": "stable",
     "fev1_fvc_ratio": 0.5862069129943848,
-    "clinical_note": "The pattern and the predicted values come from a model that was trained on synthetic pulmonary function traces. It is not clinically validated: use the measured values and the flow-volume loop, and interpret them yourself."
+    "clinical_note": "The pattern and the predicted values come from a model that was trained on synthetic pulmonary function traces. It is not clinically validated: use the measured values and the flow-volume loop, and interpret them yourself. There are no reference values because the reference equations need the age, sex, height of the patient, and the record does not hold them."
   },
   "metadata": {
     "model": "spirometry_v1",
@@ -62,6 +68,6 @@
     "clinical_validation": "none - synthetic training data"
   },
   "error": null,
-  "inference_time_ms": 1.8503665924072266,
+  "inference_time_ms": 2.893686294555664,
   "gpu_memory_used_mb": 0.0
 }

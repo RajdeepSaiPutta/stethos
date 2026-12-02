@@ -8,6 +8,13 @@ against the PyTorch checkpoint it came from.
 The comparison runs the real front end - the NumPy log-mel
 spectrogram, the radiograph preprocessing, the PFT standardisation - so
 the test covers the whole path and not only the graph.
+
+One of the five has since been retrained: the breath model now ships
+the weights trained on the SPRSound corpus, not the synthetic ones. The
+breath section therefore checks the shipped graph against the
+checkpoint it was exported from, and checks that the legacy checkpoint
+still fits the architecture - which is the evidence that the network
+did not change, only its weights.
 """
 
 from __future__ import annotations
@@ -62,8 +69,23 @@ def _session(name: str):
 # -- breath -----------------------------------------------------------------
 
 
-def test_the_breath_model_matches_the_checkpoint():
-    payload, state = _load_state(CHECKPOINT_DIR / "breath_cnn.pt")
+def test_the_shipped_breath_model_matches_the_checkpoint_it_was_exported_from():
+    """The shipped graph has to be the graph of its own checkpoint.
+
+    The shipped breath model used to be the legacy one - the synthetic
+    model converted from ``models_legacy/breath_cnn.pt``. It is now the
+    model trained on the SPRSound corpus, so the checkpoint it was
+    exported from is the one in ``training_runs``. The legacy checkpoint
+    is still there and still loads into the same architecture; it is
+    simply not the model that ships.
+    """
+    checkpoint = (
+        REPO_ROOT / "python" / "training_runs" / "breath_sprsound" / "breath_cnn_best.pt"
+    )
+    if not checkpoint.exists():
+        pytest.skip(f"the training checkpoint is not in the repository: {checkpoint}")
+
+    payload, state = _load_state(checkpoint)
     model = BreathCNN(num_classes=4)
     model.load_state_dict(state)
     model.eval()
@@ -79,6 +101,20 @@ def test_the_breath_model_matches_the_checkpoint():
     actual = session.run(None, {session.get_inputs()[0].name: features})[0]
 
     assert np.max(np.abs(expected - actual)) < 1e-4
+
+
+def test_the_legacy_breath_checkpoint_still_fits_the_architecture():
+    """The architecture did not change when the model was retrained.
+
+    The legacy checkpoint is the evidence: it loads into the current
+    architecture without a single key being missing, so the new model
+    is the same network with new weights and not a different network.
+    """
+    payload, state = _load_state(CHECKPOINT_DIR / "breath_cnn.pt")
+    model = BreathCNN(num_classes=4)
+    # ``load_state_dict`` raises when a key is missing or unexpected.
+    model.load_state_dict(state)
+    assert state.keys() == model.state_dict().keys()
 
 
 def test_the_breath_model_accepts_a_recording_of_any_length():

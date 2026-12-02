@@ -974,9 +974,21 @@ def transform_features(features: np.ndarray) -> np.ndarray:
     The same transform is applied when the corpus is built, when the model
     is trained and when the sidecar scores a patient, so the three always
     agree.
+
+    The transform is applied to the **columns**: on a table (the corpus, one
+    row per patient) it is the named feature that is compressed, on a vector
+    (one patient) it is the named element.  Indexing a table with a single
+    integer would take a *row*, which compressed the wrong thing: the
+    nineteen rows whose index happens to be a transformed feature were
+    compressed in full and the other four hundred patients were not
+    compressed at all, while the sidecar compressed the right columns.
     """
     values = np.asarray(features, dtype=np.float64).copy()
     for index, name in enumerate(FEATURE_NAMES):
-        if name in LOG_TRANSFORM_FEATURES:
-            values[index] = np.log1p(np.maximum(values[index], 0.0))
+        if name not in LOG_TRANSFORM_FEATURES:
+            continue
+        if values.ndim == 1:
+            values[index] = np.log1p(max(values[index], 0.0))
+        else:
+            values[:, index] = np.log1p(np.maximum(values[:, index], 0.0))
     return values.astype(np.float32)

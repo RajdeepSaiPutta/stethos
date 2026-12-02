@@ -6,9 +6,10 @@ it - the whole audio front end is NumPy (see
 :mod:`plugins.breath_audio`), and the spectrogram it produces is checked
 against ``torchaudio`` in ``tests/test_breath_audio.py``.
 
-**The model was trained on synthetic waveforms.** It is shipped so that
-the workstation can be exercised end to end; its findings are not
-clinical. See ``MODEL_CARDS.md``.
+**The model was trained on real recordings** - the SPRSound corpus of
+paediatric respiratory sounds, with a split made by patient - but it
+carries **no clinical validation**, and its performance on adults is
+unknown. Its findings are not clinical. See ``MODEL_CARDS.md``.
 """
 
 from __future__ import annotations
@@ -166,10 +167,11 @@ class BreathPlugin(ModalityPlugin):
         fibrosis"* — and it printed it for any confidence at all. With
         four classes, a window whose probabilities all sit near 25 %
         carries no information, and the old text still named three
-        diseases for it. The model was trained on synthetic waveforms
-        and is not clinically validated (``MODEL_CARDS.md``), so the
-        interpretation now states the class the model chose, its
-        probability, and whether the choice means anything.
+        diseases for it. The model was trained on a corpus of
+        paediatric respiratory sounds and is not clinically validated
+        (``MODEL_CARDS.md``), so the interpretation now states the class
+        the model chose, its probability, and whether the choice means
+        anything.
         """
         pred = max(probs, key=probs.get)
         confidence = probs[pred]

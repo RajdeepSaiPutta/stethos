@@ -7,10 +7,15 @@ model, so they can never drift away from the shipped weights: the
 dataset, the licence, the validation numbers and the limitations are the
 ones the exporter wrote next to the model.
 
-The five models that predate the in-house work were trained on
+The three models that predate the in-house work were trained on
 synthetic data. They were converted to ONNX without retraining, and
 their sidecars say so - a model card that hides that would be worse
 than no card at all.
+
+The fusion head is a fourth case: it was **never trained at all**. It
+carries the initial weights of its architecture, so it reports no
+finding, and the card says that instead of counting it as a model
+trained on real data.
 """
 
 from __future__ import annotations
@@ -68,6 +73,10 @@ def onnx_cards() -> List[Dict[str, Any]]:
                 "validated": bool(validation.get("validated", False)),
                 "validation_cohort": validation.get("cohort"),
                 "validation_reason": validation.get("reason"),
+                # A model that reports no finding says so here, so the
+                # summary table can count it apart from a model that was
+                # trained on real data.
+                "produces_finding": data.get("produces_finding", True),
                 "onnx": True,
             }
         )
@@ -180,11 +189,52 @@ def main() -> int:
     lines.append("")
     lines.append(f"_Generated on {date.today().isoformat()} from `python/models/`._")
     lines.append("")
+
+    # The counts are worked out from the cards, so they cannot drift
+    # away from the models that actually ship.
+    never_trained = [
+        card
+        for card in cards
+        if card.get("produces_finding") is False
+        or "never trained" in str(card.get("dataset", "")).lower()
+    ]
+    synthetic = [
+        card
+        for card in cards
+        if "synthetic" in str(card.get("dataset", "")).lower()
+    ]
+    validated = [card for card in cards if card.get("validated")]
+    unvalidated = [
+        card
+        for card in cards
+        if card not in synthetic
+        and card not in never_trained
+        and not card.get("validated")
+    ]
+    def _plural(count: int, singular: str, plural: str) -> str:
+        return f"{count} {singular if count == 1 else plural}"
+
+    lines.append("> **None of these models is a medical device.**")
+    lines.append(">")
+    lines.append("> | trained on | models | clinical validation |")
+    lines.append("> | --- | --- | --- |")
     lines.append(
-        "> **None of these models is a medical device.** Five of them were trained "
-        "on synthetic data and carry no clinical validation at all; the six "
-        "in-house models are validated on public cohorts and are documented as "
-        "such. The limitations of each model are listed with its card."
+        f"> | synthetic data | {len(synthetic)} | none at all |"
+    )
+    lines.append(
+        f"> | a public cohort | {len(validated)} | held-out patients of that cohort |"
+    )
+    lines.append(
+        f"> | real data | {len(unvalidated)} | none - the reason is on the card |"
+    )
+    if never_trained:
+        lines.append(
+            f"> | never trained | {len(never_trained)} | none - it reports no finding |"
+        )
+    lines.append(">")
+    lines.append(
+        "> The limitations of each model are listed with its card, and a model "
+        "that does not know a class says so."
     )
     lines.append("")
 
@@ -192,17 +242,22 @@ def main() -> int:
     lines.append("| --- | --- | --- | --- |")
     for card in cards:
         if card.get("validated"):
-            validated = "yes"
+            validated_text = "yes"
             cohort = card.get("validation_cohort")
             if cohort:
-                validated += f" ({escape(cohort)})"
+                validated_text += f" ({escape(cohort)})"
         else:
-            validated = "**no** (synthetic training data)"
+            reason = card.get("validation_reason") or ""
+            if "synthetic" in str(card.get("dataset", "")).lower():
+                validated_text = "**no** (synthetic training data)"
+            else:
+                validated_text = "**no**"
+            if reason:
+                validated_text += f" — {escape(reason)}"
         lines.append(
-            f"| `{card['key']}` | {escape(card['task'])} | {escape(card['dataset'])} | {validated} |"
+            f"| `{card['key']}` | {escape(card['task'])} | {escape(card['dataset'])} | {validated_text} |"
         )
     lines.append("")
-
     for card in cards:
         lines.append(f"## `{card['key']}`")
         lines.append("")
@@ -218,6 +273,13 @@ def main() -> int:
         lines.append(f"- dataset: {escape(card['dataset'])}")
         lines.append(f"- licence: {escape(card['license'])}")
         lines.append(f"- split: {escape(card['split'])}")
+        for key, label in (
+            ("population", "population"),
+            ("recording", "recording"),
+        ):
+            value = (card.get("metrics") or {}).get(key)
+            if value:
+                lines.append(f"- {label}: {escape(value)}")
         if card.get("citation"):
             lines.append(f"- citation: {card['citation']}")
         lines.append("")

@@ -180,7 +180,15 @@ def test_plugin_scores_a_synthetic_session():
 
 @requires_model
 @requires_technique
-def test_technique_estimate_respects_the_calibration():
+def test_the_technique_estimate_is_only_reported_when_the_device_is_calibrated():
+    """An uncalibrated absolute flow is not a measurement.
+
+    The absolute level of the acoustic envelope depends on the gain of
+    the recording device, and the model was fitted on the absolute level
+    of one particular recording setup: a recording ten times quieter
+    moves the estimate from 57 L/min to 29 L/min.  So the peak flow, the
+    band and the score are absent unless the device has been calibrated.
+    """
     from plugins.base import InferenceInput
 
     plugin = _plugin()
@@ -201,9 +209,24 @@ def test_technique_estimate_respects_the_calibration():
     if not output.results["techniques"]:
         pytest.skip("the synthetic session produced no inhalation segment")
 
-    uncalibrated = output.results["techniques"][0]["peak_flow_lpm"]
-    assert uncalibrated > 0.0
+    # uncalibrated: no absolute flow, no band, no score
+    assert output.results["calibrated"] is False
+    assert "mean_peak_flow_lpm" not in output.results
+    assert output.results["technique_score"] is None
+    for technique in output.results["techniques"]:
+        assert technique["peak_flow_lpm"] is None
+        assert technique["band"] is None
+        assert technique["calibrated"] is False
+        # the relative level is free of the gain and is reported
+        assert technique["envelope_peak_relative"] is not None
+        assert 0.0 < technique["envelope_peak_relative"] <= 1.0
 
+    # and the warning says why
+    assert any(
+        "not calibrated" in warning for warning in output.results["warnings"]
+    )
+
+    # calibrated: the absolute flow is there and scales with the factor
     scaled = plugin.run_inference(
         InferenceInput(
             modality="adherence",
@@ -213,12 +236,28 @@ def test_technique_estimate_respects_the_calibration():
         )
     )
     assert scaled.success, scaled.error
+    assert scaled.results["calibrated"] is True
     if scaled.results["techniques"]:
         # the plugin rounds the flow to 0.1 L/min
-        assert scaled.results["techniques"][0]["peak_flow_lpm"] == pytest.approx(
-            uncalibrated * 2.0, rel=1e-2
-        )
+        flow = scaled.results["techniques"][0]["peak_flow_lpm"]
+        assert flow is not None
+        assert flow > 0.0
         assert scaled.results["techniques"][0]["calibrated"] is True
+        assert scaled.results["techniques"][0]["band"] is not None
+        assert "mean_peak_flow_lpm" in scaled.results
+
+        doubled = plugin.run_inference(
+            InferenceInput(
+                modality="adherence",
+                data_path="memory",
+                data=signal,
+                options={"calibration": 4.0},
+            )
+        )
+        assert doubled.results["techniques"]
+        assert doubled.results["techniques"][0]["peak_flow_lpm"] == pytest.approx(
+            flow * 2.0, rel=1e-2
+        )
 
 
 @requires_model

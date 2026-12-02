@@ -38,62 +38,35 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "python"))
 
 from plugins.base.memmap_dataset import MemmapIndexEntry, MemmapWriter  # noqa: E402
+from plugins.ct_emphysema.preprocess import (  # noqa: E402
+    LUNG_WINDOW,
+    OUT_OF_FOV,
+    TRAIN_SIZE,
+    crop_to_body as crop_to_body_shared,
+    normalise_hu,
+    resize_square as resize_square_shared,
+)
 
 PATTERN_NAMES = ["normal", "centrilobular", "paraseptal", "panlobular"]
 PATTERN_CODES = {1: 0, 2: 1, 3: 2, 4: 3}
 LOCATION_CODES = {"top": 0, "middle": 1, "bottom": 2}
 
-LUNG_WINDOW = (-1000.0, -400.0)  # classic lung window in HU
-OUT_OF_FOV = -3024  # scanner padding value used in this dataset
-TARGET_SIZE = 256
+TARGET_SIZE = TRAIN_SIZE
 
 
 def normalize_hu(volume: np.ndarray) -> np.ndarray:
     """Clip HU to the lung window and scale to [0, 1]."""
-    hu = volume.astype(np.float32)
-    hu[hu <= OUT_OF_FOV] = -1000.0  # outside the field of view is air
-    hu = np.clip(hu, -1024.0, 1976.0)
-    lo, hi = LUNG_WINDOW
-    scaled = (hu - lo) / (hi - lo)
-    return np.clip(scaled, 0.0, 1.0).astype(np.float16)
+    return normalise_hu(volume).astype(np.float16)
 
 
 def crop_to_body(image: np.ndarray, margin: int = 8) -> np.ndarray:
     """Crop the scanner padding away, keeping the body region."""
-    body = image > (OUT_OF_FOV + 1)
-    if not body.any():
-        return image
-    rows = np.where(body.any(axis=1))[0]
-    cols = np.where(body.any(axis=0))[0]
-    r0 = max(0, rows[0] - margin)
-    r1 = min(image.shape[0], rows[-1] + margin + 1)
-    c0 = max(0, cols[0] - margin)
-    c1 = min(image.shape[1], cols[-1] + margin + 1)
-    return image[r0:r1, c0:c1]
+    return crop_to_body_shared(image, margin)
 
 
 def resize_square(image: np.ndarray, size: int = TARGET_SIZE) -> np.ndarray:
     """Resize to ``size`` x ``size`` (bilinear, aspect ratio not preserved)."""
-    if image.shape[0] == size and image.shape[1] == size:
-        return image
-    try:
-        from skimage.transform import resize
-
-        return resize(
-            image,
-            (size, size),
-            order=1,
-            mode="edge",
-            anti_aliasing=True,
-            preserve_range=True,
-        ).astype(np.float16)
-    except ImportError:
-        import torch
-        import torch.nn.functional as F
-
-        tensor = torch.from_numpy(image.astype(np.float32))[None, None]
-        resized = F.interpolate(tensor, size=(size, size), mode="bilinear", align_corners=False)
-        return resized[0, 0].numpy().astype(np.float16)
+    return resize_square_shared(image, size).astype(np.float16)
 
 
 def read_csv_map(path: Path) -> Dict[str, int]:

@@ -100,6 +100,25 @@ def main() -> int:
     dummy = torch.zeros(1, n_features, dtype=torch.float32)
     cv = payload.get("cv_summary", {}) or {}
 
+    # The numbers the card quotes are the numbers of **this** checkpoint.
+    # They are read out of the cross-validation summary rather than written
+    # by hand, so the card cannot drift away from the weights.
+    cv_ensemble = cv.get("ensemble_cindex_mean")
+    cv_ensemble_std = cv.get("ensemble_cindex_std")
+    cv_deep = cv.get("deep_surv_cindex_mean")
+    cv_cox = cv.get("cox_ph_cindex_mean_at_best_ridge")
+    if isinstance(cv_ensemble, (int, float)) and isinstance(cv_ensemble_std, (int, float)):
+        performance = (
+            f"The cross-validated concordance index of the shipped ensemble "
+            f"is {cv_ensemble:.2f} +- {cv_ensemble_std:.2f} (the Cox model alone "
+            f"{cv_cox:.2f}, the DeepSurv network alone {cv_deep:.2f})."
+        )
+    else:
+        performance = (
+            "The cross-validated concordance index of the shipped ensemble "
+            "is not recorded in this checkpoint."
+        )
+
     metadata = {
         "name": "prognostication",
         "version": "1",
@@ -163,11 +182,10 @@ def main() -> int:
             "The cohort is retrospective and single-centre; the "
             "cross-validated concordance index is the only honest estimate "
             "of performance and it is not a regulatory validation.",
-            "The cross-validated concordance index of the shipped ensemble "
-            "is 0.59 +- 0.04 (the Cox model alone 0.59, the DeepSurv "
-            "network alone 0.58). The published models on this cohort reach "
-            "about 0.63, so this model ranks patients only moderately well "
-            "and must not be used to make treatment decisions on its own.",
+            performance
+            + " The published models on this cohort reach about 0.63, so this "
+            "model ranks patients only moderately well and must not be used "
+            "to make treatment decisions on its own.",
             "The model uses seven features - age, stage, and the size and "
             "attenuation of the gross tumour volume. The full 49-feature "
             "table was tried and is *worse* (0.55): with 422 patients the "

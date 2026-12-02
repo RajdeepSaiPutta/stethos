@@ -98,6 +98,9 @@ def export_report(format: str, data: Dict[str, Any], output_path: str) -> str:
         # never writes a plan itself, and the bundle carries no CarePlan
         # when nobody wrote one.
         care_plan = data.get("care_plan")
+        # The clinical scores the app computed. They are derived from
+        # published rules, and the bundle marks them as such.
+        clinical_scores = data.get("clinical_scores") or []
         result = export_fhir_from_stethos(
             patient_id,
             modality_results,
@@ -105,6 +108,7 @@ def export_report(format: str, data: Dict[str, Any], output_path: str) -> str:
             patient_context,
             str(output),
             care_plan=care_plan,
+            clinical_scores=clinical_scores,
         )
         return str(output)
 
@@ -286,6 +290,111 @@ def _add_modality_to_pdf(story, modality: str, result: Dict[str, Any], styles):
                 ]))
                 story.append(table)
 
+        # The reference values of the GLI-2012 equations.  They are what
+        # says whether a measurement is normal for the person it was
+        # made in, and they are a different thing from the estimate of
+        # the model.  When the record does not hold the age, the sex
+        # and the height of the patient, there are none, and the report
+        # says so instead of printing a zero.
+        reference = r.get("reference_values") or {}
+        if reference.get("available"):
+            story.append(Spacer(1, 6))
+            story.append(
+                Paragraph(
+                    f"Reference values ({reference.get('equations', 'GLI-2012')})",
+                    styles['Heading3'],
+                )
+            )
+            ref_data = [
+                ["Parameter", "Measured", "Predicted", "% pred.", "z", "Normal range"]
+            ]
+            for name, entry in (reference.get("values") or {}).items():
+                if not isinstance(entry, dict):
+                    continue
+                unit = entry.get("unit") or ""
+                measured = entry.get("measured")
+                predicted = entry.get("predicted")
+                lower = entry.get("lower_limit_of_normal")
+                upper = entry.get("upper_limit_of_normal")
+                percent = entry.get("percent_predicted")
+                z = entry.get("z_score")
+
+                def _number(value, digits=2):
+                    if not isinstance(value, (int, float)) or isinstance(value, bool):
+                        return "N/A"
+                    return f"{value:.{digits}f}"
+
+                # The ratio is a fraction in the answer and a percentage
+                # in the report, which is how the standard reports it.
+                ratio = unit == "ratio"
+                if ratio:
+                    measured_text = _number(
+                        measured * 100 if isinstance(measured, (int, float)) else measured,
+                        1,
+                    )
+                    predicted_text = _number(
+                        predicted * 100 if isinstance(predicted, (int, float)) else predicted,
+                        1,
+                    )
+                    lower_text = _number(
+                        lower * 100 if isinstance(lower, (int, float)) else lower, 1
+                    )
+                    upper_text = _number(
+                        upper * 100 if isinstance(upper, (int, float)) else upper, 1
+                    )
+                else:
+                    measured_text = _number(measured)
+                    predicted_text = _number(predicted)
+                    lower_text = _number(lower)
+                    upper_text = _number(upper)
+
+                if ratio:
+                    measured_text += " %"
+                    predicted_text += " %"
+                    lower_text += " %"
+                    upper_text += " %"
+                    suffix = ""
+                else:
+                    suffix = f" {unit}".rstrip()
+
+                ref_data.append(
+                    [
+                        _xml_escape(str(name).replace("_", "/") if name == "FEV1_FVC" else str(name)),
+                        measured_text + suffix,
+                        predicted_text + suffix,
+                        f"{percent:.1f} %" if isinstance(percent, (int, float)) else "N/A",
+                        _number(z),
+                        f"{lower_text} – {upper_text}" + suffix,
+                    ]
+                )
+            if len(ref_data) > 1:
+                table = Table(
+                    ref_data,
+                    colWidths=[1.1*inch, 0.9*inch, 0.9*inch, 0.8*inch, 0.6*inch, 1.5*inch],
+                    repeatRows=1,
+                )
+                table.setStyle(TableStyle([
+                    ('BACKGROUND', (0, 0), (-1, 0), colors.grey),
+                    ('TEXTCOLOR', (0, 0), (-1, 0), colors.whitesmoke),
+                    ('GRID', (0, 0), (-1, -1), 1, colors.black),
+                    ('FONTSIZE', (0, 0), (-1, -1), 8),
+                ]))
+                story.append(table)
+                citation = reference.get("citation")
+                if citation:
+                    story.append(Spacer(1, 4))
+                    story.append(
+                        Paragraph(f"<i>{_xml_escape(str(citation))}</i>", styles['Normal'])
+                    )
+        elif reference.get("reason"):
+            story.append(Spacer(1, 6))
+            story.append(
+                Paragraph(
+                    f"No reference values: {_xml_escape(str(reference['reason']))}.",
+                    styles['Normal'],
+                )
+            )
+
         pred_vals = r.get("predicted_values", {})
         if pred_vals:
             story.append(Spacer(1, 6))
@@ -311,8 +420,17 @@ def _add_modality_to_pdf(story, modality: str, result: Dict[str, Any], styles):
 
     elif modality == "fusion":
         fused = result.get("results", {}).get("fused_results", {})
-        risk = fused.get("risk_level", "N/A")
-        story.append(Paragraph(f"Risk Level: <b>{risk}</b>", styles['Normal']))
+        risk = fused.get("risk_level")
+        if risk:
+            story.append(Paragraph(f"Risk Level: <b>{risk}</b>", styles['Normal']))
+        else:
+            # The shipped fusion head was never trained, so it produced no
+            # risk assessment. The report says so instead of printing one.
+            story.append(Paragraph(
+                "Multimodal fusion: <b>no finding</b> - the fusion head was "
+                "never trained, so it produced no risk assessment.",
+                styles['Normal'],
+            ))
 
         contributions = result.get("results", {}).get("modality_contributions", {})
         if contributions:

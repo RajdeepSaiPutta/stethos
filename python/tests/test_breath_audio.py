@@ -136,5 +136,78 @@ def test_the_empty_signal_is_handled():
     assert np.all(np.isfinite(result))
 
 
+# ---------------------------------------------------------------------------
+# the training front end and the runtime front end
+# ---------------------------------------------------------------------------
+
+
+def test_the_training_front_end_is_the_runtime_front_end(tmp_path):
+    """The model must be trained on the spectrogram it is served.
+
+    This is the test that would have caught the bug that made the first
+    breath model useless: the training script built its own spectrogram
+    in raw decibels, while the sidecar normalises the dynamic range onto
+    ``[0, 1]``. A model trained on one and served the other answers with
+    a flat distribution for every recording.
+
+    The training script now calls the runtime front end, and this test
+    says so: the spectrogram the dataset hands to the network is the
+    spectrogram the sidecar hands to the network, bit for bit.
+    """
+    import torch
+
+    from train_breath import BreathDataset
+
+    rng = np.random.default_rng(20261202)
+    samples = (rng.normal(0.0, 0.25, SAMPLE_RATE) * 32767.0).astype("<i2")
+    import wave
+
+    (tmp_path / "audio").mkdir()
+    with wave.open(str(tmp_path / "audio" / "clip.wav"), "wb") as handle:
+        handle.setnchannels(1)
+        handle.setsampwidth(2)
+        handle.setframerate(SAMPLE_RATE)
+        handle.writeframes(samples.tobytes())
+
+    (tmp_path / "labels.json").write_text(
+        '{"clip.wav": {"label": 0, "patient_id": "P1", "split": "train"}}'
+    )
+
+    dataset = BreathDataset(str(tmp_path), split="train", augments=False)
+    item = dataset[0]
+    trained = item["spectrogram"].numpy()
+
+    served = log_mel_spectrogram(samples.astype(np.float32) / 32768.0)[0]
+    # The dataset crops the middle of the spectrogram to the fixed time
+    # dimension the network takes, and pads a short one with silence.
+    if served.shape[1] >= trained.shape[1]:
+        start = (served.shape[1] - trained.shape[1]) // 2
+        expected = served[:, start : start + trained.shape[1]]
+    else:
+        expected = np.pad(
+            served,
+            ((0, 0), (0, trained.shape[1] - served.shape[1])),
+            mode="constant",
+        )
+
+    assert trained.shape == expected.shape
+    assert float(np.max(np.abs(trained - expected))) == 0.0
+
+
+def test_the_training_front_end_refuses_parameters_the_runtime_does_not_use(tmp_path):
+    """A request the runtime front end cannot honour is an error.
+
+    Silently ignoring it would train the model on a spectrogram the
+    sidecar never produces, which is the same class of bug again.
+    """
+    from train_breath import BreathDataset
+
+    (tmp_path / "labels.json").write_text("{}")
+    with pytest.raises(ValueError, match="mel bands"):
+        BreathDataset(str(tmp_path), split="train", n_mels=32)
+    with pytest.raises(ValueError, match="sample rate"):
+        BreathDataset(str(tmp_path), split="train", target_sr=8000)
+
+
 if __name__ == "__main__":
     sys.exit(pytest.main([__file__, "-v"]))

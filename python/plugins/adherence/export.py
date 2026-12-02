@@ -195,7 +195,11 @@ def export_technique(args) -> int:
         "limitations": [
             "The absolute flow estimate depends on the microphone gain of the "
             "device; a single reference inhalation on the patient's own device "
-            "is needed to calibrate it (the plugin exposes that correction).",
+            "is needed to calibrate it (the plugin exposes that correction). "
+            "Measured on the 287 reference inhalations: a recording ten times "
+            "quieter moves the median estimate from 57 L/min to 29 L/min and "
+            "changes the technique band of 225 of the 287 inhalations, so an "
+            "uncalibrated recording has no absolute flow to report.",
             "Twenty healthy adults performed the reference inhalations, so "
             "the model has not seen patients with airflow limitation.",
             "Only one placebo Ellipta dry-powder inhaler was recorded.",

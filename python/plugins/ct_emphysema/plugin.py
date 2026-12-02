@@ -15,15 +15,18 @@ from typing import Any, Dict, Optional
 import numpy as np
 
 from plugins.base import InferenceInput, InferenceOutput, ModalityMetadata, ModalityPlugin
+from plugins.ct_emphysema.preprocess import (
+    INPUT_SIZE,
+    LUNG_WINDOW,
+    OUT_OF_FOV,
+    preprocess_slice,
+)
 
 logger = logging.getLogger(__name__)
 
 __all__ = ["CTEmphysemaPlugin", "register_ct_emphysema_plugin"]
 
 PATTERN_NAMES = ["normal", "centrilobular", "paraseptal", "panlobular"]
-LUNG_WINDOW = (-1000.0, -400.0)
-OUT_OF_FOV = -3024
-INPUT_SIZE = 224
 
 
 def load_slice(path: str) -> np.ndarray:
@@ -54,43 +57,15 @@ def load_slice(path: str) -> np.ndarray:
 
 
 def preprocess_slice(volume: np.ndarray, size: int = INPUT_SIZE) -> np.ndarray:
-    """Apply the lung window, crop the padding and resize to the model input."""
-    hu = volume.astype(np.float32)
-    hu[hu <= OUT_OF_FOV] = -1000.0
-    hu = np.clip(hu, -1024.0, 1976.0)
+    """Apply the lung window, crop the padding and resize to the model input.
 
-    body = hu > (OUT_OF_FOV + 1)
-    if body.any():
-        rows = np.where(body.any(axis=1))[0]
-        cols = np.where(body.any(axis=0))[0]
-        margin = 8
-        r0 = max(0, rows[0] - margin)
-        r1 = min(hu.shape[0], rows[-1] + margin + 1)
-        c0 = max(0, cols[0] - margin)
-        c1 = min(hu.shape[1], cols[-1] + margin + 1)
-        hu = hu[r0:r1, c0:c1]
+    The chain lives in :mod:`plugins.ct_emphysema.preprocess`, which the
+    corpus builder calls as well: the model has to be shown the slice the
+    same way it was shown the corpus.
+    """
+    from plugins.ct_emphysema.preprocess import preprocess_slice as _preprocess
 
-    try:
-        from skimage.transform import resize
-
-        hu = resize(
-            hu,
-            (size, size),
-            order=1,
-            mode="edge",
-            anti_aliasing=True,
-            preserve_range=True,
-        )
-    except ImportError:
-        import torch
-        import torch.nn.functional as F
-
-        tensor = torch.from_numpy(hu)[None, None]
-        hu = F.interpolate(tensor, size=(size, size), mode="bilinear", align_corners=False)[0, 0].numpy()
-
-    lo, hi = LUNG_WINDOW
-    scaled = np.clip((hu - lo) / (hi - lo), 0.0, 1.0)
-    return scaled.astype(np.float32)[None, None, :, :]
+    return _preprocess(volume, size)
 
 
 class CTEmphysemaPlugin(ModalityPlugin):

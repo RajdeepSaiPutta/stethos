@@ -280,6 +280,33 @@ DATASETS: Dict[str, DatasetSpec] = {
         extract=False,
         approx_gb=0.2,
     ),
+    "sprsound": DatasetSpec(
+        name="sprsound",
+        description=(
+            "SPRSound: the released respiratory-sound database of the IEEE "
+            "BioCAS Respiratory Sound Track Challenges. 3 554 recordings from "
+            "385 patients, each annotated with the adventitious sounds it "
+            "contains and the interval they occupy. The corpus for the breath "
+            "classifier, which replaces a model trained on synthetic waveforms."
+        ),
+        modality="breath_sounds",
+        license="Creative Commons Attribution 4.0 International (CC BY 4.0)",
+        citation=(
+            "Ni Q, Zhang Y, Wang X, et al. The released respiratory sound "
+            "database for the IEEE BioCAS Respiratory Sound Track Challenges. "
+            "Zenodo; 2022. https://doi.org/10.5281/zenodo.6286593"
+        ),
+        urls=[
+            "https://codeload.github.com/SJTU-YONGFU-RESEARCH-GRP/SPRSound/tar.gz/refs/heads/main",
+        ],
+        filenames={
+            "https://codeload.github.com/SJTU-YONGFU-RESEARCH-GRP/SPRSound/tar.gz/refs/heads/main": (
+                "sprsound.tar.gz"
+            ),
+        },
+        extract=True,
+        approx_gb=2.1,
+    ),
 }
 
 

@@ -28,6 +28,13 @@ from plugins.legacy_specs import (
     PFT_PARAMETERS,
 )
 
+# The breath architecture now has one home, ``plugins/breath_model.py``:
+# the training script and the exporter both build the network from
+# there, so a checkpoint cannot be exported with a different shape than
+# the one it was trained with. The legacy checkpoint still loads into it,
+# because the architecture did not change - only the weights did.
+from plugins.breath_model import BreathCNN  # noqa: F401  (re-exported)
+
 __all__ = [
     "BreathCNN",
     "CXRClassifier",
@@ -35,47 +42,6 @@ __all__ = [
     "SpirometryTransformer",
     "CrossAttentionFusion",
 ]
-
-
-class BreathCNN(nn.Module):
-    """Small CNN for log-mel spectrogram classification."""
-
-    def __init__(self, num_classes: int = 4, in_channels: int = 1):
-        super().__init__()
-        self.features = nn.Sequential(
-            # Block 1
-            nn.Conv2d(in_channels, 32, 3, padding=1),
-            nn.BatchNorm2d(32),
-            nn.ReLU(inplace=True),
-            nn.MaxPool2d(2),
-            # Block 2
-            nn.Conv2d(32, 64, 3, padding=1),
-            nn.BatchNorm2d(64),
-            nn.ReLU(inplace=True),
-            nn.MaxPool2d(2),
-            # Block 3
-            nn.Conv2d(64, 128, 3, padding=1),
-            nn.BatchNorm2d(128),
-            nn.ReLU(inplace=True),
-            nn.MaxPool2d(2),
-            # Block 4
-            nn.Conv2d(128, 256, 3, padding=1),
-            nn.BatchNorm2d(256),
-            nn.ReLU(inplace=True),
-            nn.AdaptiveAvgPool2d((1, 1)),
-        )
-        self.classifier = nn.Sequential(
-            nn.Dropout(0.3),
-            nn.Linear(256, 128),
-            nn.ReLU(inplace=True),
-            nn.Dropout(0.2),
-            nn.Linear(128, num_classes),
-        )
-
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        x = self.features(x)
-        x = x.view(x.size(0), -1)
-        return self.classifier(x)
 
 
 class CXRClassifier(nn.Module):

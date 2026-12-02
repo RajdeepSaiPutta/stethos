@@ -518,7 +518,14 @@ def export_fusion(args) -> int:
         "name": "fusion",
         "version": "1",
         "modality": "multimodal",
-        "task": "One risk level from breath, chest X-ray, spirometry and clinical features",
+        "task": (
+            "One risk level from breath, chest X-ray, spirometry and clinical "
+            "features - never produced, because the head was never trained"
+        ),
+        # The sidecar reports no finding for this model.  The flag is
+        # machine-readable so that a caller can tell "the model said no"
+        # from "the model cannot say".
+        "produces_finding": False,
         "input": {
             "shape": [1, 1, "features"],
             "dtype": "float32",
@@ -543,22 +550,38 @@ def export_fusion(args) -> int:
         "vram_mb": 256,
         "classes": ["Very Low", "Low", "Moderate", "High", "Very High"],
         "training": {
-            "dataset": "synthetic combinations of the three synthetic modalities",
-            "license": "n/a — generated in-house",
-            "split": "synthetic train/validation split",
+            "dataset": (
+                "none - the fusion head was never trained, so it has no "
+                "training set at all"
+            ),
+            "license": "n/a - no training data was ever used",
+            "split": "n/a - no training run ever happened",
         },
         "limitations": [
-            _SYNTHETIC_LIMITATION,
-            _NO_VALIDATION,
             "**The shipped fusion head was never trained** - it carries the "
-            "initial weights of the architecture. Its risk level carries no "
-            "information at all.",
+            "initial weights of the architecture. Its risk level, its "
+            "probabilities and its per-modality contributions carry no "
+            "information about the patient.",
+            "No clinical validation, and no training data to validate "
+            "against: there is no cohort of measured patients behind this "
+            "model.",
+            "The sidecar therefore reports **no finding** for fusion. The "
+            "graph runs so that the workstation path stays exercised, but "
+            "none of its numbers are shown, exported or written into a "
+            "report.",
             "It only accepts the three modalities it was built for - breath, "
             "chest X-ray and spirometry. The clinical workstations are "
             "outside of it on purpose.",
             _USE_ONLY_TO_EXERCISE,
         ],
-        "clinical_validation": dict(_NO_CLINICAL_VALIDATION),
+        "clinical_validation": {
+            "validated": False,
+            "reason": (
+                "The fusion head was never trained. There is no cohort of "
+                "measured patients behind this model, so it carries no "
+                "clinical validation at all."
+            ),
+        },
         "provenance": {
             "converted_from": str(checkpoint) if checkpoint.exists() else None,
             "init_seed": FUSION_INIT_SEED,
