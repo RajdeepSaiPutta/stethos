@@ -138,6 +138,27 @@ classifier was trained on children, the spirometry pattern comes from
 synthetic traces: a report that carries a finding without that sentence
 states a reading of the patient that nobody made.
 
+### What the quantitative CT will not state
+
+The CT panels measure the lung, and a measurement is only reported when the
+scan can support it:
+
+- **a lung cut off by the edge of the scan** is not the lung of the
+  patient. When the lung runs into the edge of the volume the panel
+  headlines *"partial scan"*, the lung volume is **absent** — not zero —
+  with the reason *"cut off by the edge of the scan"*, and the fractions
+  that are ratios **inside** the lung that is there (LAV %, GG %, the mean
+  attenuation) are still reported;
+- **a speckle of the segmentation is not a lung.** A mask below
+  `MIN_LUNG_VOLUME_ML = 20.0` is refused with a reason instead of being
+  printed as `0.0 ml`;
+- **a NumPy volume carries no voxel size**, and the measurements of the CT
+  modalities are in millimetres — the volume of the lung, the diameter of a
+  nodule, the size of the tumour. A `.npy` file is refused unless the caller
+  states `voxel_size_mm` (or `spacing`); the CT panels ask for the three
+  numbers and say that a NIfTI file carries them in its header, so the
+  fields can stay empty for one.
+
 ### Conducting a spirometry test in the app
 
 The spirometry workstation does not only read a report somebody typed in —
@@ -376,6 +397,27 @@ input, exports the FHIR bundle and the PDF / DICOM SR / JSON reports — and
 fails if anything in the stack tries to open a connection to the outside
 world. The result is printed, one line per check.
 
+Some of the checks need a corpus, and the corpora are 96 GB that are not in
+the checkout. The repository therefore ships the **real slices** those
+checks read — a labelled slice of the emphysema corpus, two hours of one
+sleep recording, the planning CT and the structure set of one patient, and
+a real chest CT as a NIfTI — cut from the public corpora by
+`scripts/make_test_slices.py`. The tests resolve the corpus first and the
+slice second. The few tests that genuinely need the whole cohort carry the
+`corpus` marker, so the gate can **name** what it did not run instead of
+counting a skip as a pass:
+
+```bash
+cd python && python3 -m pytest -q -m "not corpus" -rs
+```
+
+The app also carries its own typeface (`public/fonts/`, two Inter subsets):
+the interface used to fetch Inter and JetBrains Mono from Google Fonts, a
+request to a third party on every start that the content security policy
+of the packaged app blocked anyway. Five tests in
+`src/lib/offlineAssets.test.ts` hold that: no font CDN, the declared file is
+shipped, the policy needs none, and the type is not a developer monospace.
+
 ## Developing the interface
 
 ```bash
@@ -468,7 +510,7 @@ VRAM budget, CUDA and ROCm detection, a sidecar that will not start and the
 │   │   └── adherence/  prognostication/
 │   └── models/                # the shipped weights + metadata sidecars
 ├── scripts/                   # data acquisition, corpus builders, training, batch CLI
-├── test-data/                 # sample inputs
+├── test-data/                 # real slices of the public corpora + sample inputs
 ├── MODEL_CARDS.md             # generated from the shipped weights
 ├── IMPLEMENTATION_PLAN.md     # the plan and its progress
 └── install.sh                 # universal one-line installer
