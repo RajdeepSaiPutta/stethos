@@ -402,6 +402,10 @@ def run(skip_slow: bool = False) -> Report:
         wav_path = synthetic_wav(tmpdir / "inhaler.wav")
         spiro_path = synthetic_spirometry(tmpdir / "spirometry.json")
         png_path = REPO_ROOT / "test-data" / "cxr-high-risk.png"
+        # The quantitative CT model reads a volume with its voxel size in
+        # it. The NIfTI file of the repository carries one; the synthetic
+        # volume is 1 mm isotropic, and it says so.
+        chest_path = REPO_ROOT / "test-data" / "ct" / "nsclc" / "LUNG1-001-chest.nii.gz"
 
         runs = [
             ("breath", wav_path, {}),
@@ -409,12 +413,28 @@ def run(skip_slow: bool = False) -> Report:
             ("spirometry", spiro_path, {}),
             ("sleep_staging", edf_path, {}),
             ("adherence", wav_path, {}),
-            ("classical_cv", ct_path, {"analysis": "nodule"}),
-            ("prognostication", ct_path, {"age": 68, "gender": "male", "stage": "III"}),
+            (
+                "classical_cv",
+                ct_path,
+                {"analysis": "nodule", "voxel_size_mm": [1.0, 1.0, 1.0]},
+            ),
+            (
+                "prognostication",
+                ct_path,
+                {
+                    "age": 68,
+                    "gender": "male",
+                    "stage": "III",
+                    "voxel_size_mm": [1.0, 1.0, 1.0],
+                },
+            ),
         ]
         if not skip_slow:
             runs.append(("ct_emphysema", ct_path, {}))
-            runs.append(("ct_quant", ct_path, {}))
+            # The quantitative CT model runs on the **real** chest CT that
+            # ships with the repository: the model needs the chest wall
+            # around the lung, and a phantom does not have one.
+            runs.append(("ct_quant", str(chest_path), {}))
 
         modality_results: Dict[str, Any] = {}
         for modality, path, options in runs:

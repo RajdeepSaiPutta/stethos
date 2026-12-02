@@ -79,12 +79,33 @@ class ClassicalCVPlugin(ModalityPlugin):
 
     # -- input ---------------------------------------------------------------
 
-    def _load_volume(self, path: str) -> Tuple[np.ndarray, Tuple[float, float, float]]:
-        """The HU values of a volume and its voxel spacing."""
+    def _load_volume(
+        self, path: str, options: Optional[Dict[str, Any]] = None
+    ) -> Tuple[np.ndarray, Tuple[float, float, float]]:
+        """The HU values of a volume and its voxel spacing.
+
+        A NIfTI file carries its voxel size in the header. A NumPy file
+        does not: the measurements of this plugin are in millimetres
+        (the diameter of a nodule, the length of an airway), so the
+        caller has to state the voxel size - without it the numbers
+        would be in the wrong unit.
+        """
         suffix = Path(path).suffix.lower()
         if suffix == ".npy":
             volume = np.load(path)
-            spacing = (1.0, 1.0, 1.0)
+            raw = (options or {}).get("voxel_size_mm") or (options or {}).get("spacing")
+            if not raw:
+                raise ValueError(
+                    "a NumPy volume carries no voxel size, so the measurements "
+                    "would be in the wrong unit: state the voxel size in "
+                    "millimetres (voxel_size_mm), or use a NIfTI file, which "
+                    "carries it in its header."
+                )
+            spacing = tuple(float(value) for value in raw)
+            if len(spacing) != 3 or any(value <= 0 for value in spacing):
+                raise ValueError(
+                    "the voxel size must have three positive values (depth, height, width)"
+                )
         elif suffix in (".nii", ".nii.gz"):
             import nibabel as nib
 
@@ -109,7 +130,7 @@ class ClassicalCVPlugin(ModalityPlugin):
         return volume, spacing
 
     def preprocess(self, input_data: InferenceInput) -> Any:
-        volume, spacing = self._load_volume(input_data.data_path)
+        volume, spacing = self._load_volume(input_data.data_path, input_data.options)
         # The rules work on a lung mask; the CT quantitative model would
         # give a much better one, but a threshold is enough to look inside
         # and it keeps the plugin free of any dependency.

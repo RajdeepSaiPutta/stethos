@@ -41,6 +41,8 @@ from plugins.prognostication.plugin import (  # noqa: E402
 )
 from plugins.base.model_manager import ModelManager  # noqa: E402
 
+import real_data  # noqa: E402
+
 MODEL_DIR = REPO_ROOT / "python" / "models"
 ONNX_PATH = MODEL_DIR / "prognostication_v1.onnx"
 RAW_DIR = REPO_ROOT / "data" / "raw" / "nsclc_radiomics"
@@ -49,10 +51,16 @@ CORPUS = REPO_ROOT / "data" / "processed" / "prognostication" / "features.csv"
 requires_model = pytest.mark.skipif(
     not ONNX_PATH.exists(), reason="prognostication_v1.onnx is not installed"
 )
-requires_raw = pytest.mark.skipif(
-    not (RAW_DIR / "LUNG1-001" / "ct.zip").exists(),
-    reason="the NSCLC-Radiomics cohort has not been acquired",
-)
+
+
+def _case() -> Path:
+    """A real patient of the cohort: the corpus, or the slice in the repository."""
+    case = real_data.nsclc_patient()
+    if case is None:
+        pytest.skip(
+            "no real NSCLC patient: neither the corpus nor test-data/ct/nsclc"
+        )
+    return case
 
 
 # -- the survival maths ----------------------------------------------------
@@ -208,16 +216,17 @@ def test_extract_features_on_a_synthetic_volume():
         assert np.isfinite(values[name])
 
 
-@requires_raw
+@requires_model
 def test_reads_a_real_patient():
     """The DICOM reader and the contour rasteriser work on a real case."""
-    volume = read_ct_zip(RAW_DIR / "LUNG1-001" / "ct.zip")
+    case = _case()
+    volume = read_ct_zip(case / "ct.zip")
     assert volume.hu.ndim == 3
     assert volume.hu.dtype == np.float32
     assert volume.hu.min() < -900  # air
     assert volume.spacing[0] > 0
 
-    contours = read_rtstruct_zip(RAW_DIR / "LUNG1-001" / "rtstruct.zip")
+    contours = read_rtstruct_zip(case / "rtstruct.zip")
     assert "GTV-1" in contours
     mask = rasterise_contours(contours, volume)
     assert mask.any()
@@ -251,7 +260,14 @@ def test_plugin_scores_a_synthetic_patient():
             modality="prognostication",
             data_path="memory",
             data=hu,
-            options={"age": 72, "gender": "male", "stage": "IIIb", "t_stage": 2, "n_stage": 1},
+            options={
+                "age": 72,
+                "gender": "male",
+                "stage": "IIIb",
+                "t_stage": 2,
+                "n_stage": 1,
+                "voxel_size_mm": [1.0, 1.0, 1.0],
+            },
         )
     )
     assert output.success, output.error
@@ -260,6 +276,35 @@ def test_plugin_scores_a_synthetic_patient():
     assert output.results["available"] is False
     assert "structure set" in output.results["reason"]
     assert "risk_score" not in output.results
+
+
+@requires_model
+def test_a_volume_without_a_voxel_size_is_refused():
+    """A NumPy volume carries no voxel size, so the tumour cannot be measured.
+
+    The gross tumour volume is five of the seven features of the model,
+    and it is a volume in millilitres. Without the voxel size the tumour
+    would be measured in the wrong unit - and the risk score with it.
+    """
+    from plugins.base import InferenceInput
+
+    manager = ModelManager(MODEL_DIR)
+    plugin = PrognosticationPlugin(model_key="prognostication_v1", model_manager=manager)
+    plugin.load_model()
+
+    hu = np.full((30, 64, 64), -1000.0, dtype=np.float32)
+    hu[5:25, 4:60, 4:60] = 200.0
+
+    output = plugin.run_inference(
+        InferenceInput(
+            modality="prognostication",
+            data_path="memory",
+            data=hu,
+            options={"age": 72, "gender": "male", "stage": "IIIb"},
+        )
+    )
+    assert not output.success
+    assert "voxel size" in (output.error or "")
 
 
 @requires_model
@@ -279,7 +324,11 @@ def test_a_missing_age_is_imputed_and_not_zero():
             modality="prognostication",
             data_path="memory",
             data=hu,
-            options={"gender": "male", "stage": "IIIb"},
+            options={
+                "gender": "male",
+                "stage": "IIIb",
+                "voxel_size_mm": [1.0, 1.0, 1.0],
+            },
         )
     )
     assert output.success, output.error
@@ -406,7 +455,6 @@ def test_the_model_carries_the_cohort_it_is_compared_against():
     assert reference["ensemble_scores"] == sorted(reference["ensemble_scores"])
 
 
-@requires_raw
 @requires_model
 def test_a_real_patient_is_scored_against_the_cohort():
     """The end-to-end path: the CT, the structure set and the clinical table."""
@@ -416,7 +464,7 @@ def test_a_real_patient_is_scored_against_the_cohort():
     plugin = PrognosticationPlugin(model_key="prognostication_v1", model_manager=manager)
     plugin.load_model()
 
-    case = RAW_DIR / "LUNG1-001"
+    case = _case()
     output = plugin.run_inference(
         InferenceInput(
             modality="prognostication",

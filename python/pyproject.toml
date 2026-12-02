@@ -25,3 +25,6 @@ target-version = "py310"
 testpaths = ["tests"]
 pythonpath = ["."]
 addopts = "-ra"
+markers = [
+    "corpus: the test needs a corpus on the machine (the corpora are downloaded with scripts/acquire_data.py; the real slices the gate needs are in test-data/)",
+]

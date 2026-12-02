@@ -25,16 +25,24 @@ from plugins.sleep_staging.plugin import (  # noqa: E402
     summarise,
 )
 
+import real_data  # noqa: E402
+
 MODEL_DIR = REPO_ROOT / "python" / "models"
 ONNX_PATH = MODEL_DIR / "sleep_staging_v1.onnx"
-EDF_PATH = REPO_ROOT / "data" / "raw" / "sleep_edfx" / "SC4001E0-PSG.edf"
 
 requires_model = pytest.mark.skipif(
     not ONNX_PATH.exists(), reason="sleep_staging_v1.onnx is not installed"
 )
-requires_data = pytest.mark.skipif(
-    not EDF_PATH.exists(), reason="the Sleep-EDF corpus has not been acquired"
-)
+
+
+def _recording() -> Path:
+    """A real PSG recording: the corpus, or the slice in the repository."""
+    path = real_data.sleep_recording()
+    if path is None:
+        pytest.skip(
+            "no real PSG recording: neither the corpus nor test-data/sleep"
+        )
+    return path
 
 
 def test_summary_math():
@@ -47,9 +55,7 @@ def test_summary_math():
 
 
 def test_read_edf_epochs_shape():
-    if not EDF_PATH.exists():
-        pytest.skip("the Sleep-EDF corpus has not been acquired")
-    epochs = read_edf_epochs(str(EDF_PATH))
+    epochs = read_edf_epochs(str(_recording()))
     assert epochs.ndim == 3
     assert epochs.shape[1] == 3
     assert epochs.shape[2] == EPOCH_SAMPLES
@@ -107,7 +113,6 @@ def test_the_plugin_does_not_make_up_an_ahi():
 
 
 @requires_model
-@requires_data
 def test_plugin_scores_a_whole_night():
     from plugins.base import InferenceInput
 
@@ -116,7 +121,7 @@ def test_plugin_scores_a_whole_night():
     plugin.load_model()
 
     output = plugin.run_inference(
-        InferenceInput(modality="sleep_staging", data_path=str(EDF_PATH))
+        InferenceInput(modality="sleep_staging", data_path=str(_recording()))
     )
     assert output.success, output.error
     stages = output.results["stages"]

@@ -51,6 +51,16 @@ OUTPUT_FACTORS = (1, 2, 2)
 HU_MIN = -1024.0
 HU_MAX = 1976.0
 
+#: The smallest region the plugin accepts as a lung, in millilitres.
+#:
+#: The cleanup already drops every component below 20 ml; this is the
+#: same number applied to the **whole** mask, because the rounding of
+#: the reported volume is to one decimal: a mask of 40 voxels is
+#: 0.04 ml and would be printed as **0.0 ml** - a lung of zero, with a
+#: hundred per cent of it emphysematous. A lung of an adult is several
+#: litres; nothing smaller than this is a lung.
+MIN_LUNG_VOLUME_ML = 20.0
+
 #: Clinical thresholds the report uses.
 EMPHYSEMA_HU = -950.0
 NORMAL_HU = -700.0
@@ -79,8 +89,36 @@ def _looks_like_hounsfield(volume: np.ndarray) -> bool:
     return True
 
 
-def _load_volume(path: str) -> Tuple[np.ndarray, Tuple[float, float, float]]:
-    """Load a CT volume as float32 HU plus its voxel spacing in mm."""
+def _spacing_from_options(options: Dict[str, Any]) -> Optional[Tuple[float, float, float]]:
+    """The voxel size of a volume that carries none in the file.
+
+    A NumPy file holds an array and nothing else: the size of a voxel is
+    not in it.  The caller can state it (``voxel_size_mm`` or
+    ``spacing``), in the order of the axes of the array - the same order
+    the NIfTI header uses.
+    """
+    raw = options.get("voxel_size_mm") or options.get("spacing")
+    if not raw:
+        return None
+    values = [float(v) for v in raw]
+    if len(values) != 3:
+        raise ValueError("the voxel size must have three values (depth, height, width)")
+    if any(v <= 0 for v in values):
+        raise ValueError("the voxel size must be positive")
+    return (values[0], values[1], values[2])
+
+
+def _load_volume(
+    path: str, options: Optional[Dict[str, Any]] = None
+) -> Tuple[np.ndarray, Tuple[float, float, float], Optional[np.ndarray]]:
+    """Load a CT volume as float32 HU plus its voxel spacing in mm.
+
+    The array is kept **as the file stores it**: the network was
+    trained on the volumes of the NIfTI corpus in that order, and a
+    transposed volume is a different picture for a convolutional
+    network.  The affine of the file travels with it, because it says
+    which axis of the array is the anatomical slice axis.
+    """
     suffix = Path(path).suffix.lower()
     if suffix in (".nii", ".gz", ".nii.gz"):
         import nibabel as nib
@@ -96,7 +134,7 @@ def _load_volume(path: str) -> Tuple[np.ndarray, Tuple[float, float, float]]:
                 "windowed image looks like. The attenuation is not in the "
                 "file, so no quantitative measurement can be made from it."
             )
-        return volume, spacing
+        return volume, spacing, np.asarray(image.affine, dtype=np.float64)
     if suffix == ".npy":
         volume = np.load(path).astype(np.float32)
         if not _looks_like_hounsfield(volume):
@@ -106,7 +144,15 @@ def _load_volume(path: str) -> Tuple[np.ndarray, Tuple[float, float, float]]:
                 f"{float(np.max(volume)):.0f}. The attenuation is not in the "
                 "file, so no quantitative measurement can be made from it."
             )
-        return volume, (1.0, 1.0, 1.0)
+        spacing = _spacing_from_options(options or {})
+        if spacing is None:
+            raise ValueError(
+                "a NumPy volume carries no voxel size, so the size of the lung "
+                "cannot be measured: the millilitres would be a guess. Use a "
+                "NIfTI file, which carries the voxel size in its header, or "
+                "state the voxel size in millimetres (voxel_size_mm)."
+            )
+        return volume, spacing, None
     raise ValueError(f"unsupported CT volume format: {suffix}")
 
 
@@ -159,7 +205,43 @@ def _upsample(values: np.ndarray, order: int = 1) -> np.ndarray:
     return zoom(values, factors, order=order, mode="nearest", prefilter=False)
 
 
-def _patient_envelope(volume: np.ndarray) -> np.ndarray:
+def _axial_axis(
+    spacing: Tuple[float, float, float], affine: Optional[np.ndarray] = None
+) -> int:
+    """Which axis of the array is the anatomical slice axis?
+
+    The patient envelope is built in the **axial** plane: the chest
+    wall closes around the lung in that plane and nowhere else.  The
+    array of a CT is not always in the same order - a NIfTI file holds
+    it as (x, y, z) and a volume read from DICOM as (z, y, x) - so the
+    plane has to be found rather than assumed.
+
+    Two witnesses, in this order:
+
+    1. the **spacing**: the slices of a CT are the thickest direction
+       (3 mm slices, 0.7 mm in plane), so the axis with the largest
+       spacing is the slice axis;
+    2. the **anatomy** of the NIfTI header: the voxel axis that points
+       along the head-foot axis of the patient.
+
+    When neither says anything - an isotropic volume without a header -
+    the last axis is the slice axis, which is the layout a NIfTI file
+    uses.
+    """
+    order = sorted(range(3), key=lambda index: float(spacing[index]), reverse=True)
+    if float(spacing[order[0]]) > 1.2 * float(spacing[order[1]]):
+        return order[0]
+    if affine is not None:
+        try:
+            directions = np.asarray(affine, dtype=np.float64)[:3, :3]
+            vertical = np.abs(directions[2, :])
+            return int(np.argmax(vertical))
+        except (IndexError, ValueError):
+            pass
+    return 2
+
+
+def _patient_envelope(volume: np.ndarray, axis: int = 0) -> np.ndarray:
     """The region **inside** the patient, computed one axial slice at a time.
 
     The sliding window sees the air around the patient as well, and a
@@ -174,13 +256,25 @@ def _patient_envelope(volume: np.ndarray) -> np.ndarray:
     captures the lung and nothing else.  The body is the largest
     connected component of the soft tissue, so the scanner table is not
     mistaken for the patient.
+
+    The slice is an **axial** one, and which axis of the array that is
+    depends on the layout of the file - see ``_axial_axis``.  A
+    coronal section would leave the lungs out of the envelope whenever
+    the scan is cropped through the chest: the lung is then open at the
+    edge of the section, the hole filling does not close it, and the
+    lung falls outside the patient.
     """
     from scipy.ndimage import binary_fill_holes, label
 
     body = volume > -300.0
     envelope = np.zeros(volume.shape, dtype=bool)
-    for z in range(volume.shape[2]):
-        sl = body[:, :, z]
+    for index in range(volume.shape[axis]):
+        if axis == 0:
+            sl = body[index]
+        elif axis == 1:
+            sl = body[:, index, :]
+        else:
+            sl = body[:, :, index]
         if not sl.any():
             continue
         labels, count = label(sl)
@@ -188,7 +282,13 @@ def _patient_envelope(volume: np.ndarray) -> np.ndarray:
             sizes = np.bincount(labels.ravel())
             sizes[0] = 0
             sl = labels == int(np.argmax(sizes))
-        envelope[:, :, z] = binary_fill_holes(sl)
+        filled = binary_fill_holes(sl)
+        if axis == 0:
+            envelope[index] = filled
+        elif axis == 1:
+            envelope[:, index, :] = filled
+        else:
+            envelope[:, :, index] = filled
     return envelope
 
 
@@ -233,7 +333,7 @@ def _clean_lung_mask(
     threshold: float = 0.5,
     min_component_ml: float = 20.0,
     min_component_fraction: float = 0.15,
-) -> Tuple[np.ndarray, Dict[str, float]]:
+) -> Tuple[np.ndarray, Dict[str, Any]]:
     """Turn the probability map into a mask a clinician can trust.
 
     Three steps, all of them standard in lung segmentation:
@@ -247,30 +347,51 @@ def _clean_lung_mask(
     the abdomen of a trauma scan as lung: one false-positive window
     covers a whole 96 mm cube, and without the filter those cubes add up
     to litres of "lung" around the patient.
+
+    The report says what happened, so that a refusal can be explained.
     """
     from scipy.ndimage import label
 
     mask = mask_prob > threshold
     inside = _pool_max(envelope)
     constrained = mask & inside
-    report: Dict[str, float] = {
+    report: Dict[str, Any] = {
         "threshold": float(threshold),
         "components_raw": 0.0,
         "components_kept": 0.0,
         "voxels_raw": float(mask.sum()),
         "voxels_kept": float(constrained.sum()),
+        "reason": "",
     }
+    if not mask.any():
+        report["reason"] = "the model did not find any lung in this scan"
+        return np.zeros_like(constrained), report
+    if not inside.any():
+        # There is no patient in this volume: not a single voxel of soft
+        # tissue.  Whatever the network painted is the air around an
+        # empty frame, and it is not a lung.
+        report["reason"] = (
+            "this volume does not contain a patient - there is no soft "
+            "tissue in it, so there is no lung to measure"
+        )
+        return np.zeros_like(constrained), report
     if not constrained.any():
-        # The envelope found no patient - keep the raw prediction rather
-        # than reporting an empty lung.
-        report["components_kept"] = 0.0
-        return mask, report
+        # The lung the network found is not inside the patient: the scan
+        # is cropped through the chest (the chest wall is not in it), or
+        # the network painted the air around the patient.
+        report["reason"] = (
+            "the region the model marked as lung is not inside the patient - "
+            "the scan does not hold the whole chest"
+        )
+        return np.zeros_like(constrained), report
 
     labels, count = label(constrained)
-    if count <= 1:
-        report["components_raw"] = float(count)
-        report["components_kept"] = float(count)
-        return constrained, report
+    if count == 0:
+        report["components_raw"] = 0.0
+        report["components_kept"] = 0.0
+        report["voxels_kept"] = 0.0
+        report["reason"] = "the model did not find any lung in this scan"
+        return np.zeros_like(constrained), report
 
     cell_ml = 0.001 * float(np.prod(OUTPUT_FACTORS))
     sizes = np.bincount(labels.ravel(), minlength=count + 1)
@@ -299,9 +420,19 @@ def _clean_lung_mask(
 
     kept_ids = np.where(keep)[0] + 1
     if len(kept_ids) == 0:
-        # Nothing survived: keep the largest component rather than
-        # reporting no lung at all.
-        kept_ids = np.array([int(np.argmax(volumes)) + 1])
+        # Nothing survived the filter: the network did not find a lung.
+        # The **largest** component is not kept "rather than reporting no
+        # lung at all": a speckle of the network is not a lung, and a
+        # lung of a few millilitres is not a lung either. Reporting it
+        # would put a volume of 0.0 ml and an emphysema percentage of
+        # 100 on the panel of a patient - a measurement of nothing.
+        report["components_kept"] = 0.0
+        report["voxels_kept"] = 0.0
+        report["reason"] = (
+            "the region the model marked as lung is too small or too dense "
+            "to be a lung"
+        )
+        return np.zeros_like(constrained), report
     cleaned = np.isin(labels, kept_ids)
 
     report["components_raw"] = float(count)
@@ -392,20 +523,28 @@ class CTQuantPlugin(ModalityPlugin):
     # -- pipeline ----------------------------------------------------------
 
     def preprocess(self, input_data: InferenceInput) -> Dict[str, Any]:
-        volume, spacing = _load_volume(str(input_data.data_path))
+        volume, spacing, affine = _load_volume(str(input_data.data_path), input_data.options)
         if volume.ndim != 3:
             raise ValueError(f"expected a 3D volume, got shape {volume.shape}")
         volume = _resample_isotropic(volume, spacing)
         volume = np.clip(volume, HU_MIN, HU_MAX).astype(np.float32)
         # The sliding window needs at least one full patch per axis and even
         # in-plane dimensions (the dense head halves them).
+        data_shape = tuple(volume.shape)
         volume = _pad_to(volume, _minimum_shape(volume.shape))
         return {
             "volume": volume,
-            "original_shape": tuple(volume.shape),
+            # The shape of the **data**, before the padding: the padding is
+            # air outside the patient and the report has to be able to tell
+            # where the scan ends.
+            "data_shape": data_shape,
+            "padded_shape": tuple(volume.shape),
             # The spacing of the scan as it was read, so that a reference
             # mask can be brought onto the same grid.
             "spacing": spacing,
+            # Which axis of the array is the anatomical slice axis: the
+            # envelope is built in that plane.
+            "axial_axis": _axial_axis(spacing, affine),
         }
 
     def infer(self, preprocessed: Any, options: Dict[str, Any]) -> Dict[str, Any]:
@@ -481,6 +620,8 @@ class CTQuantPlugin(ModalityPlugin):
             "tissue": tissue_acc / counts,
             "hu": hu_acc / counts,
             "volume": volume,
+            "data_shape": tuple(preprocessed.get("data_shape") or volume.shape),
+            "axial_axis": int(preprocessed.get("axial_axis", 0)),
         }
 
     def postprocess(self, raw_output: Any, options: Dict[str, Any]) -> InferenceOutput:
@@ -488,6 +629,8 @@ class CTQuantPlugin(ModalityPlugin):
         tissue_prob = raw_output["tissue"]
         predicted_hu = raw_output["hu"]
         volume = raw_output["volume"]
+        data_shape = tuple(raw_output.get("data_shape") or volume.shape)
+        axial_axis = int(raw_output.get("axial_axis", 0))
 
         # The mask comes out on the (1, 2, 2) mm grid; bring it back to the
         # native 1 mm grid so the quantification runs on the real voxels.
@@ -498,7 +641,7 @@ class CTQuantPlugin(ModalityPlugin):
         # Before that, the probability map is cleaned up: the sliding
         # window sees the air around the patient, and one false-positive
         # window paints a whole 96 mm cube as lung.
-        envelope = _patient_envelope(volume)
+        envelope = _patient_envelope(volume, axis=axial_axis)
         pooled_hu = _pool_mean(volume)
         cleaned, cleanup = _clean_lung_mask(
             mask_prob,
@@ -522,6 +665,23 @@ class CTQuantPlugin(ModalityPlugin):
                 error="no lung was detected in this scan",
                 metadata={"model": self.model_key},
             )
+        # A lung of a few millilitres is not a lung: the smallest lung
+        # of a living adult is several hundred millilitres. The mask
+        # that survived the cleanup has to hold at least the smallest
+        # component the cleanup accepts, otherwise the number on the
+        # panel is a measurement of a speckle - and a volume of 0.04 ml
+        # rounds to **0.0 ml**, which would read as a lung of zero.
+        if lung_voxels * 0.001 < MIN_LUNG_VOLUME_ML:
+            return InferenceOutput(
+                modality=self.metadata.name,
+                success=False,
+                error=(
+                    "the model did not find a lung in this scan - the region it "
+                    f"marked holds less than {MIN_LUNG_VOLUME_ML:.0f} ml, which "
+                    "is too small to be a lung"
+                ),
+                metadata={"model": self.model_key},
+            )
 
         # The clinical classes are the standard HU bands applied to the
         # native voxels inside the predicted lung - exactly how LAV% and
@@ -532,6 +692,20 @@ class CTQuantPlugin(ModalityPlugin):
         # One voxel is 1 x 1 x 1 mm = 1 mm^3 = 0.001 ml.
         voxel_ml = 0.001
         lung_volume_ml = lung_voxels * voxel_ml
+
+        # Is the whole lung in the scan?
+        #
+        # A lung that touches the edge of the scan is a lung that the scan
+        # cuts in half.  The volume of the part that is in the scan is a
+        # real number, but it is **not** the lung volume of the patient -
+        # it is the volume of whatever the scan happened to cover.  So
+        # the lung volume is absent (and the reason is given), while the
+        # percentages over the lung that is there are still reported:
+        # they are ratios inside the lung and do not need the whole lung.
+        cut_off = _touches_the_edge(lung, data_shape)
+        lung_volume_value: Optional[float] = round(lung_volume_ml, 1)
+        if cut_off:
+            lung_volume_value = None
 
         counts = {}
         for index, name in enumerate(TISSUE_NAMES):
@@ -574,7 +748,8 @@ class CTQuantPlugin(ModalityPlugin):
             modality=self.metadata.name,
             success=True,
             results={
-                "lung_volume_ml": round(lung_volume_ml, 1),
+                "lung_volume_ml": lung_volume_value,
+                "lung_volume_complete": not cut_off,
                 "lav_percent": round(lav_percent, 2),
                 "gg_percent": round(gg_percent, 2),
                 "solid_percent": round(solid_percent, 2),
@@ -589,15 +764,45 @@ class CTQuantPlugin(ModalityPlugin):
                 "clinical_note": (
                     "Quantitative CT analysis. LAV% is the volume fraction of the "
                     "lung below -950 HU; GG% the fraction between -700 and -250 HU. "
-                    "Review against the original images before reporting."
+                    + (
+                        "The scan cuts the lung at its edge, so the lung volume is "
+                        "not reported - only the fractions over the lung that is "
+                        "in the scan."
+                        if cut_off
+                        else "Review against the original images before reporting."
+                    )
                 ),
             },
             metadata={
                 "model": self.model_key,
                 "voxel_size_mm": [1.0, 1.0, 1.0],
                 "mask_cleanup": cleanup,
+                "lung_cut_off_by_scan_edge": bool(cut_off),
             },
         )
+
+
+def _touches_the_edge(lung: np.ndarray, data_shape: Tuple[int, ...]) -> bool:
+    """Does the lung run into the edge of the scan?
+
+    The scan is cut through the lung when the lung mask reaches one of
+    the faces of the **data** (the padded air around the data is not
+    part of the scan and does not count).
+    """
+    depth = min(int(data_shape[0]), lung.shape[0])
+    height = min(int(data_shape[1]), lung.shape[1])
+    width = min(int(data_shape[2]), lung.shape[2])
+    if depth <= 0 or height <= 0 or width <= 0:
+        return False
+    block = lung[:depth, :height, :width]
+    return bool(
+        block[0].any()
+        or block[-1].any()
+        or block[:, 0].any()
+        or block[:, -1].any()
+        or block[:, :, 0].any()
+        or block[:, :, -1].any()
+    )
 
 
 def _softmax(logits: np.ndarray) -> np.ndarray:

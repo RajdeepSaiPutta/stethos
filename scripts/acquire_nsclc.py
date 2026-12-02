@@ -95,12 +95,34 @@ def fetch_series_index() -> List[dict]:
     return series
 
 
-def fetch_clinical() -> Path:
-    """The Lung1 clinical table (age, stage, survival time, death event)."""
+def fetch_clinical(required: bool = True) -> Optional[Path]:
+    """The Lung1 clinical table (age, stage, survival time, death event).
+
+    The table lives on the web site of the archive, which is not always
+    reachable: the image service (``services.cancerimagingarchive.net``)
+    and the web site (``www.cancerimagingarchive.net``) are two
+    different hosts. The **images** do not need the table - the plan is
+    built from the series index - so a run that only wants the images
+    (a slice for the gate, a case for a manual check) carries on
+    without it and says so.
+
+    Only the **training** needs the table: the survival times and the
+    event flags are the labels.
+    """
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     if CLINICAL_PATH.exists() and CLINICAL_PATH.stat().st_size > 1000:
         return CLINICAL_PATH
-    payload = _get(CLINICAL_URL, timeout=120)
+    try:
+        payload = _get(CLINICAL_URL, timeout=120)
+    except Exception as exc:
+        if required:
+            raise
+        print(
+            f"  the clinical table is not reachable ({exc}) - the images will "
+            f"be fetched without it. The table is the label of the model: a "
+            f"training run needs it."
+        )
+        return None
     CLINICAL_PATH.write_bytes(payload)
     return CLINICAL_PATH
 
@@ -179,11 +201,18 @@ def main() -> int:
     parser.add_argument("--workers", type=int, default=8)
     parser.add_argument("--list", action="store_true", help="show the plan and exit")
     parser.add_argument("--clinical-only", action="store_true")
+    parser.add_argument(
+        "--without-clinical",
+        action="store_true",
+        help="fetch only the images - the clinical table is the label of the "
+        "model and is only needed to train it",
+    )
     args = parser.parse_args()
 
     OUT_DIR.mkdir(parents=True, exist_ok=True)
-    clinical = fetch_clinical()
-    print(f"clinical table: {clinical} ({clinical.stat().st_size:,} bytes)")
+    clinical = fetch_clinical(required=not args.without_clinical)
+    if clinical is not None:
+        print(f"clinical table: {clinical} ({clinical.stat().st_size:,} bytes)")
 
     series = fetch_series_index()
     entries = plan(series, args.patients)
@@ -238,13 +267,14 @@ def main() -> int:
             if done % 25 == 0:
                 save_manifest(manifest)
 
-    manifest["nsclc_radiomics/clinical.csv"] = {
-        "source": CLINICAL_URL,
-        "bytes": clinical.stat().st_size,
-        "sha256": sha256_of(clinical),
-        "acquired": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-        "collection": "NSCLC-Radiomics",
-    }
+    if clinical is not None:
+        manifest["nsclc_radiomics/clinical.csv"] = {
+            "source": CLINICAL_URL,
+            "bytes": clinical.stat().st_size,
+            "sha256": sha256_of(clinical),
+            "acquired": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "collection": "NSCLC-Radiomics",
+        }
     save_manifest(manifest)
     print(f"done -> {OUT_DIR}")
     return 0

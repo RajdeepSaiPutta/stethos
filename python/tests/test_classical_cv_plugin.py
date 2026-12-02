@@ -21,6 +21,11 @@ from plugins.classical_cv.plugin import (  # noqa: E402
 )
 
 
+#: The voxel size of the synthetic volume: it is 1 mm isotropic, and the
+#: plugin has to be told, because a NumPy file carries no voxel size.
+VOXEL_SIZE = {"voxel_size_mm": [1.0, 1.0, 1.0]}
+
+
 @pytest.fixture()
 def volume_file(tmp_path: Path) -> str:
     """A CT volume with one round lesion of a known diameter."""
@@ -59,7 +64,7 @@ def test_the_nodule_analysis_finds_the_lesion(volume_file: str):
         InferenceInput(
             modality="classical_cv",
             data_path=volume_file,
-            options={"analysis": "nodule"},
+            options={"analysis": "nodule", **VOXEL_SIZE},
         )
     )
     assert output.success, output.error
@@ -76,7 +81,7 @@ def test_the_airway_analysis_runs(volume_file: str):
         InferenceInput(
             modality="classical_cv",
             data_path=volume_file,
-            options={"analysis": "airway"},
+            options={"analysis": "airway", **VOXEL_SIZE},
         )
     )
     assert output.success, output.error
@@ -91,7 +96,7 @@ def test_the_embolism_analysis_runs(volume_file: str):
         InferenceInput(
             modality="classical_cv",
             data_path=volume_file,
-            options={"analysis": "embolism"},
+            options={"analysis": "embolism", **VOXEL_SIZE},
         )
     )
     assert output.success, output.error
@@ -105,7 +110,7 @@ def test_an_unknown_analysis_fails_with_a_clear_message(volume_file: str):
         InferenceInput(
             modality="classical_cv",
             data_path=volume_file,
-            options={"analysis": "nonsense"},
+            options={"analysis": "nonsense", **VOXEL_SIZE},
         )
     )
     assert not output.success
@@ -119,6 +124,25 @@ def test_a_missing_file_fails_with_a_clear_message():
     )
     assert not output.success
     assert output.error
+
+
+def test_a_numPy_volume_without_a_voxel_size_is_refused(volume_file: str):
+    """The measurements are in millimetres, so the voxel size is needed.
+
+    A NumPy file holds an array and nothing else. Without the voxel
+    size the diameter of a nodule would be in the wrong unit, and a
+    reader would believe it.
+    """
+    plugin = ClassicalCVPlugin()
+    output = plugin.run_inference(
+        InferenceInput(
+            modality="classical_cv",
+            data_path=volume_file,
+            options={"analysis": "nodule"},
+        )
+    )
+    assert not output.success
+    assert "voxel size" in (output.error or "")
 
 
 def test_the_plugin_needs_no_model_file():

@@ -51,6 +51,14 @@ CORPUS = REPO_ROOT / "data" / "processed" / "prognostication" / "features.csv"
 requires_model = pytest.mark.skipif(
     not ONNX_PATH.exists(), reason="prognostication_v1.onnx is not installed"
 )
+# The two tests that need the cohort of patients are marked ``corpus``:
+# they compare the concordance index of the shipped path with the number
+# the checkpoint recorded, and that needs the table of the patients.
+#
+# The gate on a machine without the corpus is the offline parity file
+# (``test_prognostication_parity_offline.py``): it runs the shipped
+# graph and the committed training checkpoint over the same rows and
+# holds the two roads together.
 requires_corpus = pytest.mark.skipif(
     not CORPUS.exists(), reason="the NSCLC corpus is not in the repository"
 )
@@ -162,6 +170,7 @@ def test_the_shipped_metadata_carries_the_scaling_parameters():
 
 
 @requires_model
+@pytest.mark.corpus
 @requires_corpus
 def test_the_shipped_path_scores_the_model_the_way_it_was_fitted():
     """The graph, fed the sidecar's road, must reproduce the checkpoint.
@@ -210,6 +219,7 @@ def test_the_shipped_path_scores_the_model_the_way_it_was_fitted():
 
 
 @requires_model
+@pytest.mark.corpus
 @requires_corpus
 def test_the_unstandardised_path_is_worse_than_the_standardised_one():
     """The reason the fix exists, written as a test.

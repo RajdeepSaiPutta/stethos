@@ -23,25 +23,30 @@ from plugins.ct_emphysema.plugin import (  # noqa: E402
     register_ct_emphysema_plugin,
 )
 
+import real_data  # noqa: E402
+
 MODEL_DIR = REPO_ROOT / "python" / "models"
 ONNX_PATH = MODEL_DIR / "ct_emphysema_v1.onnx"
-SLICE_PATH = (
-    REPO_ROOT / "data" / "raw" / "emphysema_db" / "slices" / "subject10_bottom.tiff"
-)
 
 requires_model = pytest.mark.skipif(
     not ONNX_PATH.exists(), reason="ct_emphysema_v1.onnx is not installed"
 )
-requires_data = pytest.mark.skipif(
-    not SLICE_PATH.exists(), reason="the emphysema corpus has not been acquired"
-)
 
 
-@requires_data
+def _slice() -> Path:
+    """A real emphysema slice: the corpus, or the slice in the repository."""
+    path = real_data.emphysema_slice()
+    if path is None:
+        pytest.skip(
+            "no real emphysema slice: neither the corpus nor test-data/ct/emphysema"
+        )
+    return path
+
+
 def test_preprocess_produces_the_expected_tensor():
     from plugins.ct_emphysema.plugin import load_slice
 
-    volume = load_slice(str(SLICE_PATH))
+    volume = load_slice(str(_slice()))
     prepared = preprocess_slice(volume)
     assert prepared.shape == (1, 1, 224, 224)
     assert prepared.dtype == np.float32
@@ -57,7 +62,6 @@ def test_preprocess_handles_padding_values():
 
 
 @requires_model
-@requires_data
 def test_plugin_runs_inference():
     from plugins.base import InferenceInput
 
@@ -65,7 +69,9 @@ def test_plugin_runs_inference():
     plugin = CTEmphysemaPlugin(model_key="ct_emphysema_v1", model_manager=manager)
     plugin.load_model()
 
-    output = plugin.run_inference(InferenceInput(modality="ct_emphysema", data_path=str(SLICE_PATH)))
+    output = plugin.run_inference(
+        InferenceInput(modality="ct_emphysema", data_path=str(_slice()))
+    )
     assert output.success, output.error
     assert output.results["pattern"] in PATTERN_NAMES
     assert 0.0 <= output.results["confidence"] <= 1.0
@@ -74,7 +80,6 @@ def test_plugin_runs_inference():
 
 
 @requires_model
-@requires_data
 def test_plugin_is_registered():
     from plugins.base import registry
 

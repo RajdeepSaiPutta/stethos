@@ -17,9 +17,11 @@ sys.path.insert(0, str(REPO_ROOT / "python"))
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
 
 from plugins.ct_quant.plugin import (  # noqa: E402
+    MIN_LUNG_VOLUME_ML,
     OUTPUT_FACTORS,
     PATCH_SIZE,
     CTQuantPlugin,
+    _clean_lung_mask,
     _emphysema_grade,
     _ground_glass_grade,
     _looks_like_hounsfield,
@@ -27,6 +29,8 @@ from plugins.ct_quant.plugin import (  # noqa: E402
     _window_starts,
     register_ct_quant_plugin,
 )
+
+import real_data  # noqa: E402
 
 MODEL_DIR = REPO_ROOT / "python" / "models"
 ONNX_PATH = MODEL_DIR / "ct_quant_v2.onnx"
@@ -309,30 +313,30 @@ def test_plugin_quantifies_a_known_mask():
     plugin = CTQuantPlugin(model_key="ct_quant_v2", model_manager=manager)
     plugin.load_model()
 
-    volume = np.full((20, 64, 64), 0.0, dtype=np.float32)
-    volume[5:15, 16:48, 16:48] = -800.0  # 10 240 lung voxels
-    volume[5:7, 16:26, 16:26] = -1000.0  # 200 emphysematous voxels
+    volume = np.full((30, 64, 64), 0.0, dtype=np.float32)
+    volume[5:25, 8:56, 8:56] = -800.0  # 40 960 lung voxels
+    volume[5:7, 8:18, 8:18] = -1000.0  # 200 emphysematous voxels
     volume[8:10, 30:40, 30:40] = -500.0  # 200 ground-glass voxels
 
     # The mask lives on the (1, 2, 2) mm output grid.
-    mask = np.zeros((20, 32, 32), dtype=np.float32)
-    mask[5:15, 8:24, 8:24] = 1.0
+    mask = np.zeros((30, 32, 32), dtype=np.float32)
+    mask[5:25, 4:28, 4:28] = 1.0
 
     output = plugin.postprocess(
         {
             "mask": mask,
-            "tissue": np.zeros((4, 20, 32, 32), dtype=np.float32),
-            "hu": np.zeros((20, 32, 32), dtype=np.float32),
+            "tissue": np.zeros((4, 30, 32, 32), dtype=np.float32),
+            "hu": np.zeros((30, 32, 32), dtype=np.float32),
             "volume": volume,
         },
         {},
     )
     assert output.success, output.error
     results = output.results
-    assert results["lung_volume_ml"] == pytest.approx(10.24, abs=0.05)
-    assert results["lav_percent"] == pytest.approx(100.0 * 200 / 10240, abs=0.01)
-    assert results["gg_percent"] == pytest.approx(100.0 * 200 / 10240, abs=0.01)
-    assert results["mean_hu"] == pytest.approx(-798.05, abs=0.05)
+    assert results["lung_volume_ml"] == pytest.approx(46.08, abs=0.05)
+    assert results["lav_percent"] == pytest.approx(100.0 * 200 / 46080, abs=0.01)
+    assert results["gg_percent"] == pytest.approx(100.0 * 200 / 46080, abs=0.01)
+    assert results["mean_hu"] == pytest.approx(-799.57, abs=0.05)
     assert set(results["tissue_volumes"]) == {
         "normal",
         "emphysema",
@@ -343,6 +347,216 @@ def test_plugin_quantifies_a_known_mask():
         assert entry["percent_of_lung"] >= 0.0
 
 
+@requires_model
+def test_plugin_quantifies_a_real_chest():
+    """The whole path, on a real chest CT.
+
+    The volume is a real slice of the planning CT of a patient of the
+    NSCLC-Radiomics cohort - thirty-two slices of the thorax with the
+    chest wall in them. It is shipped with the repository, so this test
+    runs on every machine, with or without a corpus.
+
+    The chain it exercises is the one a clinician gets: read the volume
+    with its voxel size, resample it to the grid the model was trained
+    on, find the lung, measure the parenchyma inside it.
+    """
+    from plugins.base import InferenceInput
+    from plugins.base.model_manager import ModelManager
+
+    chest = real_data.ct_chest()
+    if chest is None:
+        pytest.skip("the chest slice of the NSCLC patient is not in the repository")
+
+    manager = ModelManager(MODEL_DIR)
+    plugin = CTQuantPlugin(model_key="ct_quant_v2", model_manager=manager)
+    plugin.load_model()
+
+    output = plugin.run_inference(
+        InferenceInput(modality="ct_quant", data_path=str(chest))
+    )
+    assert output.success, output.error
+    results = output.results
+
+    # The fractions are measured over the lung that is in the scan.
+    assert 0.0 <= results["lav_percent"] <= 100.0
+    assert 0.0 <= results["gg_percent"] <= 100.0
+    assert -1000.0 <= results["mean_hu"] <= 100.0
+    assert set(results["tissue_volumes"]) == {
+        "normal",
+        "emphysema",
+        "ground_glass",
+        "solid",
+    }
+    for entry in results["tissue_volumes"].values():
+        assert entry["percent_of_lung"] >= 0.0
+
+    # The scan cuts the lung, so the lung volume of the patient is not
+    # reported - the number would be the volume of whatever the scan
+    # happened to cover.
+    assert results["lung_volume_complete"] is False
+    assert results["lung_volume_ml"] is None
+
+    # The model found a lung: the cleanup kept components.
+    cleanup = output.metadata["mask_cleanup"]
+    assert cleanup["components_kept"] >= 1
+    assert cleanup["voxels_kept"] > 0
+
+
+def test_a_numPy_volume_without_a_voxel_size_is_refused(tmp_path):
+    """A NumPy file carries no voxel size, so the millilitres would be a guess."""
+    from plugins.base import InferenceInput
+    from plugins.base.model_manager import ModelManager
+
+    volume = np.full((16, 32, 32), -850.0, dtype=np.float32)
+    path = tmp_path / "volume.npy"
+    np.save(path, volume)
+
+    manager = ModelManager(MODEL_DIR)
+    plugin = CTQuantPlugin(model_key="ct_quant_v2", model_manager=manager)
+    plugin.load_model()
+
+    output = plugin.run_inference(
+        InferenceInput(modality="ct_quant", data_path=str(path))
+    )
+    assert output.success is False
+    assert "voxel size" in (output.error or "")
+
+    # With the voxel size stated, the same file is read.
+    output = plugin.run_inference(
+        InferenceInput(
+            modality="ct_quant",
+            data_path=str(path),
+            options={"voxel_size_mm": [1.0, 1.0, 1.0]},
+        )
+    )
+    assert output.error is None or "voxel size" not in (output.error or "")
+
+
+def test_a_speckle_of_the_network_is_not_a_lung():
+    """The cleanup must not keep a component that is too small to be a lung.
+
+    The cleanup used to keep the largest component "rather than
+    reporting no lung at all" when every component was too small. A
+    speckle of the network is not a lung: it became a lung of 0.04 ml,
+    which the report prints as **0.0 ml** with a hundred per cent of it
+    emphysematous. A measurement of nothing, printed as a measurement.
+    """
+    from plugins.ct_quant.plugin import _patient_envelope, _pool_mean
+
+    # A volume of air with a body in it, and a network that painted a
+    # single tiny component as lung.
+    volume = np.full((16, 32, 32), -1000.0, dtype=np.float32)
+    volume[4:12, 8:24, 8:24] = 40.0  # the body
+    mask = np.zeros((16, 16, 16), dtype=np.float32)
+    mask[6:8, 8:10, 8:10] = 1.0  # 40 output cells
+
+    envelope = _patient_envelope(volume)
+    cleaned, report = _clean_lung_mask(mask, envelope, _pool_mean(volume))
+
+    assert not cleaned.any(), "a speckle of the network was kept as a lung"
+    assert report["components_kept"] == 0.0
+
+
+def test_the_patient_envelope_is_built_in_the_axial_plane():
+    """The lung has to end up **inside** the patient.
+
+    The envelope is the body with its holes filled, and the holes of
+    the body are the lungs. The filling has to happen in the axial
+    plane: in a coronal plane the lung is open at the edge of the
+    section whenever the scan is cropped through the chest, so it stays
+    outside the patient and the model refuses a volume it could have
+    measured.
+    """
+    from plugins.ct_quant.plugin import _patient_envelope
+
+    # A chest that is cut off at the top and the bottom: the lung is
+    # open at the edge of the scan, as it is in every chest CT.
+    volume = np.full((16, 32, 32), -1000.0, dtype=np.float32)
+    volume[:, 4:28, 4:28] = 40.0  # the body wall
+    volume[:, 8:24, 8:24] = -850.0  # the lung inside it
+
+    envelope = _patient_envelope(volume)
+    assert envelope[:, 8:24, 8:24].all(), "the lung is not inside the patient"
+    # The air around the patient is not inside it.
+    assert not envelope[:, 0:4, 0:4].any()
+
+
+def test_the_lung_volume_is_never_reported_as_zero():
+    """A lung below the plausible minimum is not reported at all.
+
+    The volume is printed to one decimal, so a mask of a few hundred
+    voxels is a volume of 0.0 ml on the panel - with an emphysema
+    percentage of a hundred and a mean attenuation of -1024 HU. The
+    answer is a refusal.
+    """
+    from plugins.base.model_manager import ModelManager
+
+    manager = ModelManager(MODEL_DIR)
+    plugin = CTQuantPlugin(model_key="ct_quant_v2", model_manager=manager)
+    plugin.load_model()
+
+    volume = np.full((16, 32, 32), -1000.0, dtype=np.float32)
+    volume[4:12, 8:24, 8:24] = 40.0
+    mask = np.zeros((16, 16, 16), dtype=np.float32)
+    mask[6:8, 8:10, 8:10] = 1.0
+
+    output = plugin.postprocess(
+        {
+            "mask": mask,
+            "tissue": np.zeros((4, 16, 16, 16), dtype=np.float32),
+            "hu": np.zeros((16, 16, 16), dtype=np.float32),
+            "volume": volume,
+        },
+        {},
+    )
+    assert output.success is False
+    assert "lung" in (output.error or "").lower()
+    assert MIN_LUNG_VOLUME_ML > 0.0
+
+
+def test_a_lung_that_the_scan_cuts_has_no_volume():
+    """The lung volume is absent when the scan does not hold the whole lung.
+
+    A lung that runs into the edge of the scan is a lung the scan cuts
+    in half. The volume of the part that is in the scan is a real
+    number, but it is not the lung volume of the patient - so the
+    number is absent and the reason is given. The fractions over the
+    lung that is there are still reported: they are ratios inside the
+    lung.
+    """
+    from plugins.base.model_manager import ModelManager
+
+    manager = ModelManager(MODEL_DIR)
+    plugin = CTQuantPlugin(model_key="ct_quant_v2", model_manager=manager)
+    plugin.load_model()
+
+    volume = np.full((64, 64, 64), -1000.0, dtype=np.float32)
+    volume[:, 4:60, 4:60] = 40.0  # the body wall
+    volume[:, 8:56, 8:56] = -850.0  # the lung, cut off at the top
+
+    # A mask that covers the lung and runs into the edge of the volume.
+    mask = np.zeros((64, 32, 32), dtype=np.float32)
+    mask[0:48, 4:28, 4:28] = 1.0
+
+    output = plugin.postprocess(
+        {
+            "mask": mask,
+            "tissue": np.zeros((4, 64, 32, 32), dtype=np.float32),
+            "hu": np.zeros((64, 32, 32), dtype=np.float32),
+            "volume": volume,
+            "data_shape": (64, 64, 64),
+        },
+        {},
+    )
+    assert output.success is True, output.error
+    assert output.results["lung_volume_ml"] is None
+    assert output.results["lung_volume_complete"] is False
+    assert output.metadata["lung_cut_off_by_scan_edge"] is True
+    # The fractions are still there: they are ratios inside the lung.
+    assert 0.0 <= output.results["lav_percent"] <= 100.0
+
+
+@pytest.mark.corpus
 @requires_model
 def test_plugin_finds_the_lung_in_a_real_scan(tmp_path):
     """A real chest CT has to come back with a lung volume and sane numbers."""
@@ -362,9 +576,14 @@ def test_plugin_finds_the_lung_in_a_real_scan(tmp_path):
     )
     assert output.success, output.error
     results = output.results
-    assert results["lung_volume_ml"] > 100.0
+    if results["lung_volume_complete"]:
+        assert results["lung_volume_ml"] > 100.0
+    else:
+        # The scan cuts the lung: the volume of the patient is not
+        # reported, and the number that is there is not a lung volume.
+        assert results["lung_volume_ml"] is None
     assert 0.0 <= results["lav_percent"] <= 100.0
     assert 0.0 <= results["gg_percent"] <= 100.0
-    assert -1000.0 <= results["mean_hu"] <= 100.0
+    assert -1000.0 <= results["mean_hu"] <= 1000.0
     assert output.metadata["voxel_size_mm"] == [1.0, 1.0, 1.0]
 

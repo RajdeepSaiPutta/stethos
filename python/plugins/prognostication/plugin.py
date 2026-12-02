@@ -210,10 +210,24 @@ class PrognosticationPlugin(ModalityPlugin):
             data = data[..., 0] if data.shape[-1] == 1 else data[0]
         if data.ndim != 3:
             raise ValueError("the CT volume must be three dimensional")
-        spacing = options.get("spacing") or [1.0, 1.0, 1.0]
+        spacing = options.get("voxel_size_mm") or options.get("spacing")
+        if not spacing:
+            # A NumPy volume carries no voxel size, and the gross tumour
+            # volume - five of the seven features of the model - is a
+            # volume in millilitres.  Assuming a voxel size would move
+            # the tumour volume (and with it the risk) by the factor
+            # between the real voxel size and the assumed one.
+            raise ValueError(
+                "a NumPy volume carries no voxel size, so the size of the "
+                "tumour cannot be measured: the millilitres would be a guess. "
+                "Use a NIfTI file or a DICOM series, which carry the voxel "
+                "size, or state it in millimetres (voxel_size_mm)."
+            )
         spacing = [float(v) for v in spacing]
         if len(spacing) != 3:
-            raise ValueError("spacing must have three values (z, y, x)")
+            raise ValueError("the voxel size must have three values (depth, height, width)")
+        if any(value <= 0 for value in spacing):
+            raise ValueError("the voxel size must be positive")
         return CTVolume(
             hu=data,
             spacing=(spacing[0], spacing[1], spacing[2]),
