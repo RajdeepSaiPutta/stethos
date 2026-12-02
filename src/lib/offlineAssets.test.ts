@@ -76,6 +76,14 @@ describe('the typeface', () => {
     assert.match(css, /font-variant-numeric:\s*tabular-nums/, 'the numbers need tabular figures')
   })
 
+  it('ships the licence of the typeface', () => {
+    // The SIL Open Font License allows the font to travel inside an
+    // application only if the licence travels with it.
+    const licence = readFileSync(join(ROOT, 'public', 'fonts', 'LICENSE.txt'), 'utf-8')
+    assert.match(licence, /SIL OPEN FONT LICENSE Version 1\.1/)
+    assert.match(licence, /Copyright \(c\) 2016 The Inter Project Authors/)
+  })
+
   it('the desktop policy does not need a font CDN either', () => {
     const config = JSON.parse(readFileSync(join(ROOT, 'src-tauri', 'tauri.conf.json'), 'utf-8'))
     const csp: string = config.app?.security?.csp ?? ''

@@ -392,10 +392,11 @@ the test that proves it:
 python scripts/e2e_offline_test.py
 ```
 
-It starts the sidecar, creates a patient, runs every modality on a real
-input, exports the FHIR bundle and the PDF / DICOM SR / JSON reports — and
-fails if anything in the stack tries to open a connection to the outside
-world. The result is printed, one line per check.
+It starts the sidecar, creates a patient, runs every modality — on a
+synthetic study of each file format, plus a real chest CT and a real
+radiograph — exports the FHIR bundle and the PDF / DICOM SR / JSON reports,
+and fails if anything in the stack tries to open a connection to the
+outside world. The result is printed, one line per check.
 
 Some of the checks need a corpus, and the corpora are 96 GB that are not in
 the checkout. The repository therefore ships the **real slices** those
@@ -414,9 +415,11 @@ cd python && python3 -m pytest -q -m "not corpus" -rs
 The app also carries its own typeface (`public/fonts/`, two Inter subsets):
 the interface used to fetch Inter and JetBrains Mono from Google Fonts, a
 request to a third party on every start that the content security policy
-of the packaged app blocked anyway. Five tests in
+of the packaged app blocked anyway. Its SIL Open Font License ships with
+it, as the licence requires. Six tests in
 `src/lib/offlineAssets.test.ts` hold that: no font CDN, the declared file is
-shipped, the policy needs none, and the type is not a developer monospace.
+shipped, the policy needs none, the type is not a developer monospace, and
+the licence travels with the font.
 
 ## Developing the interface
 
