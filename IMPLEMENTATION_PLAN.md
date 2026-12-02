@@ -183,15 +183,15 @@ hardware and accounts that cannot be created from a script.
 
 ### Current focus
 
-> **NOW: every shipped model was audited between its training front end
-> and its runtime front end — and four of them did not agree.** The method
-> is the only one that measures the consequence: both chains are run over
-> the real corpus on disk and the answers are compared. A test that only
-> checks the *shape* of an answer cannot see a model that was asked a
-> question it had never been asked — the breath graph answered every
-> recording with `[0.26, 0.25, 0.24, 0.25]` and every assertion about it
-> was about the shape (W10-03). Nine models were audited: five were
-> already in parity and were left alone, and four were not.
+> **NOW: every shipped model has been audited between its training front
+> end and its runtime front end, and four of them did not agree.** The method
+> is the only one that measures the consequence: both chains are run over the
+> real corpus on disk and the answers are compared. A test that only checks
+> the *shape* of an answer cannot see a model that was asked a question it
+> had never been asked — the breath graph answered every recording with
+> `[0.26, 0.25, 0.24, 0.25]` and every assertion about it was about the
+> shape (W10-03). Nine models were audited: five were already in parity and
+> were left alone, and four were not.
 >
 > The **survival model was served raw features**, and that was two
 > defects: the corpus builder compressed the skewed features **by row**
@@ -223,6 +223,11 @@ hardware and accounts that cannot be created from a script.
 > **225 of the 287** reference inhalations, so the absolute flow, the
 > band and the score are now reported only for a **calibrated** recording
 > — and are absent, not zero, otherwise.
+>
+> **What is left is the list below, and every item of it needs something
+> this machine does not have:** an adult corpus of respiratory sounds, a
+> labelled multimodal cohort for the fusion head, a cipher for the record
+> at rest, and three other platforms with their signing certificates.
 >
 > **Before this, the workstation carried the clinical toolkit a
 > pulmonologist uses and exported the whole record.** Nineteen
@@ -476,7 +481,7 @@ hardware and accounts that cannot be created from a script.
 
 ### Immediate next actions
 
-1. **The breath model is now trained on real recordings** (W10-01…W10-05).
+1. **The breath model needs more evidence, not more training** (W10-01…W10-05).
    SPRSound is **not on PhysioNet** — it is on GitHub
    (`https://github.com/SJTU-YONGFU-RESEARCH-GRP/SPRSound`, CC BY 4.0), and
    the plan's premise that it was a PhysioNet corpus was wrong. The
@@ -491,13 +496,23 @@ hardware and accounts that cannot be created from a script.
    "both" class is not learnable at 36 windows. Either a corpus of adult
    recordings is found, or the model card keeps saying that its
    performance on adults is unknown.
-2. **The two documents the record was missing are in** (W10-06, W10-07):
-   the reference values of the pulmonary function report (GLI-2012, with
-   the citation and with the values that were not measured left absent)
-   and the printable visit note, which is **written by the clinician** —
-   the app does not draft it, does not complete it and does not rewrite
-   it.
-3. **W2-02 — encryption at rest** remains **dropped**, written down
+2. **The train/serve audit of every shipped model is done** (W11-01…W11-07).
+   Nine models were audited: five were already in parity and were left
+   alone, and four were not — the survival model, the CT emphysema chain,
+   the chest X-ray resize and the fusion head. All four are fixed and
+   measured. The method — run the training chain and the runtime chain over
+   the same corpus and compare the answers — is now the way every model is
+   checked, and the way every future model has to be checked.
+3. **The fusion head has no training set to learn from** (W11-05). A fusion
+   head needs an **outcome**: a cohort of patients with several modalities
+   *and* a labelled clinical outcome. No such public cohort is reachable
+   from here, and training it on synthetic combinations — which is what the
+   card used to claim — would produce a number that means nothing. So the
+   head stays untrained and the sidecar reports **no finding**. If a real
+   cohort is ever found, the head is trained and the contract it has to
+   meet is already written down: the graph, the inputs it accepts and the
+   honesty rules of the export.
+4. **W2-02 — encryption at rest** remains **dropped**, written down
    rather than hidden. The record store is a single SQLite file with a
    mode of `0600` and its directory `0700`. The `keyring` module is
    available on this machine, so the key *could* come from the OS
@@ -506,17 +521,11 @@ hardware and accounts that cannot be created from a script.
    SQLCipher would add a native dependency to the installer. **Open**: a
    clinic that has to satisfy a data-protection regime needs the cipher,
    and it needs the key to come from somewhere the session cannot reach.
-4. **W8-06/W8-09/W8-10/W8-11** — the code signing, the notarisation and
+5. **W8-06/W8-09/W8-10/W8-11** — the code signing, the notarisation and
    the smoke tests need a real Ubuntu / Windows / macOS machine. The
    scripts are written (`scripts/sign_and_notarize.sh`,
    `scripts/smoke_test.sh`); what is missing is the hardware to run
    them on, and they are marked **⛔ blocked** with that reason.
-5. **A train/serve audit of the remaining models.** The breath model was
-   caught by accident, by looking at the answer rather than at the
-   envelope. The other shipped models are checked for the same class of
-   skew — the same preprocessing, the same normalisation, the same
-   channel order on both sides of the export — and the finding is
-   written into the row of each model.
 
 ### Verification evidence
 
