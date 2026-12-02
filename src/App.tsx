@@ -733,7 +733,8 @@ export function App() {
             />
             <h1 className="text-3xl font-semibold text-white mb-2">Welcome to Stethos</h1>
             <p className="text-[var(--text-muted)] mb-8">
-              Local ML diagnostics for respiratory analysis. Start by creating or selecting a patient.
+              A respiratory diagnostics workstation. Every model runs on this machine — nothing
+              is sent anywhere. Start by creating or selecting a patient.
             </p>
 
             {/* Existing patients */}
@@ -796,7 +797,7 @@ export function App() {
               <img src="/logo-light.png" alt="" className="w-5 h-5 flex-shrink-0" draggable={false} />
               <div className="min-w-0">
                 <div className="text-[13px] font-semibold leading-tight">Stethos</div>
-                <div className="text-[8.5px] uppercase tracking-[0.14em] text-[var(--text-faint)] leading-tight truncate">Local ML Diagnostics</div>
+                <div className="text-[10.5px] text-[var(--text-faint)] leading-tight truncate">Respiratory diagnostics</div>
               </div>
             </div>
           ) : (

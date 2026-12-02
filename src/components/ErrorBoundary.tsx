@@ -45,12 +45,13 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
           background: '#0b0e13',
           color: '#e6e9ef',
           padding: 24,
-          fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
+          fontFamily:
+            "'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif",
         }}
       >
         <div style={{ maxWidth: 520, width: '100%', border: '1px solid #2a2f3a', borderRadius: 6, padding: 20, background: '#11151c' }}>
-          <p style={{ fontSize: 12, letterSpacing: '0.08em', textTransform: 'uppercase', color: '#8b93a3', margin: 0 }}>
-            view error
+          <p style={{ fontSize: 12, color: '#8b93a3', margin: 0 }}>
+            This panel could not be rendered
           </p>
           <p style={{ fontSize: 13, marginTop: 10, marginBottom: 16, lineHeight: 1.5 }}>
             This panel could not be rendered. The rest of the session is safe.

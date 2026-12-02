@@ -3,8 +3,32 @@
 @tailwind utilities;
 
 /* Stethos — workbench design.
-   Flat graphite chrome, dense type, one restrained accent.
+   One typeface, carried by the app, and a number grid that lines up.
    The content is the hero; panels are boxes, not cards. */
+
+/* Inter, self-hosted (SIL Open Font License). Two subsets: the latin
+   one is preloaded, the extended one is fetched if a name needs it.
+   No font is downloaded from the network at runtime - see index.html. */
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 300 700;
+  font-display: swap;
+  src: url('/fonts/inter-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC,
+    U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215,
+    U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 300 700;
+  font-display: swap;
+  src: url('/fonts/inter-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304,
+    U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB,
+    U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
 
 :root {
   --bg: #0f1114;            /* app workspace */
@@ -49,7 +73,8 @@ html, body, #root {
 }
 
 body {
-  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI',
+    Roboto, 'Helvetica Neue', Arial, sans-serif;
   font-size: 13px;
   background: var(--bg);
   color: var(--text);
@@ -58,8 +83,22 @@ body {
   -moz-osx-font-smoothing: grayscale;
 }
 
-code, pre, kbd, .mono {
-  font-family: 'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace;
+/* Numbers line up because their digits share one width, not because the
+   font is monospaced. A clinical panel is read in columns - a lung
+   volume above a LAV % above a mean HU - and tabular figures keep the
+   columns straight without dressing the numbers in a developer font. */
+.mono,
+.font-mono {
+  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: 'tnum' 1;
+}
+
+/* A path and a stack trace are code, and code keeps a monospace face -
+   the one the operating system already ships. */
+code, pre, kbd {
+  font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas,
+    'Liberation Mono', monospace;
   font-size: 12px;
 }
 
@@ -233,7 +272,7 @@ code, pre, kbd, .mono {
 
   .metric-value {
     @apply text-xl font-semibold;
-    font-family: 'JetBrains Mono', monospace;
+    font-variant-numeric: tabular-nums;
   }
 
   .metric-card {

@@ -34,7 +34,7 @@
     "copyright": "Copyright \u00a9 2026 Stethos",
     "category": "Medical",
     "shortDescription": "Local respiratory diagnostics workstation",
-    "longDescription": "Stethos classifies breath sounds, chest X-rays and spirometry on-device, then fuses the findings into a single respiratory risk assessment. Nothing leaves the machine.",
+    "longDescription": "Stethos reads breath sounds, chest X-rays, spirometry, CT volumes, sleep recordings and inhaler audio on-device, and writes the findings into the record of one patient. The fusion head ships untrained and reports no finding. Nothing leaves the machine.",
     "icon": [
       "icons/32x32.png",
       "icons/64x64.png",
