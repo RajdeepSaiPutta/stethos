@@ -21,7 +21,18 @@ export function StatusBar({ gpuInfo, modelsLoaded, note }: StatusBarProps) {
         <span>models {loaded}/{total}</span>
       </div>
       <div className="flex items-center gap-3 min-w-0">
-        <span className="truncate">{gpuInfo?.cuda_available ? `${gpuInfo.gpu_name ?? 'GPU'} · ${Math.round(gpuInfo.gpu_memory_total_mb ?? 0)} MB` : 'cpu'}</span>
+        <span className="truncate">
+          {gpuInfo?.device && gpuInfo.device !== 'cpu'
+            ? [
+                gpuInfo.gpu_name ?? gpuInfo.device,
+                gpuInfo.gpu_memory_total_mb
+                  ? `${Math.round(gpuInfo.gpu_memory_total_mb)} MB`
+                  : null,
+              ]
+                .filter(Boolean)
+                .join(' · ')
+            : 'cpu'}
+        </span>
         <span className="hidden sm:inline">research use only</span>
       </div>
     </footer>

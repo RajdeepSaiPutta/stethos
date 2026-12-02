@@ -733,6 +733,12 @@ export function App() {
   // the sidecar reports its torch device; anything beyond cpu is acceleration
   const deviceStr = gpuInfo?.device ?? (gpuInfo?.cuda_available ? 'cuda' : 'cpu')
   const gpuOn = deviceStr !== 'cpu'
+  // The accelerator button offers something the machine may not have: a
+  // workstation with no GPU can only run on the CPU, and the button says
+  // so instead of accepting a click that changes nothing.
+  const acceleratorKnown = gpuInfo !== null
+  const acceleratorAvailable = !!(gpuInfo?.cuda_available || gpuInfo?.rocm_available)
+  const gpuDisabled = deviceBusy || (acceleratorKnown && !acceleratorAvailable)
 
   // Welcome screen — shown on first launch before any patient is selected
   if (!patientSelected) {
@@ -920,9 +926,11 @@ export function App() {
               className="seg"
               role="group"
               aria-label="Inference device"
-              title={insideTauri
-                ? (gpuOn ? `Running on ${gpuInfo?.device}` : 'Running on CPU — click gpu to use the accelerator')
-                : 'Device is read-only in browser preview'}
+              title={gpuOn
+                ? `Running on ${gpuInfo?.device}`
+                : acceleratorAvailable
+                  ? 'Running on CPU — click gpu to use the accelerator'
+                  : 'No accelerator found on this machine — the CPU runs every model'}
             >
               <button
                 type="button"
@@ -934,7 +942,7 @@ export function App() {
               <button
                 type="button"
                 className={`seg-item ${gpuOn ? 'is-active' : ''}`}
-                disabled={deviceBusy}
+                disabled={gpuDisabled}
                 aria-pressed={gpuOn}
                 onClick={() => switchDevice('gpu')}
               >gpu</button>
@@ -961,7 +969,7 @@ export function App() {
                 modality="breath"
                 icon={Mic2}
                 title="Breath Sound Analysis"
-                description="Lung sound recording → normal, crackle or wheeze."
+                description="Lung sound recording → normal, crackle, wheeze or both."
                 result={modalityResults.breath}
                 patientContext={patientContext}
                 onRun={handleFileSelect}
@@ -1028,7 +1036,7 @@ export function App() {
               modality="ct_quant"
               icon={Boxes}
               title="CT Quantitative Analysis"
-              description="Whole CT volume → lung volume, LAV %, ground-glass % and mean attenuation."
+              description="Whole CT volume → lung volume when the scan holds the whole lung, LAV %, ground-glass % and mean attenuation."
               result={modalityResults.ct_quant}
               patientContext={patientContext}
               onRun={handleFileSelect}
@@ -1056,7 +1064,7 @@ export function App() {
               modality="adherence"
               icon={Pill}
               title="Inhaler Adherence & Technique"
-              description="Inhaler recording → detected doses, doses taken and the inhalation technique."
+              description="Inhaler recording → detected doses, doses taken and the relative strength of every inhalation."
               result={modalityResults.adherence}
               patientContext={patientContext}
               onRun={handleFileSelect}

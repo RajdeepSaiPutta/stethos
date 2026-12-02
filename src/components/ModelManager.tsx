@@ -3,6 +3,7 @@ import { invoke } from '@tauri-apps/api/core'
 import {
   RefreshCw, XCircle, Package, HardDrive, Cpu,
 } from 'lucide-react'
+import { health as sidecarHealth, models as sidecarModels, insideTauri } from '../lib/sidecar'
 import type { PluginInfo, HealthInfo } from '../lib/types'
 
 export function ModelManager() {
@@ -14,11 +15,17 @@ export function ModelManager() {
     setRefreshing(true)
     setError(null)
     try {
-      const [h, m] = await Promise.all([
-        invoke<HealthInfo>('python_health_check'),
-        invoke<{ plugins: PluginInfo[] }>('list_models'),
-      ])
-      setHealth({ ...h, plugins: m.plugins ?? [] })
+      // The desktop shell asks the sidecar through its own bridge; the
+      // browser preview asks the same sidecar over the loopback. Without
+      // the second path the panel of the models was **broken** in the
+      // preview and said so with a health check that failed.
+      const [h, m] = insideTauri()
+        ? await Promise.all([
+            invoke<HealthInfo>('python_health_check'),
+            invoke<{ plugins: PluginInfo[] }>('list_models'),
+          ])
+        : await Promise.all([sidecarHealth(), sidecarModels()])
+      setHealth({ ...h, plugins: m?.plugins ?? [] })
     } catch (e) {
       setError(typeof e === 'string' ? e : JSON.stringify(e))
     } finally {
