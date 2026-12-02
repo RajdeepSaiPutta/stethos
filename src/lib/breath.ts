@@ -18,9 +18,17 @@ export const BREATH_CAVEAT =
   'recordings, with a split by patient: its performance on adults is unknown, ' +
   'and its finding is not a clinical one.'
 
-/** The interpretation of the model with the caveat behind it. */
-export function breathInterpretation(interpretation?: string): string {
+/**
+ * The interpretation of the model with the caveat behind it.
+ *
+ * The caveat comes from the **sidecar** when the answer carries one —
+ * the sidecar is where the sentence lives, so the PDF, the DICOM SR and
+ * the FHIR bundle say the same thing. The constant above is the
+ * fallback for an answer that does not carry one.
+ */
+export function breathInterpretation(interpretation?: string, note?: string): string {
   const text = (interpretation ?? '').trim()
-  if (!text) return BREATH_CAVEAT
-  return `${text} ${BREATH_CAVEAT}`
+  const caveat = (note ?? '').trim() || BREATH_CAVEAT
+  if (!text) return caveat
+  return `${text} ${caveat}`
 }

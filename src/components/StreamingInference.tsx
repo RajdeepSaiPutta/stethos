@@ -9,6 +9,8 @@ interface WindowResult {
   prediction: string
   probabilities: Record<string, number>
   interpretation?: string
+  /** The context of the finding, as the sidecar wrote it. */
+  clinicalNote?: string
   /** The answer of the sidecar, in milliseconds. */
   latencyMs?: number
 }
@@ -92,6 +94,7 @@ export function StreamingInference({
         prediction: String(results.prediction ?? '—'),
         probabilities: results.probabilities ?? {},
         interpretation: results.interpretation,
+        clinicalNote: results.clinical_note,
         latencyMs: Math.round(performance.now() - started),
       }
       setError(null)
@@ -258,7 +261,7 @@ export function StreamingInference({
             {/* The same sentence the file panel says, from the same
              * place: the classifier was trained on paediatric recordings,
              * so its finding on an adult is not a clinical one. */}
-            {breathInterpretation(lastResult.interpretation)}
+            {breathInterpretation(lastResult.interpretation, lastResult.clinicalNote)}
           </p>
         </div>
       )}

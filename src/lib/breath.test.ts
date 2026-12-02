@@ -38,3 +38,14 @@ test('an answer without an interpretation still carries the caveat', () => {
   const text = breathInterpretation(undefined)
   assert.ok(text.includes('paediatric'), text)
 })
+
+test('the note of the sidecar wins over the fallback', () => {
+  // The sidecar is where the sentence lives, so the PDF, the DICOM SR
+  // and the FHIR bundle say the same thing as the panel.
+  const text = breathInterpretation(
+    'The model classified this window as crackles (68.2%).',
+    'The classifier was trained on children.'
+  )
+  assert.ok(text.includes('The classifier was trained on children.'), text)
+  assert.ok(!text.includes('SPRSound'), text)
+})

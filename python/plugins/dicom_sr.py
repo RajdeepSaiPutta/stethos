@@ -165,13 +165,6 @@ def _measurements_for(modality: str, r: Dict[str, Any]) -> List[Any]:
         text(", ".join(findings) if findings else "none significant", "Positive findings")
         measurements = r.get("measurements") or {}
         num(measurements.get("cardiothoracic_ratio"), "", None, "Cardiothoracic ratio")
-        # The note travels with the document: both chest X-ray models were
-        # trained on synthetic radiographs, so a finding written into a
-        # structured report without it would read like a reading of the
-        # film.
-        note = r.get("clinical_note")
-        if note:
-            text(note, "Clinical note")
     elif modality == "spirometry":
         text(r.get("pattern"), "Pattern")
         text(r.get("gold_stage"), "GOLD stage")
@@ -183,9 +176,6 @@ def _measurements_for(modality: str, r: Dict[str, Any]) -> List[Any]:
         for name, unit, units_code in _SPIROMETRY_UNITS:
             if name in measured:
                 num(measured[name], unit, units_code, name.replace("_", " "))
-        note = r.get("clinical_note")
-        if note:
-            text(note, "Clinical note")
     elif modality == "fusion":
         fused = r.get("fused_results") or {}
         risk = fused.get("risk_level")
@@ -262,6 +252,18 @@ def _measurements_for(modality: str, r: Dict[str, Any]) -> List[Any]:
         elif r.get("analysis") == "embolism":
             num(r.get("rv_lv_ratio"), "", None, "RV/LV area ratio")
         text(r.get("reason"), "Note")
+
+    # The note of the modality travels with the document.
+    #
+    # Every modality writes one, and every one of them says what the
+    # numbers are and what they are not: the chest X-ray models were
+    # trained on synthetic radiographs, the breath classifier was trained
+    # on children, the spirometry pattern comes from synthetic traces. A
+    # structured report that carries a finding without its note states a
+    # reading of the patient that nobody made.
+    note = r.get("clinical_note")
+    if note:
+        text(note, "Clinical note")
 
     return items
 

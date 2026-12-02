@@ -1367,6 +1367,23 @@ class FHIRBundleBuilder:
         return obs_ids
 
     def _build_conclusion(self, modality: str, result: Dict[str, Any]) -> str:
+        """The conclusion of one modality, with its note behind it.
+
+        Every modality writes a note that says what its numbers are and
+        what they are not: the chest X-ray models were trained on
+        synthetic radiographs, the breath classifier was trained on
+        children, the spirometry pattern comes from synthetic traces. A
+        conclusion that carries a finding without its note states a
+        reading of the patient that nobody made — so the note is
+        appended here, once, for every modality.
+        """
+        text = self._build_conclusion_text(modality, result)
+        note = str((result.get("results") or {}).get("clinical_note") or "").strip()
+        if not note or note in text:
+            return text
+        return f"{text} {note}"
+
+    def _build_conclusion_text(self, modality: str, result: Dict[str, Any]) -> str:
         r = result.get("results", {})
 
         if modality == "breath":

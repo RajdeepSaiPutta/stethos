@@ -294,7 +294,7 @@ export function ModalityPanel({ modality, icon: Icon, title, description, result
                * sentence lives in `src/lib/breath.ts`, because the live
                * panel says the same thing and the two must not drift. */}
               <p className="text-[12px] text-[var(--text-muted)]">
-                {breathInterpretation(r.interpretation)}
+                {breathInterpretation(r.interpretation, r.clinical_note)}
               </p>
             </div>
           </div>

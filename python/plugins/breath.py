@@ -151,6 +151,20 @@ class BreathPlugin(ModalityPlugin):
                 "probabilities": class_probs,
                 "interpretation": interpretation,
                 "class_names": BREATH_CLASS_NAMES,
+                # The context of the finding travels with it. The
+                # classifier was trained on SPRSound, a corpus of
+                # **paediatric** respiratory recordings, with a split by
+                # patient: its performance on adults is unknown and it is
+                # not clinically validated. A panel that printed the
+                # class and nothing else would present it as a finding
+                # about an adult.
+                "clinical_note": (
+                    "The classifier was trained on the SPRSound corpus of "
+                    "paediatric respiratory recordings, with a split by "
+                    "patient. Its performance on adults is unknown, and its "
+                    "finding is not a clinical one: it says which class the "
+                    "network chose, not what is wrong with the patient."
+                ),
             },
             metadata={
                 "model": self.model_key,

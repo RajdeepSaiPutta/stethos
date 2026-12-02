@@ -262,14 +262,6 @@ def _add_modality_to_pdf(story, modality: str, result: Dict[str, Any], styles):
             ]))
             story.append(table)
 
-        # The note travels with the document: both chest X-ray models were
-        # trained on synthetic radiographs, so a finding written into a
-        # report without it would read like a reading of the film.
-        cxr_note = r.get("clinical_note")
-        if cxr_note:
-            story.append(Spacer(1, 6))
-            story.append(Paragraph(f"<i>{_xml_escape(str(cxr_note))}</i>", styles['Normal']))
-
     elif modality == "spirometry":
         pattern = r.get("pattern", "N/A")
         gold = r.get("gold_stage", "N/A")
@@ -421,11 +413,6 @@ def _add_modality_to_pdf(story, modality: str, result: Dict[str, Any], styles):
             ]))
             story.append(table)
 
-        note = r.get("clinical_note")
-        if note:
-            story.append(Spacer(1, 6))
-            story.append(Paragraph(f"<i>{_xml_escape(str(note))}</i>", styles['Normal']))
-
     elif modality == "fusion":
         fused = result.get("results", {}).get("fused_results", {})
         risk = fused.get("risk_level")
@@ -555,10 +542,6 @@ def _add_modality_to_pdf(story, modality: str, result: Dict[str, Any], styles):
                     + [[str(k).replace("_", " "), _fmt(v, "%", 1)] for k, v in survival.items()],
                     styles,
                 ))
-        note = r.get("note") or r.get("disclaimer")
-        if note:
-            story.append(Spacer(1, 6))
-            story.append(Paragraph(str(note), styles['Normal']))
 
     elif modality == "classical_cv":
         analysis = r.get("analysis", "N/A")
@@ -598,6 +581,19 @@ def _add_modality_to_pdf(story, modality: str, result: Dict[str, Any], styles):
             ))
         if r.get("reason"):
             story.append(Paragraph(str(r["reason"]), styles['Normal']))
+
+    # The note of the modality travels with the document.
+    #
+    # Every modality writes one, and every one of them says what the
+    # numbers are and what they are not: the chest X-ray models were
+    # trained on synthetic radiographs, the breath classifier was trained
+    # on children, the spirometry pattern comes from synthetic traces. A
+    # report that carries a finding without its note states a reading of
+    # the patient that nobody made.
+    note = r.get("clinical_note") or r.get("note") or r.get("disclaimer")
+    if note:
+        story.append(Spacer(1, 6))
+        story.append(Paragraph(f"<i>{_xml_escape(str(note))}</i>", styles['Normal']))
 
     story.append(Spacer(1, 12))
 

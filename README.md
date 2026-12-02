@@ -131,6 +131,13 @@ app the file dialog is offered; in a browser there is no path for the
 sidecar to read, so the sidecar also looks for the structure set next to
 the CT series.
 
+And **every finding carries the sentence that says where it came from**
+— in the panel, in the PDF, in the DICOM SR and in the FHIR bundle. The
+chest X-ray models were trained on synthetic radiographs, the breath
+classifier was trained on children, the spirometry pattern comes from
+synthetic traces: a report that carries a finding without that sentence
+states a reading of the patient that nobody made.
+
 ### Conducting a spirometry test in the app
 
 The spirometry workstation does not only read a report somebody typed in —
