@@ -165,6 +165,13 @@ def _measurements_for(modality: str, r: Dict[str, Any]) -> List[Any]:
         text(", ".join(findings) if findings else "none significant", "Positive findings")
         measurements = r.get("measurements") or {}
         num(measurements.get("cardiothoracic_ratio"), "", None, "Cardiothoracic ratio")
+        # The note travels with the document: both chest X-ray models were
+        # trained on synthetic radiographs, so a finding written into a
+        # structured report without it would read like a reading of the
+        # film.
+        note = r.get("clinical_note")
+        if note:
+            text(note, "Clinical note")
     elif modality == "spirometry":
         text(r.get("pattern"), "Pattern")
         text(r.get("gold_stage"), "GOLD stage")

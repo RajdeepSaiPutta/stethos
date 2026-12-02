@@ -1381,6 +1381,10 @@ function ModalityPreview({ modality, result }: { modality: string; result: Modal
           {r.measurements?.cardiothoracic_ratio && (
             <span className="font-mono text-[var(--text-faint)]"> · ctr {r.measurements.cardiothoracic_ratio.toFixed(2)}</span>
           )}
+          {/* Both chest X-ray models were trained on synthetic
+              radiographs. The line says so, because a finding without it
+              reads like a reading of the film. */}
+          <span className="font-mono text-[var(--text-faint)]"> · synthetic model</span>
         </span>
       )
     case 'spirometry':

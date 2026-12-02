@@ -18,6 +18,7 @@ import {
   subscribeTauriDragDrop,
 } from '../lib/dragdrop'
 import { spirometryValue } from '../lib/format'
+import { breathInterpretation } from '../lib/breath'
 import {
   estimatesForMeasured,
   hiddenEstimateCount,
@@ -287,7 +288,14 @@ export function ModalityPanel({ modality, icon: Icon, title, description, result
               ))}
             </div>
             <div className="p-3 inset-well">
-              <p className="text-[12px] text-[var(--text-muted)]">{r.interpretation}</p>
+              {/* The interpretation of the model and the caveat behind
+               * it: the classifier was trained on paediatric recordings,
+               * so its finding on an adult is not a clinical one. The
+               * sentence lives in `src/lib/breath.ts`, because the live
+               * panel says the same thing and the two must not drift. */}
+              <p className="text-[12px] text-[var(--text-muted)]">
+                {breathInterpretation(r.interpretation)}
+              </p>
             </div>
           </div>
         )
@@ -328,6 +336,14 @@ export function ModalityPanel({ modality, icon: Icon, title, description, result
                     {warning}
                   </p>
                 ))}
+              </div>
+            )}
+            {r.clinical_note && (
+              // Both chest X-ray models were trained on synthetic
+              // radiographs. The panel says so, because a finding without
+              // this line reads like a reading of the film.
+              <div className="p-3 inset-well">
+                <p className="text-[12px] text-[var(--text-muted)] leading-relaxed">{r.clinical_note}</p>
               </div>
             )}
             {r.segmentation_overlay && r.xray_image && (

@@ -184,7 +184,7 @@ export function ReportPanel({ patientContext, modalityResults, fusionResult, onE
   // one line per modality — the summary the report shows next to the name
   const FINDING_LINE: Record<string, string> = {
     breath: `Prediction: ${breath?.prediction ?? '—'}${typeof breath?.confidence === 'number' ? ` · ${Math.round(breath.confidence)}% confidence` : ''}`,
-    cxr: `Findings: ${cxr?.positive_findings?.length ? cxr.positive_findings.join(', ') : 'none significant'}`,
+    cxr: `Findings: ${cxr?.positive_findings?.length ? cxr.positive_findings.join(', ') : 'none significant'} · synthetic model, not a clinical finding`,
     spirometry: `Pattern: ${spiro?.pattern ?? '—'}${spiro?.gold_stage ? ` · ${spiro.gold_stage}` : ''}`,
     ct_emphysema: `Pattern: ${modalityResults.ct_emphysema?.results?.pattern ?? '—'}${modalityResults.ct_emphysema?.results?.severity_label ? ` · ${modalityResults.ct_emphysema.results.severity_label}` : ''}`,
     ct_quant: `Lung volume: ${modalityResults.ct_quant?.results?.lung_volume_ml?.toFixed(0) ?? '—'} ml · LAV ${modalityResults.ct_quant?.results?.lav_percent?.toFixed(1) ?? '—'}% · GG ${modalityResults.ct_quant?.results?.gg_percent?.toFixed(1) ?? '—'}% · mean ${modalityResults.ct_quant?.results?.mean_hu?.toFixed(0) ?? '—'} HU`,

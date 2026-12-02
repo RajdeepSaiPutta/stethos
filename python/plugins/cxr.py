@@ -298,6 +298,20 @@ class CXRPlugin(ModalityPlugin):
             "segmentation_classes": LUNG_CLASSES,
             "segmentation_overlay": f"data:image/png;base64,{seg_b64}",
             "segmentation_mask": f"data:image/png;base64,{mask_b64}",
+            # The note travels with the answer, because the answer is a
+            # number that would otherwise read like a reading of the
+            # film. Both networks were trained on synthetic radiographs
+            # and have never seen a real patient, so their findings and
+            # their measurements are what the networks make of the image
+            # — not what a radiologist would make of it.
+            "clinical_note": (
+                "Both chest X-ray models were trained on synthetic "
+                "radiographs and have never seen a real patient. The "
+                "findings and the measurements are what the networks make "
+                "of the image, not a reading of it: they exercise the "
+                "workstation and they are not clinical. The radiologist "
+                "still reads the film."
+            ),
         }
         if xray_b64:
             results["xray_image"] = f"data:image/png;base64,{xray_b64}"

@@ -1170,6 +1170,18 @@ class FHIRBundleBuilder:
         obs_ids = []
         r = result.get("results", {})
 
+        # The note travels with every observation of this modality. Both
+        # chest X-ray models were trained on synthetic radiographs, so an
+        # Observation of a finding without it would state a reading of
+        # the film that nobody made.
+        note = r.get("clinical_note") or (
+            "Both chest X-ray models were trained on synthetic radiographs "
+            "and have never seen a real patient. The findings and the "
+            "measurements are what the networks make of the image, not a "
+            "reading of it: they exercise the workstation and they are not "
+            "clinical."
+        )
+
         # Pathologies
         for pathology, prob in r.get("pathologies", {}).items():
             if prob > 0.5:
@@ -1204,7 +1216,10 @@ class FHIRBundleBuilder:
                             "display": "Abnormal"
                         }]
                     }],
-                    "note": [{"text": f"Probability: {prob:.1%}"}]
+                    "note": [
+                        {"text": f"Probability: {prob:.1%}"},
+                        {"text": note},
+                    ],
                 }
                 self.entries.append({"resource": obs, "fullUrl": f"urn:uuid:{obs_id}"})
                 obs_ids.append(obs_id)
@@ -1234,7 +1249,8 @@ class FHIRBundleBuilder:
                         "unit": "ratio",
                         "system": "http://unitsofmeasure.org",
                         "code": "ratio"
-                    }
+                    },
+                    "note": [{"text": note}],
                 }
                 self.entries.append({"resource": obs, "fullUrl": f"urn:uuid:{obs_id}"})
                 obs_ids.append(obs_id)
@@ -1360,9 +1376,22 @@ class FHIRBundleBuilder:
 
         elif modality == "cxr":
             findings = r.get("positive_findings", [])
+            # Both chest X-ray models were trained on synthetic
+            # radiographs. The summary says so, so that a reader of the
+            # record does not take the finding for a reading of the film.
+            caveat = (
+                " Both chest X-ray models were trained on synthetic "
+                "radiographs and have never seen a real patient, so this "
+                "is not a clinical finding."
+            )
             if findings:
-                return f"Chest X-ray: {len(findings)} finding(s) - {', '.join(findings[:3])}{'...' if len(findings) > 3 else ''}. CTR: {r.get('measurements', {}).get('cardiothoracic_ratio', 'N/A')}"
-            return "Chest X-ray: No significant findings detected."
+                return (
+                    f"Chest X-ray: {len(findings)} finding(s) - "
+                    f"{', '.join(findings[:3])}{'...' if len(findings) > 3 else ''}. "
+                    f"CTR: {r.get('measurements', {}).get('cardiothoracic_ratio', 'N/A')}."
+                    f"{caveat}"
+                )
+            return "Chest X-ray: No significant findings detected." + caveat
 
         elif modality == "spirometry":
             pattern = r.get("pattern", "Normal")
@@ -1745,9 +1774,20 @@ class CDSHooksCardBuilder:
         if modality == "cxr":
             findings = r.get("positive_findings", [])
             if findings:
+                # Both chest X-ray models were trained on synthetic
+                # radiographs, so the card says so. A card that reaches a
+                # clinical workflow without this line would present the
+                # output of a network that has never seen a patient as a
+                # finding.
                 cards.append(CDSHooksCardBuilder.create_card(
                     summary=f"CXR: {len(findings)} finding(s)",
-                    detail=f"Positive findings: {', '.join(findings[:3])}",
+                    detail=(
+                        f"Positive findings: {', '.join(findings[:3])}. "
+                        "Both chest X-ray models were trained on synthetic "
+                        "radiographs and have never seen a real patient, so "
+                        "this is not a clinical finding — the radiologist "
+                        "still reads the film."
+                    ),
                     indicator="warning" if any(f in ["Pneumonia", "Consolidation", "Mass"] for f in findings) else "info"
                 ))
 

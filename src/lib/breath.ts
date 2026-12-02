@@ -1,0 +1,26 @@
+// What the frontend is allowed to say about the breath model.
+//
+//     npm run test:frontend
+//
+// The breath classifier was trained on **SPRSound**, a corpus of
+// **paediatric** respiratory recordings, with a split by patient. Its
+// performance on adults — the people this workstation is used on — is
+// unknown, and it is not clinically validated.
+//
+// The sentence that says this lives here, because the live panel and
+// the file panel are two different files and a caveat that is in one
+// of them and not in the other is a caveat that a reader only gets
+// half the time.
+
+/** The caveat that travels with every breath finding. */
+export const BREATH_CAVEAT =
+  'The model was trained on the SPRSound corpus of paediatric respiratory ' +
+  'recordings, with a split by patient: its performance on adults is unknown, ' +
+  'and its finding is not a clinical one.'
+
+/** The interpretation of the model with the caveat behind it. */
+export function breathInterpretation(interpretation?: string): string {
+  const text = (interpretation ?? '').trim()
+  if (!text) return BREATH_CAVEAT
+  return `${text} ${BREATH_CAVEAT}`
+}

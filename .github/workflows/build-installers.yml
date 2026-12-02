@@ -49,7 +49,9 @@ jobs:
           # fastapi.testclient drives the real ASGI app in the endpoint
           # tests and needs httpx; it is a test dependency, not a runtime
           # one, so it is not in requirements-sidecar.txt.
-          pip install pytest httpx
+          # pdfminer.six reads the text of the PDF report, so the check
+          # that the report says the right thing is not skipped.
+          pip install pytest httpx pdfminer.six
 
       - name: Run the Python test suite
         working-directory: python

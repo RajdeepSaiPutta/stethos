@@ -169,12 +169,16 @@ def _dicom_sr_risk_level(path: Path) -> str | None:
     return ""
 
 
-def _dicom_sr_concept(path: Path, meaning: str) -> str | None:
-    """The value of a concept of a DICOM SR, if there is one.
+def _dicom_sr_concepts(path: Path, meaning: str) -> list[str] | None:
+    """Every value of a concept of a DICOM SR.
 
     The honest answer of the survival model in this run is the sentence
     "not available" with the reason. A risk band - "low", "intermediate" -
     would be a number the model could not compute.
+
+    The list is a list and not a single value because more than one
+    modality writes a "Clinical note" into the report, and the check
+    has to look at all of them.
     """
     try:
         import pydicom
@@ -194,13 +198,24 @@ def _dicom_sr_concept(path: Path, meaning: str) -> str | None:
                 yield from walk(item)
 
     wanted = meaning.lower()
+    values = []
     for item in walk(dataset):
         concept = getattr(item, "ConceptNameCodeSequence", None)
         if not concept:
             continue
         if str(concept[0].CodeMeaning).lower() == wanted:
-            return str(getattr(item, "TextValue", "") or getattr(item, "MeasuredValueSequence", ""))
-    return ""
+            values.append(
+                str(getattr(item, "TextValue", "") or getattr(item, "MeasuredValueSequence", ""))
+            )
+    return values
+
+
+def _dicom_sr_concept(path: Path, meaning: str) -> str | None:
+    """The first value of a concept of a DICOM SR, if there is one."""
+    values = _dicom_sr_concepts(path, meaning)
+    if values is None:
+        return None
+    return values[0] if values else ""
 
 
 def synthetic_ct(path: Path) -> str:
@@ -593,6 +608,38 @@ def run(skip_slow: bool = False) -> Report:
             else:
                 report.fail("the FHIR bundle carries no observation")
 
+            # The chest X-ray observations have to say where the finding
+            # came from.  Both chest X-ray models were trained on
+            # synthetic radiographs, so an Observation of "Cardiomegaly"
+            # without that sentence states a reading of the film that
+            # nobody made.
+            cxr_observations = [
+                observation
+                for observation in observations
+                if any(
+                    coding.get("code") in ("36627-0", "38268-9")
+                    for coding in observation.get("code", {}).get("coding", [])
+                )
+            ]
+            if not cxr_observations:
+                report.fail("the FHIR bundle carries no chest X-ray observation")
+            elif all(
+                "synthetic"
+                in " ".join(
+                    note.get("text", "") for note in observation.get("note", [])
+                ).lower()
+                for observation in cxr_observations
+            ):
+                report.ok(
+                    "the FHIR bundle says that the chest X-ray models were "
+                    "trained on synthetic radiographs"
+                )
+            else:
+                report.fail(
+                    "the FHIR bundle states a chest X-ray finding without saying "
+                    "that the models were trained on synthetic radiographs"
+                )
+
             # The risk of the survival model is a local code.  The model
             # could not answer in this run, so the bundle must not state a
             # risk: an Observation of a risk that was never computed is a
@@ -712,6 +759,64 @@ def run(skip_slow: bool = False) -> Report:
                 report.ok(
                     f"the {fmt} report was written ({out.stat().st_size} bytes)"
                 )
+
+                # -- the chest X-ray ----------------------------------------
+                # Both chest X-ray models were trained on synthetic
+                # radiographs, so every report that states a finding has
+                # to say where the finding came from. A report that
+                # leaves the hospital with "Cardiomegaly" and no caveat
+                # states a reading of the film that nobody made.
+                if fmt == "json":
+                    payload = json.loads(out.read_text(encoding="utf-8"))
+                    cxr = payload.get("cxr") or (
+                        payload.get("modality_results") or {}
+                    ).get("cxr") or {}
+                    cxr = cxr.get("results") or {}
+                    note = str(cxr.get("clinical_note") or "")
+                    if "synthetic" in note.lower():
+                        report.ok(
+                            "the json report says that the chest X-ray models "
+                            "were trained on synthetic radiographs"
+                        )
+                    else:
+                        report.fail(
+                            "the json report states a chest X-ray finding "
+                            "without saying that the models were synthetic"
+                        )
+                elif fmt == "pdf":
+                    text = _pdf_text(out)
+                    if text is None:
+                        report.info(
+                            "the pdf report carries no extractable text on this "
+                            "machine - the json and the dicom-sr checks cover it"
+                        )
+                    elif "synthetic radiographs" in text.lower():
+                        report.ok(
+                            "the pdf report says that the chest X-ray models "
+                            "were trained on synthetic radiographs"
+                        )
+                    else:
+                        report.fail(
+                            "the pdf report states a chest X-ray finding "
+                            "without saying that the models were synthetic"
+                        )
+                else:
+                    notes = _dicom_sr_concepts(out, "Clinical note")
+                    if notes is None:
+                        report.info(
+                            "the dicom-sr report could not be read on this machine"
+                        )
+                    elif any("synthetic" in note.lower() for note in notes):
+                        report.ok(
+                            "the dicom-sr report says that the chest X-ray "
+                            "models were trained on synthetic radiographs"
+                        )
+                    else:
+                        report.fail(
+                            "the dicom-sr report states a chest X-ray finding "
+                            "without saying that the models were synthetic"
+                        )
+
                 # The report must not print a risk level that the untrained
                 # head produced, and it must say that there is no finding.
                 if not fusion_result:

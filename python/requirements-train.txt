@@ -35,3 +35,7 @@ pytest-timeout>=2.2
 # which needs httpx. It is a test dependency, not a runtime one, so it is
 # here and not in the sidecar requirements.
 httpx>=0.27
+# The report tests read the text of a PDF to check what was written into
+# it. Without this the check silently skips, and a report that says the
+# wrong thing passes.
+pdfminer.six>=20231228

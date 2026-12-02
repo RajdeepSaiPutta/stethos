@@ -262,6 +262,14 @@ def _add_modality_to_pdf(story, modality: str, result: Dict[str, Any], styles):
             ]))
             story.append(table)
 
+        # The note travels with the document: both chest X-ray models were
+        # trained on synthetic radiographs, so a finding written into a
+        # report without it would read like a reading of the film.
+        cxr_note = r.get("clinical_note")
+        if cxr_note:
+            story.append(Spacer(1, 6))
+            story.append(Paragraph(f"<i>{_xml_escape(str(cxr_note))}</i>", styles['Normal']))
+
     elif modality == "spirometry":
         pattern = r.get("pattern", "N/A")
         gold = r.get("gold_stage", "N/A")

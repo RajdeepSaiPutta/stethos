@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Mic, MicOff, AlertTriangle } from 'lucide-react'
 
 import { inferData, insideTauri } from '../lib/sidecar'
+import { breathInterpretation } from '../lib/breath'
 
 /** What the sidecar answers for one window of breath sound. */
 interface WindowResult {
@@ -254,10 +255,10 @@ export function StreamingInference({
             </div>
           </div>
           <p className="text-[10.5px] text-[var(--text-faint)] leading-relaxed">
-            {lastResult.interpretation ? `${lastResult.interpretation} ` : ''}
-            The model was trained on the SPRSound corpus of paediatric
-            respiratory recordings, with a split by patient: its performance on
-            adults is unknown, and its finding is not a clinical one.
+            {/* The same sentence the file panel says, from the same
+             * place: the classifier was trained on paediatric recordings,
+             * so its finding on an adult is not a clinical one. */}
+            {breathInterpretation(lastResult.interpretation)}
           </p>
         </div>
       )}

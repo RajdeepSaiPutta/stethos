@@ -18,7 +18,7 @@ installed on — no account, no API key, no network call at inference time.
 | **CT emphysema** | emphysema pattern (normal / centrilobular / panlobular / paraseptal) and severity | Computed Tomography Emphysema Database, Copenhagen | yes — val macro-F1 0.764 |
 | **Sleep staging** | AASM five-stage staging from a PSG epoch or a whole night | Sleep-EDF Expanded (Sleep Cassette), PhysioNet | yes — val macro-F1 0.792, κ 0.842 |
 | **Inhaler adherence** | doses detected vs doses taken, inhalation technique, peak flow | DPI-Watch (Zenodo 15221786) + Taylor et al. (Zenodo 5016951) | yes — test-subject macro-F1 1.00. The **absolute** peak flow needs a device calibration; without one it is not reported |
-| **Survival prognosis** | risk score and 1/2/5-year survival for non-small-cell lung cancer | TCIA NSCLC-Radiomics (Lung1), 422 patients | yes — cross-validated C-index 0.610 ± 0.045 |
+| **Survival prognosis** | risk score and 1/2/5-year survival for non-small-cell lung cancer | TCIA NSCLC-Radiomics (Lung1), 422 patients | yes — cross-validated C-index 0.610 ± 0.045. It needs the **radiotherapy structure set** for the gross tumour volume; without it the model **refuses** and reports no risk |
 
 ### The four original modalities
 
