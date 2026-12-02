@@ -15,55 +15,17 @@
 import React from 'react'
 import { open as openDialog } from '@tauri-apps/plugin-dialog'
 import { insideTauri } from '../lib/sidecar'
+import {
+  ClinicalOptionState,
+  EMPTY_CLINICAL_OPTIONS,
+  toOptionPayload,
+  VOXEL_SIZE_MODALITIES,
+} from '../lib/options'
 
-export interface ClinicalOptionState {
-  age: string
-  sex: string
-  stage: string
-  t_stage: string
-  n_stage: string
-  calibration: string
-  analysis: string
-  /** The radiotherapy structure set of the patient (a path on the machine). */
-  structureSet: string
-}
-
-export const EMPTY_CLINICAL_OPTIONS: ClinicalOptionState = {
-  age: '',
-  sex: '',
-  stage: '',
-  t_stage: '',
-  n_stage: '',
-  calibration: '1.0',
-  analysis: 'nodule',
-  structureSet: '',
-}
+export { EMPTY_CLINICAL_OPTIONS, toOptionPayload }
+export type { ClinicalOptionState }
 
 const STAGES = ['I', 'II', 'III', 'IV', '']
-
-/** The option payload the sidecar expects, with the empty fields removed. */
-export function toOptionPayload(
-  modality: string,
-  state: ClinicalOptionState
-): Record<string, any> {
-  const payload: Record<string, any> = {}
-  if (modality === 'prognostication') {
-    if (state.age.trim()) payload.age = Number(state.age)
-    if (state.sex.trim()) payload.gender = state.sex.trim()
-    if (state.stage.trim()) payload.stage = state.stage.trim()
-    if (state.t_stage.trim()) payload.t_stage = Number(state.t_stage)
-    if (state.n_stage.trim()) payload.n_stage = Number(state.n_stage)
-    if (state.structureSet.trim()) payload.rtstruct_path = state.structureSet.trim()
-  }
-  if (modality === 'adherence') {
-    const value = Number(state.calibration)
-    if (isFinite(value) && value > 0) payload.calibration = value
-  }
-  if (modality === 'classical_cv') {
-    if (state.analysis.trim()) payload.analysis = state.analysis.trim()
-  }
-  return payload
-}
 
 export function ClinicalOptionsForm({
   modality,
@@ -184,6 +146,7 @@ export function ClinicalOptionsForm({
           A missing age is imputed with the median of the training cohort, never with a zero.
           The model needs the gross tumour volume, which it takes from the structure set.
         </p>
+        <VoxelSizeFields state={state} onChange={onChange} />
       </div>
     )
   }
@@ -236,9 +199,85 @@ export function ClinicalOptionsForm({
             was derived from, so it can be checked against the images.
           </p>
         </div>
+        <VoxelSizeFields state={state} onChange={onChange} />
+      </div>
+    )
+  }
+
+  if (VOXEL_SIZE_MODALITIES.includes(modality)) {
+    return (
+      <div className="w-full mt-3 panel p-3 animate-fade-in">
+        <p className="section-title mb-2">voxel size</p>
+        <VoxelSizeFields state={state} onChange={onChange} />
       </div>
     )
   }
 
   return null
+}
+
+/**
+ * The size of a voxel, in millimetres.
+ *
+ * A NIfTI file carries it in its header and the sidecar reads it there.
+ * A NumPy file holds an array and nothing else - and the measurements of
+ * these modalities are in millimetres (the volume of the lung, the
+ * diameter of a nodule, the size of the tumour), so without the voxel
+ * size the numbers would be in the wrong unit. The sidecar refuses the
+ * volume rather than guessing.
+ */
+function VoxelSizeFields({
+  state,
+  onChange,
+}: {
+  state: ClinicalOptionState
+  onChange: (next: ClinicalOptionState) => void
+}) {
+  const set = (key: keyof ClinicalOptionState) => (
+    event: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    onChange({ ...state, [key]: event.target.value })
+  }
+  return (
+    <div className="mt-2 flex items-end gap-2 flex-wrap">
+      <div className="w-24">
+        <label className="label" htmlFor="voxel-x">x (mm)</label>
+        <input
+          id="voxel-x"
+          className="input mono"
+          inputMode="decimal"
+          placeholder="—"
+          value={state.voxelX}
+          onChange={set('voxelX')}
+        />
+      </div>
+      <div className="w-24">
+        <label className="label" htmlFor="voxel-y">y (mm)</label>
+        <input
+          id="voxel-y"
+          className="input mono"
+          inputMode="decimal"
+          placeholder="—"
+          value={state.voxelY}
+          onChange={set('voxelY')}
+        />
+      </div>
+      <div className="w-24">
+        <label className="label" htmlFor="voxel-z">z (mm)</label>
+        <input
+          id="voxel-z"
+          className="input mono"
+          inputMode="decimal"
+          placeholder="—"
+          value={state.voxelZ}
+          onChange={set('voxelZ')}
+        />
+      </div>
+      <p className="text-[10.5px] text-[var(--text-faint)] flex-1 min-w-[220px]">
+        Only needed for a NumPy volume (.npy): it carries no voxel size, and the
+        measurements would be in the wrong unit without it. A NIfTI file (.nii,
+        .nii.gz) carries the voxel size in its header - leave these empty.
+      </p>
+    </div>
+  )
 }

@@ -173,11 +173,16 @@ export function CtQuantResult({ result }: { result: ModalityResult }) {
     value: fmt(info?.percent_of_lung, 1, ' %'),
     hint: fmt(info?.volume_ml, 0, ' ml'),
   }))
+  // The lung volume is absent when the scan cuts the lung: the number
+  // would be the volume of whatever the scan happened to cover, not the
+  // lung of the patient. The fractions over the lung that is there are
+  // still reported.
+  const cutOff = r.lung_volume_complete === false
 
   return (
     <div className="space-y-4 animate-fade-in">
       <Header
-        headline={`${fmt(r.lung_volume_ml, 0, ' ml')} lung`}
+        headline={cutOff ? 'partial scan' : `${fmt(r.lung_volume_ml, 0, ' ml')} lung`}
         badges={
           <>
             {severity.emphysema && <span className="badge badge-warning">emphysema {severity.emphysema}</span>}
@@ -189,7 +194,11 @@ export function CtQuantResult({ result }: { result: ModalityResult }) {
       />
       <StatGrid
         items={[
-          { label: 'lung volume', value: fmt(r.lung_volume_ml, 0, ' ml') },
+          {
+            label: 'lung volume',
+            value: fmt(r.lung_volume_ml, 0, ' ml'),
+            hint: cutOff ? 'cut off by the edge of the scan' : undefined,
+          },
           { label: 'LAV %', value: fmt(r.lav_percent, 1, ' %'), hint: 'below −950 HU' },
           { label: 'GG %', value: fmt(r.gg_percent, 1, ' %'), hint: '−700 to −250 HU' },
           { label: 'mean HU', value: fmt(r.mean_hu, 0), hint: 'inside the lung' },
