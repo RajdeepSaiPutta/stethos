@@ -173,6 +173,7 @@ def test_cosine_schedule_with_warmup(tmp_path):
     lrs = []
     for _ in range(10):
         lrs.append(optimizer.param_groups[0]["lr"])
+        optimizer.step()  # PyTorch 1.1.0+ recommends optimizer.step() before scheduler.step()
         scheduler.step()
     assert lrs[0] == pytest.approx(5e-4)
     assert lrs[1] == pytest.approx(1e-3)

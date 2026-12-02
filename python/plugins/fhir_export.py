@@ -4,7 +4,7 @@ Maps inference results to FHIR DiagnosticReport, ServiceRequest, and CDS Hooks c
 """
 import json
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Dict, Any, List, Optional, Union
 from dataclasses import dataclass, asdict
 from enum import Enum
@@ -229,7 +229,7 @@ class FHIRBundleBuilder:
         encounter is **ambulatory** — a workstation at a desk — and it is
         ``finished``, because the export is written after the work.
         """
-        started = started_at or datetime.utcnow()
+        started = started_at or datetime.now(timezone.utc)
         encounter = {
             "resourceType": "Encounter",
             "id": self.encounter_id,
@@ -259,7 +259,7 @@ class FHIRBundleBuilder:
         written down that way.
         """
         demographics = demographics or {}
-        issued = issued or datetime.utcnow()
+        issued = issued or datetime.now(timezone.utc)
         obs_ids: List[str] = []
 
         height = demographics.get("height_cm")
@@ -303,6 +303,75 @@ class FHIRBundleBuilder:
 
         return obs_ids
 
+    def add_clinical_scores(
+        self,
+        records: List[Dict[str, Any]],
+        issued: Optional[datetime] = None,
+    ) -> List[str]:
+        """Carry the derived clinical scores of the patient.
+
+        A score is **not a measurement**. It is a published rule applied
+        to the inputs of the patient, so the Observation carries the band,
+        the inputs and the citation of the rule, and its note says
+        *derived*. A rule that produced no number (an arterial blood gas,
+        a GOLD group) is carried as a string, never as a zero.
+        """
+        records = list(records or [])
+        if not records:
+            return []
+        issued = issued or datetime.now(timezone.utc)
+        obs_ids: List[str] = []
+        for record in records:
+            result = record.get("result") or {}
+            if not isinstance(result, dict) or not result:
+                continue
+            name = str(
+                record.get("name")
+                or result.get("name")
+                or record.get("score_id")
+                or "Clinical score"
+            )
+            score_id = str(record.get("score_id") or result.get("id") or "score")
+            band = str(result.get("band") or record.get("band") or "")
+
+            value_quantity = None
+            value_string = None
+            score_value = result.get("score")
+            if isinstance(score_value, (int, float)):
+                unit = str(result.get("score_unit") or "points")
+                value_quantity = self._quantity(float(score_value), unit, unit)
+            else:
+                value_string = band or "—"
+
+            note_parts = [
+                str(result.get("detail") or ""),
+                f"Band: {band}" if band else "",
+                "Derived from the published rule — not a measurement and not a "
+                "treatment decision.",
+            ]
+            if result.get("citation"):
+                note_parts.append(f"Rule: {result['citation']}")
+            if record.get("inputs"):
+                note_parts.append(
+                    "Inputs: "
+                    + json.dumps(
+                        record["inputs"], sort_keys=True, ensure_ascii=False
+                    )
+                )
+            obs_ids.append(
+                self._add_observation(
+                    code=self._local(f"clinical-score-{score_id}", name),
+                    subject_id=self.patient_id,
+                    encounter_id=self.encounter_id,
+                    issued=issued,
+                    value_quantity=value_quantity,
+                    value_string=value_string,
+                    category="survey",
+                    note=" ".join(part for part in note_parts if part),
+                )
+            )
+        return obs_ids
+
     def add_care_plan(
         self,
         intent: str,
@@ -332,7 +401,7 @@ class FHIRBundleBuilder:
         if not text:
             return None
 
-        made = created or datetime.utcnow()
+        made = created or datetime.now(timezone.utc)
         plan_id = str(uuid.uuid4())
         plan: Dict[str, Any] = {
             "resourceType": "CarePlan",
@@ -376,7 +445,7 @@ class FHIRBundleBuilder:
     ) -> str:
         """Create DiagnosticReport from modality result."""
         report_id = str(uuid.uuid4())
-        issued = issued or datetime.utcnow()
+        issued = issued or datetime.now(timezone.utc)
 
         # Modality-specific coding
         modality_codes = {
@@ -464,7 +533,7 @@ class FHIRBundleBuilder:
         issued: Optional[datetime] = None
     ) -> List[str]:
         """Create individual Observation resources for each finding."""
-        issued = issued or datetime.utcnow()
+        issued = issued or datetime.now(timezone.utc)
         obs_ids = []
 
         if modality == "breath":
@@ -498,6 +567,7 @@ class FHIRBundleBuilder:
         issued: datetime,
         value_quantity: Optional[Dict[str, Any]] = None,
         value_codeable: Optional[Dict[str, Any]] = None,
+        value_string: Optional[str] = None,
         category: str = "imaging",
         interpretation: Optional[Dict[str, str]] = None,
         note: Optional[str] = None,
@@ -527,6 +597,8 @@ class FHIRBundleBuilder:
             obs["valueQuantity"] = value_quantity
         if value_codeable is not None:
             obs["valueCodeableConcept"] = value_codeable
+        if value_string is not None:
+            obs["valueString"] = value_string
         if interpretation is not None:
             obs["interpretation"] = [{"coding": [interpretation]}]
         if method is not None:
@@ -1307,8 +1379,15 @@ class FHIRBundleBuilder:
             )
 
         elif modality == "fusion":
-            risk = r.get("fused_results", {}).get("risk_level", "Unknown")
+            risk = r.get("fused_results", {}).get("risk_level")
             expl = r.get("explanation", "")
+            if not risk:
+                # The shipped fusion head was never trained, so it produced
+                # no risk assessment. The summary must not invent one.
+                return (
+                    "Multimodal fusion: no finding. The fusion head was never "
+                    "trained, so it produced no risk assessment."
+                )
             return f"Multimodal fusion risk: {risk}. {expl}"
 
         elif modality == "ct_emphysema":
@@ -1522,7 +1601,7 @@ class FHIRBundleBuilder:
             "type": "collection",
             "id": str(uuid.uuid4()),
             "meta": {
-                "lastUpdated": datetime.utcnow().isoformat() + "Z"
+                "lastUpdated": datetime.now(timezone.utc).isoformat() + "Z"
             },
             "entry": self.entries
         }
@@ -1562,10 +1641,30 @@ class CDSHooksCardBuilder:
 
     @classmethod
     def from_fusion_result(cls, fusion_result: Dict[str, Any], patient_id: str) -> Dict[str, Any]:
-        """Create CDS Hooks response from fusion result."""
+        """Create CDS Hooks response from fusion result.
+
+        The shipped fusion head was never trained, so it produces no risk
+        level.  Without one there is nothing to alert on and nothing to
+        order: the card says that the fusion head has no answer instead of
+        raising an alert that no measurement supports.
+        """
         r = fusion_result.get("results", {}) if "results" in fusion_result else fusion_result
-        risk = r.get("fused_results", {}).get("risk_level", "Unknown")
+        risk = r.get("fused_results", {}).get("risk_level")
         explanation = r.get("explanation", "")
+
+        if not risk:
+            return {
+                "cards": [cls.create_card(
+                    summary="Multimodal Fusion: no finding",
+                    detail=(
+                        explanation
+                        or "The fusion head was never trained, so it produced "
+                        "no risk assessment. Read the individual modalities."
+                    ),
+                    indicator="info",
+                    suggestions=[],
+                )],
+            }
 
         # Determine indicator
         indicator_map = {
@@ -1664,7 +1763,8 @@ def export_fhir_from_stethos(
     fusion_result: Optional[Dict[str, Any]] = None,
     patient_context: Optional[Dict[str, Any]] = None,
     output_path: Optional[str] = None,
-    care_plan: Optional[Dict[str, Any]] = None
+    care_plan: Optional[Dict[str, Any]] = None,
+    clinical_scores: Optional[List[Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
     """
     Export Stethos results as FHIR Bundle + CDS Hooks cards.
@@ -1684,7 +1784,7 @@ def export_fhir_from_stethos(
     """
     builder = FHIRBundleBuilder(patient_id)
 
-    issued = datetime.utcnow()
+    issued = datetime.now(timezone.utc)
 
     # Nothing that failed is written down. A run that produced no result
     # produces no bundle: a bundle that holds a patient and nothing else
@@ -1694,7 +1794,7 @@ def export_fhir_from_stethos(
         for modality, result in modality_results.items()
         if result.get("success")
     }
-    if not successful and not (fusion_result and fusion_result.get("success")):
+    if not successful and not (fusion_result and fusion_result.get("success")) and not clinical_scores:
         return {
             "bundle": builder.build_bundle(),
             "cds_hooks": CDSHooksCardBuilder.from_fusion_result(fusion_result or {}, patient_id),
@@ -1716,6 +1816,10 @@ def export_fhir_from_stethos(
             status=str(care_plan.get("status") or "active"),
             created=issued,
         )
+
+    # The clinical scores are derived values. They are carried after the
+    # patient and the plan, and each one names its rule.
+    builder.add_clinical_scores(clinical_scores or [], issued=issued)
 
     # Add modality diagnostic reports and observations
     for modality, result in successful.items():

@@ -8,6 +8,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel
 from typing import Dict, Any, Optional, List
 import asyncio
+import os
 import sys
 import uvicorn
 import logging
@@ -15,6 +16,9 @@ from pathlib import Path
 import tempfile
 import shutil
 import json
+import hashlib
+import uuid
+from datetime import datetime, timezone
 
 # Import plugins
 from plugins.base import registry, InferenceInput, InferenceOutput, FusionInput, FusionOutput
@@ -37,6 +41,8 @@ from plugins.adherence.plugin import register_adherence_plugin
 from plugins.prognostication.plugin import register_prognostication_plugin
 from plugins.classical_cv.plugin import register_classical_cv_plugin
 from api.database import get_database
+from clinical import compute as compute_clinical_score
+from clinical import registry as clinical_score_registry
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -407,6 +413,52 @@ class CarePlanRequest(BaseModel):
     study_id: Optional[str] = None
     encounter_id: Optional[str] = None
 
+
+class VisitNoteRequest(BaseModel):
+    """The visit note of a patient, as the clinician wrote it.
+
+    The note is the clinician's own text. The app stores it as it is
+    and prints it; it never drafts, completes or paraphrases one.
+    """
+
+    #: The identifier of the note. A note that is written again keeps
+    #: its identifier, so that the export carries one note and not two.
+    id: Optional[str] = None
+    #: The text of the note. It has to be there: a note without a text
+    #: is not a note.
+    body: str
+    #: A title for the note - what the visit was.
+    title: Optional[str] = None
+    #: Who wrote it.
+    author: Optional[str] = None
+    #: The moment it was signed. A note that is not signed is a draft,
+    #: and the record says so.
+    signed_at: Optional[str] = None
+    study_id: Optional[str] = None
+    encounter_id: Optional[str] = None
+
+
+class ClinicalScoreComputeRequest(BaseModel):
+    """The inputs of one score, as the form in the app collected them."""
+
+    inputs: Dict[str, Any]
+
+
+class ClinicalScoreSaveRequest(BaseModel):
+    """A score the clinician asked to keep in the record.
+
+    The result is computed by the sidecar from ``inputs``; the caller
+    cannot send a result of its own, so the record can never hold a
+    number that the published rule did not produce.
+    """
+
+    score_id: str
+    inputs: Dict[str, Any]
+    study_id: Optional[str] = None
+    author: Optional[str] = None
+    id: Optional[str] = None
+
+
 # Health check
 @app.get("/health")
 async def health_check():
@@ -614,6 +666,31 @@ async def list_models():
     }
 
 # Single modality inference
+def _with_demographics(options: Dict[str, Any], patient_id: Optional[str]) -> Dict[str, Any]:
+    """Add the demographics of the patient to the options of a request.
+
+    The reference equations of the pulmonary function report need the
+    age, the sex and the height of the patient. The record store holds
+    them; the request does not have to carry them, because a caller
+    that got them wrong would quietly compute the wrong reference
+    value.
+
+    The options that came with the request are never overwritten: a
+    caller may send a different ethnicity on purpose, and the
+    ethnicity is not in the patient record.
+    """
+    enriched = dict(options or {})
+    if patient_id and "patient_demographics" not in enriched:
+        patient = get_database().get_patient(patient_id)
+        if patient:
+            enriched["patient_demographics"] = {
+                "age": patient.get("age"),
+                "sex": patient.get("sex"),
+                "height_cm": patient.get("height_cm"),
+            }
+    return enriched
+
+
 @app.post("/inference", response_model=Dict[str, Any])
 async def run_inference(request: InferenceRequest):
     plugin = registry.get(request.modality)
@@ -629,12 +706,12 @@ async def run_inference(request: InferenceRequest):
         modality=request.modality,
         data_path=request.input_path,
         data=request.data,
-        options=request.options,
+        options=_with_demographics(request.options, request.patient_id),
         patient_id=request.patient_id,
         study_id=request.study_id,
     )
     output = plugin.run_inference(input_data)
-    return output.dict()
+    return output.model_dump()
 
 # File upload + inference
 @app.post("/inference/upload")
@@ -664,12 +741,12 @@ async def run_inference_upload(
         input_data = InferenceInput(
             modality=modality,
             data_path=tmp_path,
-            options=options_dict,
+            options=_with_demographics(options_dict, patient_id),
             patient_id=patient_id,
             study_id=study_id
         )
         output = plugin.run_inference(input_data)
-        return output.dict()
+        return output.model_dump()
     finally:
         Path(tmp_path).unlink(missing_ok=True)
 
@@ -700,7 +777,7 @@ async def run_fusion(request: FusionRequest):
     )
 
     output = fusion_plugin.run_fusion(fusion_input)
-    return output.dict()
+    return output.model_dump()
 
 # Export report
 @app.post("/export")
@@ -789,6 +866,9 @@ class FHIRExportRequest(BaseModel):
     #: sidecar: the caller sends the plan it has, and when the caller
     #: sends none, the plan of the record store is used.
     care_plan: Optional[Dict[str, Any]] = None
+    #: The clinical scores of the record. They are derived values; the
+    #: bundle carries them with the citation of their rule.
+    clinical_scores: Optional[List[Dict[str, Any]]] = None
 
 
 @app.post("/export/fhir")
@@ -817,6 +897,15 @@ async def export_fhir(request: FHIRExportRequest):
             except Exception:
                 plan = None
 
+        # The scores come from the record when the caller sends none.
+        # A patient without a score gets a bundle without a score.
+        scores = request.clinical_scores
+        if scores is None:
+            try:
+                scores = get_database().list_clinical_scores(request.patient_id)
+            except Exception:
+                scores = []
+
         result = export_fhir_from_stethos(
             request.patient_id,
             request.modality_results,
@@ -824,6 +913,7 @@ async def export_fhir(request: FHIRExportRequest):
             context,
             request.output_path,
             care_plan=plan,
+            clinical_scores=scores,
         )
         return result
     except Exception as e:
@@ -873,6 +963,8 @@ async def get_patient(patient_id: str):
         "observations": database.list_observations(patient_id),
         "reports": database.list_reports(patient_id),
         "care_plans": database.list_care_plans(patient_id),
+        "clinical_scores": database.list_clinical_scores(patient_id),
+        "visit_notes": database.list_visit_notes(patient_id),
     }
 
 
@@ -936,6 +1028,8 @@ async def patient_timeline(patient_id: str):
         "observations": database.list_observations(patient_id),
         "reports": database.list_reports(patient_id),
         "care_plans": database.list_care_plans(patient_id),
+        "clinical_scores": database.list_clinical_scores(patient_id),
+        "visit_notes": database.list_visit_notes(patient_id),
     }
 
 
@@ -959,6 +1053,285 @@ async def save_patient_care_plan(patient_id: str, request: CarePlanRequest):
         raise HTTPException(status_code=400, detail=str(exc))
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc))
+
+
+# ---------------------------------------------------------------------------
+# Visit notes
+#
+# A visit note is **written by the clinician**. The app does not draft
+# it, does not rewrite it and does not offer to complete it: a note that
+# the machine wrote is a note nobody wrote. The app stores the text as
+# it was typed and prints it as a document.
+# ---------------------------------------------------------------------------
+
+
+@app.get("/patients/{patient_id}/visit-notes")
+async def list_patient_visit_notes(patient_id: str):
+    """The visit notes of a patient, newest first."""
+    return {"visit_notes": get_database().list_visit_notes(patient_id)}
+
+
+@app.post("/patients/{patient_id}/visit-notes")
+async def save_patient_visit_note(patient_id: str, request: VisitNoteRequest):
+    """Write the visit note of a patient into the record."""
+    payload = request.model_dump()
+    payload["patient_id"] = patient_id
+    try:
+        return {"visit_note": get_database().upsert_visit_note(payload)}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+
+
+@app.post("/patients/{patient_id}/export/visit-note")
+async def export_patient_visit_note(patient_id: str):
+    """The visit note of the patient as a printable PDF.
+
+    The document carries the note as the clinician wrote it, and under
+    it the measurements of the record as the context they were written
+    in - in two separate blocks, so a reader can tell what the
+    clinician said from what a device measured.
+
+    A POST, because the request writes a file and an audit row.
+    """
+    from plugins.patient_export import export_visit_note_pdf
+
+    database = get_database()
+    patient = database.get_patient(patient_id)
+    if patient is None:
+        raise HTTPException(status_code=404, detail=f"no patient {patient_id}")
+    note = database.latest_visit_note(patient_id)
+    if note is None:
+        raise HTTPException(
+            status_code=404,
+            detail=f"patient {patient_id} has no visit note",
+        )
+    path = _export_directory() / _export_name(patient_id, "visit-note.pdf")
+    export_visit_note_pdf(
+        patient,
+        note,
+        database.list_observations(patient_id),
+        database.list_clinical_scores(patient_id),
+        str(path),
+    )
+    _remember_export(patient_id, "visit-note", str(path))
+    return FileResponse(
+        str(path), media_type="application/pdf", filename=path.name
+    )
+
+
+# ---------------------------------------------------------------------------
+# Clinical scores
+# ---------------------------------------------------------------------------
+
+
+@app.get("/clinical/scores")
+async def clinical_scores():
+    """Every score the workstation can compute, with its form.
+
+    The front end draws the form from this answer, so the inputs of a
+    score exist in one place: the rule in ``python/clinical``. A score
+    that moved its cut-off would move its form with it.
+    """
+    return {"scores": clinical_score_registry()}
+
+
+@app.post("/clinical/scores/{score_id}")
+async def compute_score(score_id: str, request: ClinicalScoreComputeRequest):
+    """Compute one score from the inputs. Nothing is stored here."""
+    try:
+        return {"result": compute_clinical_score(score_id, request.inputs)}
+    except KeyError:
+        raise HTTPException(status_code=404, detail=f"no score {score_id}")
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.get("/patients/{patient_id}/clinical-scores")
+async def list_patient_clinical_scores(patient_id: str):
+    """The scores that were computed for a patient, newest first."""
+    return {"clinical_scores": get_database().list_clinical_scores(patient_id)}
+
+
+@app.post("/patients/{patient_id}/clinical-scores")
+async def save_patient_clinical_score(
+    patient_id: str, request: ClinicalScoreSaveRequest
+):
+    """Compute a score and keep it in the record.
+
+    The result is always computed here, from the inputs the caller sent.
+    A caller cannot write a score value of its own: a number in the
+    record that the published rule did not produce would be worse than
+    no number.
+    """
+    try:
+        result = compute_clinical_score(request.score_id, request.inputs)
+    except KeyError:
+        raise HTTPException(status_code=404, detail=f"no score {request.score_id}")
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+    try:
+        record = get_database().add_clinical_score(
+            {
+                "id": request.id,
+                "patient_id": patient_id,
+                "study_id": request.study_id,
+                "score_id": request.score_id,
+                "name": result["name"],
+                "inputs": request.inputs,
+                "result": result,
+                "author": request.author,
+            }
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+    return {"clinical_score": record, "result": result}
+
+
+@app.delete("/patients/{patient_id}/clinical-scores/{record_id}")
+async def delete_patient_clinical_score(patient_id: str, record_id: str):
+    """Remove one stored score. The audit trail keeps the fact."""
+    database = get_database()
+    record = database.get_clinical_score(record_id)
+    if record is None or record.get("patient_id") != patient_id:
+        raise HTTPException(status_code=404, detail=f"no score {record_id}")
+    removed = database.delete_clinical_score(record_id)
+    if not removed:
+        raise HTTPException(status_code=404, detail=f"no score {record_id}")
+    return {"deleted": record_id}
+
+
+# ---------------------------------------------------------------------------
+# The exports of a whole patient
+# ---------------------------------------------------------------------------
+
+
+def _export_directory() -> Path:
+    directory = get_database().path.parent / "exports"
+    directory.mkdir(parents=True, exist_ok=True)
+    return directory
+
+
+def _export_name(patient_id: str, extension: str) -> str:
+    """A name for the file of an export.
+
+    The name carries the patient, the time and a short random token.
+
+    The token is not decoration. The time alone has a resolution of a
+    second, so two exports made within the same second would write over
+    each other - and the audit trail would then describe a file whose
+    content had changed underneath it, because the hash was taken when
+    the first file was written.
+    """
+    safe = "".join(
+        character if character.isalnum() or character in ("-", "_", ".") else "-"
+        for character in patient_id
+    ).strip("-") or "patient"
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S-%f")
+    token = uuid.uuid4().hex[:8]
+    return f"stethos-{safe}-record-{stamp}-{token}.{extension}"
+
+
+def _patient_records(patient_id: str):
+    """The six lists every patient export is built from."""
+    database = get_database()
+    patient = database.get_patient(patient_id)
+    if patient is None:
+        raise HTTPException(status_code=404, detail=f"no patient {patient_id}")
+    return (
+        patient,
+        database.list_studies(patient_id),
+        database.list_observations(patient_id),
+        database.list_care_plans(patient_id),
+        database.list_clinical_scores(patient_id),
+        database.list_visit_notes(patient_id),
+    )
+
+
+def _remember_export(patient_id: str, kind: str, path: str) -> None:
+    """Write down that a file was exported, with its hash.
+
+    The file is on the disk of the machine; the report table is the
+    audit trail of what left the record store and when.
+    """
+    digest = hashlib.sha256(Path(path).read_bytes()).hexdigest()
+    get_database().add_report(
+        {
+            "patient_id": patient_id,
+            "kind": kind,
+            "path": str(path),
+            "sha256": digest,
+        }
+    )
+
+
+@app.post("/patients/{patient_id}/export/csv")
+async def export_patient_csv(patient_id: str):
+    """Every measurement of the patient as a CSV file.
+
+    The verb is POST because the request has an effect: it writes a
+    file and it adds a row to the audit trail. A GET that writes is
+    something a page in the user's browser can ask for by itself - by
+    loading an image whose source is the address of the export - and
+    the sidecar would carry it out.
+    """
+    from plugins.patient_export import observations_csv
+
+    _, _, observations, _, _, _ = _patient_records(patient_id)
+    path = _export_directory() / _export_name(patient_id, "csv")
+    path.write_text(observations_csv(observations), encoding="utf-8-sig")
+    _remember_export(patient_id, "csv", str(path))
+    return FileResponse(
+        str(path),
+        media_type="text/csv; charset=utf-8",
+        filename=path.name,
+    )
+
+
+@app.post("/patients/{patient_id}/export/pdf")
+async def export_patient_pdf_endpoint(patient_id: str):
+    """The longitudinal record of the patient as one PDF.
+
+    A POST, because the request writes a file and an audit row.
+    """
+    from plugins.patient_export import export_patient_pdf
+
+    patient, studies, observations, care_plans, scores, notes = _patient_records(
+        patient_id
+    )
+    path = _export_directory() / _export_name(patient_id, "pdf")
+    export_patient_pdf(
+        patient, studies, observations, care_plans, scores, str(path), notes
+    )
+    _remember_export(patient_id, "longitudinal-pdf", str(path))
+    return FileResponse(
+        str(path), media_type="application/pdf", filename=path.name
+    )
+
+
+@app.post("/patients/{patient_id}/export/zip")
+async def export_patient_zip_endpoint(patient_id: str):
+    """The whole record as one ZIP: PDF, CSVs, JSON, FHIR and per-study reports.
+
+    A POST, because the request writes a file and an audit row.
+    """
+    from plugins.patient_export import export_patient_zip
+
+    patient, studies, observations, care_plans, scores, notes = _patient_records(
+        patient_id
+    )
+    path = _export_directory() / _export_name(patient_id, "zip")
+    export_patient_zip(
+        patient, studies, observations, care_plans, scores, str(path), notes
+    )
+    _remember_export(patient_id, "zip", str(path))
+    return FileResponse(
+        str(path), media_type="application/zip", filename=path.name
+    )
 
 
 @app.post("/studies")
@@ -1041,5 +1414,21 @@ async def streaming_status():
     }
 
 
+def _serve_port() -> int:
+    """The port the sidecar listens on.
+
+    8765 is the port the app and the sidecar agree on. It can be moved
+    with ``--port`` or with ``STETHOS_PORT``, which the smoke test needs:
+    a machine that already runs something on 8765 would otherwise make
+    the test fail for a reason that has nothing to do with the build.
+    """
+    for argument in sys.argv[1:]:
+        if argument.startswith("--port="):
+            return int(argument.split("=", 1)[1])
+        if argument == "--port" and sys.argv.index(argument) + 1 < len(sys.argv):
+            return int(sys.argv[sys.argv.index(argument) + 1])
+    return int(os.environ.get("STETHOS_PORT", "8765"))
+
+
 if __name__ == "__main__":
-    uvicorn.run(app, host="127.0.0.1", port=8765, log_level="info")
+    uvicorn.run(app, host="127.0.0.1", port=_serve_port(), log_level="info")

@@ -115,7 +115,7 @@ def _config_to_text(config: Any) -> str:
             pass
     if hasattr(config, "dict"):
         try:
-            return json.dumps(config.dict(), sort_keys=True, default=str)
+            return json.dumps(config.model_dump(), sort_keys=True, default=str)
         except Exception:  # pragma: no cover - defensive
             pass
     if hasattr(config, "__dict__"):
