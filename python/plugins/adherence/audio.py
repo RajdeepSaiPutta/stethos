@@ -22,11 +22,12 @@ Two representations are produced from a recording:
 
 from __future__ import annotations
 
-import wave
 from pathlib import Path
 from typing import Tuple
 
 import numpy as np
+
+from plugins.audio_io import read_wav
 
 __all__ = [
     "SAMPLE_RATE",
@@ -55,25 +56,15 @@ ENVELOPE_SMOOTH_SECONDS = 0.05
 
 
 def load_audio(path: str | Path) -> Tuple[np.ndarray, int]:
-    """Read a WAV file as mono float32 and return ``(samples, sample_rate)``."""
+    """Read a WAV file as mono float32 and return ``(samples, sample_rate)``.
+
+    The decoding lives in :mod:`plugins.audio_io`, so that a 32-bit
+    float recording - which Python's ``wave`` module refuses with
+    *"unknown format: 3"* - is read like any other.
+    """
     path = Path(path)
     if path.suffix.lower() == ".wav":
-        with wave.open(str(path), "rb") as handle:
-            channels = handle.getnchannels()
-            width = handle.getsampwidth()
-            rate = handle.getframerate()
-            raw = handle.readframes(handle.getnframes())
-        if width == 2:
-            data = np.frombuffer(raw, dtype="<i2").astype(np.float32) / 32768.0
-        elif width == 1:
-            data = np.frombuffer(raw, dtype=np.uint8).astype(np.float32) / 128.0 - 1.0
-        elif width == 4:
-            data = np.frombuffer(raw, dtype="<i4").astype(np.float32) / 2147483648.0
-        else:
-            raise ValueError(f"unsupported WAV sample width: {width} bytes")
-        if channels > 1:
-            data = data.reshape(-1, channels).mean(axis=1)
-        return data.astype(np.float32), int(rate)
+        return read_wav(path)
     raise ValueError(f"unsupported audio format: {path.suffix}")
 
 

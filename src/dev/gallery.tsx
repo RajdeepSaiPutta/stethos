@@ -13,12 +13,15 @@
 // of the sidecar renders. `?path=/path/to/night.edf` sends the file to
 // the local sidecar and renders what it answers with the same panel - the
 // model, the checkpoint and the file are real, and only the fixture is
-// left out.
+// left out. `?real=fusion&breath=...&cxr=...&spirometry=...` does the same
+// for the fusion head: the three modalities are run on the files on disk
+// and the answer of the fusion endpoint is rendered by the real panel.
 
 import React from 'react'
 import { createRoot } from 'react-dom/client'
 import '../index.css'
 import { ClinicalResult } from '../components/ClinicalResults'
+import { FusionPanel } from '../components/FusionPanel'
 
 /**
  * A night of sleep, as the model would answer it.
@@ -159,6 +162,34 @@ const FIXTURES: Record<string, any> = {
       clinical_note: 'Peak flow is an audio-derived estimate; the gain factor has to match the microphone.',
     },
   },
+  /**
+   * The same workstation with an **uncalibrated** recording.
+   *
+   * The absolute flow depends on the gain of the recording device, so the
+   * sidecar does not report it here: the panel has to show an em dash and
+   * the reason, and the relative strength of each inhalation - which is
+   * free of the gain - has to be shown instead.
+   */
+  adherence_uncalibrated: {
+    success: true,
+    inference_time_ms: 498,
+    results: {
+      adherence_status: 'moderate',
+      doses_detected: 8,
+      doses_taken: 5,
+      calibrated: false,
+      techniques: [
+        { envelope_peak_relative: 1.0 },
+        { envelope_peak_relative: 0.72 },
+        { envelope_peak_relative: 0.55 },
+      ],
+      event_counts: { activation: 9, inhalation: 6, exhalation: 5 },
+      warnings: [
+        'The recording is not calibrated: the peak flow estimate and the technique band are not reported, because they depend on the gain of the recording device.',
+      ],
+      clinical_note: 'Peak flow is an audio-derived estimate; the gain factor has to match the microphone.',
+    },
+  },
   prognostication: {
     success: true,
     inference_time_ms: 1340,
@@ -189,6 +220,60 @@ const FIXTURES: Record<string, any> = {
       clinical_note: 'Rule-based measurement — Fleischner size criteria applied to connected components.',
     },
   },
+}
+
+/**
+ * The three modalities the fusion graph reads.
+ *
+ * They are the inputs of the head - the panel lists them so that the
+ * reader can see what the graph was given. The head itself reports no
+ * finding, so nothing in these answers is turned into a risk level.
+ */
+const FUSION_INPUTS = {
+  breath: {
+    success: true,
+    inference_time_ms: 640,
+    results: {
+      prediction: 'wheeze',
+      probabilities: { normal: 0.11, crackle: 0.09, wheeze: 0.68, both: 0.12 },
+    },
+  },
+  cxr: {
+    success: true,
+    inference_time_ms: 1820,
+    results: {
+      positive_findings: ['Cardiomegaly'],
+      measurements: { cardiothoracic_ratio: 0.54 },
+    },
+  },
+  spirometry: {
+    success: true,
+    inference_time_ms: 310,
+    results: {
+      pattern: 'Obstructive',
+      gold_stage: 'GOLD 2',
+    },
+  },
+}
+
+/**
+ * The answer of the fusion head of this build.
+ *
+ * The head was **never trained**: it carries the initial weights of its
+ * architecture, so the sidecar runs the graph and reports **no finding**.
+ * The panel has to say exactly that - and to print no risk level, no
+ * probability and no contribution.
+ */
+const FUSION_WITHOUT_A_FINDING = {
+  success: true,
+  available: false,
+  reason:
+    'The fusion head shipped with Stethos was never trained: it carries the initial weights of its architecture, so its risk level, its probabilities and its per-modality contributions carry no information about the patient. The sidecar runs the graph so that the workstation path stays exercised, but it reports no finding. Use the individual modalities for the assessment.',
+  fused_results: {},
+  modality_contributions: {},
+  confidence: 0,
+  explanation:
+    'No fusion finding: the multimodal head was never trained, so it cannot assess risk. The individual modalities stand on their own - read them rather than this panel.',
 }
 
 /**
@@ -230,9 +315,90 @@ function RealResult({ path }: { path: string }) {
   return <ClinicalResult modality="sleep_staging" result={result} />
 }
 
+/**
+ * The **real** fusion answer of the sidecar, rendered by the real panel.
+ *
+ * `?real=fusion&breath=<path>&cxr=<path>&spirometry=<path>` runs the
+ * sidecar over the files on disk, sends the three answers to the fusion
+ * endpoint and renders what comes back. Nothing here is a fixture: the
+ * models, the checkpoints and the files are real, and so is the answer.
+ *
+ * It is a development aid: the browser preview cannot drop a real path
+ * into the app, because a browser file carries no path.
+ */
+function RealFusion({
+  paths,
+}: {
+  paths: Record<string, string>
+}) {
+  const [state, setState] = React.useState<{
+    results?: Record<string, any>
+    fusion?: any
+    error?: string
+  }>({})
+
+  React.useEffect(() => {
+    let cancelled = false
+    const run = async () => {
+      try {
+        const results: Record<string, any> = {}
+        for (const [modality, path] of Object.entries(paths)) {
+          const response = await fetch('http://127.0.0.1:8765/inference', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ modality, input_path: path }),
+          })
+          const body = await response.json()
+          if (!body.success) throw new Error(`${modality}: ${body.error}`)
+          results[modality] = body
+        }
+        const response = await fetch('http://127.0.0.1:8765/fusion', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            modalities: results,
+            patient_context: null,
+            fusion_options: {},
+          }),
+        })
+        const fusion = await response.json()
+        if (cancelled) return
+        setState({ results, fusion })
+      } catch (err) {
+        if (!cancelled) setState({ error: String(err) })
+      }
+    }
+    void run()
+    return () => {
+      cancelled = true
+    }
+  }, [JSON.stringify(paths)])
+
+  if (state.error) return <p className="text-[12px] text-[var(--bad)]">{state.error}</p>
+  if (!state.fusion) return <p className="text-[12px] text-[var(--text-faint)]">running the models…</p>
+  return (
+    <FusionPanel
+      results={state.results ?? {}}
+      fusionResult={state.fusion}
+      patientContext={null}
+      onRunFusion={() => {}}
+      isProcessing={false}
+    />
+  )
+}
+
 function Gallery() {
   const params = new URLSearchParams(window.location.search)
   const realPath = params.get('path')
+  const realFusionPaths = ['breath', 'cxr', 'spirometry'].reduce<Record<string, string>>(
+    (acc, modality) => {
+      const path = params.get(modality)
+      if (path) acc[modality] = path
+      return acc
+    },
+    {},
+  )
+  const showRealFusion = params.get('real') === 'fusion' && Object.keys(realFusionPaths).length >= 2
 
   return (
     <div className="min-h-screen bg-[var(--bg)] text-[var(--text)] p-6 space-y-8">
@@ -243,6 +409,17 @@ function Gallery() {
           the layout, the empty states and the accessibility tree.
         </p>
       </header>
+
+      {showRealFusion && (
+        <section className="max-w-3xl">
+          <h2 className="text-[13px] font-medium text-white mb-2">
+            fusion — the real answer of the sidecar
+          </h2>
+          <div className="panel p-4">
+            <RealFusion paths={realFusionPaths} />
+          </div>
+        </section>
+      )}
 
       {realPath && (
         <section className="max-w-3xl">
@@ -255,14 +432,34 @@ function Gallery() {
         </section>
       )}
 
-      {Object.entries(FIXTURES).map(([modality, result]) => (
-        <section key={modality} className="max-w-3xl">
-          <h2 className="text-[13px] font-medium text-white mb-2">{modality}</h2>
-          <div className="panel p-4">
-            <ClinicalResult modality={modality} result={result} />
-          </div>
-        </section>
-      ))}
+      {Object.entries(FIXTURES).map(([key, result]) => {
+        // The key may carry a variant - "adherence_uncalibrated" - and the
+        // panel is chosen by the modality itself.
+        const modality = key.replace(/_uncalibrated$/, '')
+        return (
+          <section key={key} className="max-w-3xl">
+            <h2 className="text-[13px] font-medium text-white mb-2">{key}</h2>
+            <div className="panel p-4">
+              <ClinicalResult modality={modality} result={result} />
+            </div>
+          </section>
+        )
+      })}
+
+      <section className="max-w-3xl">
+        <h2 className="text-[13px] font-medium text-white mb-2">
+          fusion — the head that reports no finding
+        </h2>
+        <div className="panel p-4">
+          <FusionPanel
+            results={FUSION_INPUTS}
+            fusionResult={FUSION_WITHOUT_A_FINDING}
+            patientContext={null}
+            onRunFusion={() => {}}
+            isProcessing={false}
+          />
+        </div>
+      </section>
 
       <section className="max-w-3xl">
         <h2 className="text-[13px] font-medium text-white mb-2">empty state</h2>

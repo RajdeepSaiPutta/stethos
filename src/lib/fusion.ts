@@ -20,6 +20,33 @@ import type { FusionResult } from './types.ts'
 export const FUSION_UNAVAILABLE_TEXT = 'the fusion head was never trained'
 
 /**
+ * The modalities the fusion head reads.
+ *
+ * The graph takes the features of the breath sounds, the chest X-ray and
+ * the spirometry (and the clinical history, which the sidecar reads from
+ * the patient context, not from the panel). The other panels of the app
+ * are **not** inputs of the head, so they are not listed as one: a card
+ * with a title and nothing in it is noise, and it would suggest that the
+ * head had read something it never read.
+ */
+export const FUSION_INPUT_MODALITIES = ['breath', 'cxr', 'spirometry'] as const
+
+/**
+ * The inputs of the fusion graph that are actually there.
+ *
+ * A modality counts when its result succeeded - a failed run carries no
+ * features for the graph. The count is what the panel says is "complete",
+ * so it has to be the count of the **inputs** and not the count of every
+ * panel the app has.
+ */
+export function fusionInputModalities(
+  results: Record<string, any> | null | undefined,
+): string[] {
+  if (!results) return []
+  return FUSION_INPUT_MODALITIES.filter((mod) => results[mod]?.success === true)
+}
+
+/**
  * Is the fusion head able to answer at all?
  *
  * A failed request is not a finding either, so a failed request is not

@@ -1,5 +1,5 @@
 import { Layers, Loader2, AlertCircle } from 'lucide-react'
-import { fusionAvailable } from '../lib/fusion'
+import { fusionAvailable, fusionInputModalities } from '../lib/fusion'
 
 interface FusionPanelProps {
   results: Record<string, any>
@@ -17,7 +17,10 @@ const MOD_LABELS: Record<string, string> = {
 
 export function FusionPanel({ results, fusionResult, patientContext: _patientContext, onRunFusion, isProcessing }: FusionPanelProps) {
 
-  const successfulModalities = Object.entries(results).filter(([_, r]: any) => r?.success)
+  // Only the modalities the head actually reads. The rest of the app is
+  // not an input of the graph, and listing it would suggest that the head
+  // had read something it never read.
+  const successfulModalities = fusionInputModalities(results)
   const canRunFusion = successfulModalities.length >= 2
 
   const riskTone = (level?: string) =>
@@ -79,14 +82,17 @@ export function FusionPanel({ results, fusionResult, patientContext: _patientCon
           <Layers className="w-3.5 h-3.5" /> Run Fusion
         </button>
         <div className="mt-8 w-full panel">
-          {successfulModalities.map(([mod, r]: any, i) => (
-            <div key={mod} className="flex items-center justify-between px-3.5 py-2.5" style={i > 0 ? { borderTop: '1px solid var(--border-soft)' } : undefined}>
-              <span className="text-[12px] text-[var(--text-muted)]">{MOD_LABELS[mod] ?? mod}</span>
-              <span className="mono text-[11px] text-[var(--text)]">
-                {mod === 'breath' ? r.results?.prediction : mod === 'cxr' ? `${r.results?.positive_findings?.length || 0} findings` : r.results?.pattern}
-              </span>
-            </div>
-          ))}
+          {successfulModalities.map((mod, i) => {
+            const r = results[mod]
+            return (
+              <div key={mod} className="flex items-center justify-between px-3.5 py-2.5" style={i > 0 ? { borderTop: '1px solid var(--border-soft)' } : undefined}>
+                <span className="text-[12px] text-[var(--text-muted)]">{MOD_LABELS[mod] ?? mod}</span>
+                <span className="mono text-[11px] text-[var(--text)]">
+                  {mod === 'breath' ? r.results?.prediction : mod === 'cxr' ? `${r.results?.positive_findings?.length || 0} findings` : r.results?.pattern}
+                </span>
+              </div>
+            )
+          })}
         </div>
       </div>
     )
@@ -146,40 +152,48 @@ export function FusionPanel({ results, fusionResult, patientContext: _patientCon
             <h3 className="panel-title">Input Modality Details</h3>
           </div>
           <div className="p-3.5 grid grid-cols-1 md:grid-cols-3 gap-px" style={{ background: 'var(--border-soft)' }}>
-            {successfulModalities.map(([mod, r]: any) => (
-              <div key={mod} className="bg-[var(--panel)] p-3">
-                <h4 className="text-[11px] uppercase tracking-wider text-[var(--text-faint)] mb-2">{MOD_LABELS[mod] ?? mod}</h4>
-                <div className="text-[11.5px] text-[var(--text-muted)] space-y-1">
-                  {mod === 'breath' && r.results && (
-                    <>
-                      <p><span className="text-[var(--text-faint)]">prediction</span> <span className="mono text-[var(--text)]">{r.results.prediction}</span></p>
-                      <p><span className="text-[var(--text-faint)]">confidence</span> <span className="mono">{Math.round((r.results.probabilities?.[r.results.prediction] || 0) * 100)}%</span></p>
-                    </>
-                  )}
-                  {mod === 'cxr' && r.results && (
-                    <>
-                      <p><span className="text-[var(--text-faint)]">findings</span> <span>{r.results.positive_findings?.length || 0}</span></p>
-                      {r.results.measurements?.cardiothoracic_ratio && (
-                        <p><span className="text-[var(--text-faint)]">ctr</span> <span className="mono">{r.results.measurements.cardiothoracic_ratio.toFixed(2)}</span></p>
-                      )}
-                    </>
-                  )}
-                  {mod === 'spirometry' && r.results && (
-                    <>
-                      <p><span className="text-[var(--text-faint)]">pattern</span> <span>{r.results.pattern}</span></p>
-                      {r.results.gold_stage && <p><span className="text-[var(--text-faint)]">gold</span> <span className="mono">{r.results.gold_stage}</span></p>}
-                    </>
-                  )}
+            {successfulModalities.map((mod) => {
+              const r = results[mod]
+              return (
+                <div key={mod} className="bg-[var(--panel)] p-3">
+                  <h4 className="text-[11px] uppercase tracking-wider text-[var(--text-faint)] mb-2">{MOD_LABELS[mod] ?? mod}</h4>
+                  <div className="text-[11.5px] text-[var(--text-muted)] space-y-1">
+                    {mod === 'breath' && r.results && (
+                      <>
+                        <p><span className="text-[var(--text-faint)]">prediction</span> <span className="mono text-[var(--text)]">{r.results.prediction}</span></p>
+                        <p><span className="text-[var(--text-faint)]">confidence</span> <span className="mono">{Math.round((r.results.probabilities?.[r.results.prediction] || 0) * 100)}%</span></p>
+                      </>
+                    )}
+                    {mod === 'cxr' && r.results && (
+                      <>
+                        <p><span className="text-[var(--text-faint)]">findings</span> <span>{r.results.positive_findings?.length || 0}</span></p>
+                        {r.results.measurements?.cardiothoracic_ratio && (
+                          <p><span className="text-[var(--text-faint)]">ctr</span> <span className="mono">{r.results.measurements.cardiothoracic_ratio.toFixed(2)}</span></p>
+                        )}
+                      </>
+                    )}
+                    {mod === 'spirometry' && r.results && (
+                      <>
+                        <p><span className="text-[var(--text-faint)]">pattern</span> <span>{r.results.pattern}</span></p>
+                        {r.results.gold_stage && <p><span className="text-[var(--text-faint)]">gold</span> <span className="mono">{r.results.gold_stage}</span></p>}
+                      </>
+                    )}
+                  </div>
                 </div>
-              </div>
-            ))}
+              )
+            })}
           </div>
         </div>
 
         <div className="flex gap-2 justify-end">
-          <button onClick={onRunFusion} className="btn-secondary">
-            <Loader2 className="w-3.5 h-3.5" /> Re-run Fusion
-          </button>
+          {/* No "re-run" button here: the head was never trained, so a
+              second run reports exactly what the first one reported. A
+              button that offers an outcome that cannot arrive would be
+              asking the reader to keep pressing a button. */}
+          <p className="text-[11px] text-[var(--text-faint)] leading-relaxed text-right max-w-sm">
+            The head reports no finding on every run — there is nothing to retry.
+            Read the individual modalities instead.
+          </p>
         </div>
       </div>
     )
@@ -258,33 +272,36 @@ export function FusionPanel({ results, fusionResult, patientContext: _patientCon
           <h3 className="panel-title">Input Modality Details</h3>
         </div>
         <div className="p-3.5 grid grid-cols-1 md:grid-cols-3 gap-px" style={{ background: 'var(--border-soft)' }}>
-          {successfulModalities.map(([mod, r]: any) => (
-            <div key={mod} className="bg-[var(--panel)] p-3">
-              <h4 className="text-[11px] uppercase tracking-wider text-[var(--text-faint)] mb-2">{MOD_LABELS[mod] ?? mod}</h4>
-              <div className="text-[11.5px] text-[var(--text-muted)] space-y-1">
-                {mod === 'breath' && r.results && (
-                  <>
-                    <p><span className="text-[var(--text-faint)]">prediction</span> <span className="mono text-[var(--text)]">{r.results.prediction}</span></p>
-                    <p><span className="text-[var(--text-faint)]">confidence</span> <span className="mono">{Math.round((r.results.probabilities?.[r.results.prediction] || 0) * 100)}%</span></p>
-                  </>
-                )}
-                {mod === 'cxr' && r.results && (
-                  <>
-                    <p><span className="text-[var(--text-faint)]">findings</span> <span>{r.results.positive_findings?.length || 0}</span></p>
-                    {r.results.measurements?.cardiothoracic_ratio && (
-                      <p><span className="text-[var(--text-faint)]">ctr</span> <span className="mono">{r.results.measurements.cardiothoracic_ratio.toFixed(2)}</span></p>
-                    )}
-                  </>
-                )}
-                {mod === 'spirometry' && r.results && (
-                  <>
-                    <p><span className="text-[var(--text-faint)]">pattern</span> <span>{r.results.pattern}</span></p>
-                    {r.results.gold_stage && <p><span className="text-[var(--text-faint)]">gold</span> <span className="mono">{r.results.gold_stage}</span></p>}
-                  </>
-                )}
+          {successfulModalities.map((mod) => {
+            const r = results[mod]
+            return (
+              <div key={mod} className="bg-[var(--panel)] p-3">
+                <h4 className="text-[11px] uppercase tracking-wider text-[var(--text-faint)] mb-2">{MOD_LABELS[mod] ?? mod}</h4>
+                <div className="text-[11.5px] text-[var(--text-muted)] space-y-1">
+                  {mod === 'breath' && r.results && (
+                    <>
+                      <p><span className="text-[var(--text-faint)]">prediction</span> <span className="mono text-[var(--text)]">{r.results.prediction}</span></p>
+                      <p><span className="text-[var(--text-faint)]">confidence</span> <span className="mono">{Math.round((r.results.probabilities?.[r.results.prediction] || 0) * 100)}%</span></p>
+                    </>
+                  )}
+                  {mod === 'cxr' && r.results && (
+                    <>
+                      <p><span className="text-[var(--text-faint)]">findings</span> <span>{r.results.positive_findings?.length || 0}</span></p>
+                      {r.results.measurements?.cardiothoracic_ratio && (
+                        <p><span className="text-[var(--text-faint)]">ctr</span> <span className="mono">{r.results.measurements.cardiothoracic_ratio.toFixed(2)}</span></p>
+                      )}
+                    </>
+                  )}
+                  {mod === 'spirometry' && r.results && (
+                    <>
+                      <p><span className="text-[var(--text-faint)]">pattern</span> <span>{r.results.pattern}</span></p>
+                      {r.results.gold_stage && <p><span className="text-[var(--text-faint)]">gold</span> <span className="mono">{r.results.gold_stage}</span></p>}
+                    </>
+                  )}
+                </div>
               </div>
-            </div>
-          ))}
+            )
+          })}
         </div>
       </div>
 

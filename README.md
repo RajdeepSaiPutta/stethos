@@ -71,6 +71,34 @@ models did not agree, and all four are fixed:
 Sleep staging, CT quantification and the adherence **event** model were
 already in parity and were left alone.
 
+### The files the app ships, and the numbers it cannot measure
+
+The same walk through the **real** path — the sidecar, the files in
+`test-data/`, the panels — found three more things that were wrong:
+
+- the app shipped a **recording it could not read**.
+  `test-data/breath-high-risk.wav` is a 32-bit IEEE float WAV — what
+  `soundfile` writes by default, what Audacity writes when "32-bit
+  float" is chosen, what many recorders write — and Python's `wave`
+  module refuses it with *"unknown format: 3"*. The sidecar read PCM
+  and nothing else, so an ordinary recording was turned away with a
+  message that means nothing to the clinician who dropped it. The reader
+  now reads PCM (8, 16, 24 and 32 bits), IEEE float (32 and 64 bits) and
+  extensible WAV files, and says what it found when it cannot read one;
+- the spirometry file of **three patients** was answered with *"no
+  pulmonary function parameters found in this file"* — about a file that
+  is full of parameters. The workstation analyses the visits of one
+  patient, so it still refuses the file, but it now says how many
+  patients it holds;
+- the **cardiothoracic ratio was printed when it could not be measured**.
+  The ratio is the width of the heart over the width of the thorax, and
+  the thorax is the *two lungs together* — so on a radiograph where the
+  segmenter found only one lung, the ratio came out as **0.004**, a
+  number about nothing, printed as a measurement. The ratio is reported
+  only when both lungs were segmented; the area of a lung that was not
+  segmented is **absent**, not zero, and the answer carries the two
+  warnings that say why.
+
 ### Conducting a spirometry test in the app
 
 The spirometry workstation does not only read a report somebody typed in —

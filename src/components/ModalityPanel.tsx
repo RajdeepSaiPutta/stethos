@@ -317,6 +317,19 @@ export function ModalityPanel({ modality, icon: Icon, title, description, result
                 ))}
               </div>
             )}
+            {Array.isArray(r.warnings) && r.warnings.length > 0 && (
+              // A measurement that could not be taken is absent, and the
+              // reason is here - the panel never leaves a reader to
+              // wonder whether a missing number is zero.
+              <div className="space-y-1.5" role="alert">
+                <p className="section-title">warnings</p>
+                {r.warnings.map((warning: string, index: number) => (
+                  <p key={index} className="text-[11.5px]" style={{ color: 'var(--warn)' }}>
+                    {warning}
+                  </p>
+                ))}
+              </div>
+            )}
             {r.segmentation_overlay && r.xray_image && (
               <div className="relative aspect-square overflow-hidden" style={{ border: '1px solid var(--border)', borderRadius: 4, maxWidth: 420 }}>
                 <img src={r.xray_image} alt="Radiograph" className="w-full h-full object-cover" style={{ opacity: 0.7 }} />

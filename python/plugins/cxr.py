@@ -15,7 +15,7 @@ from __future__ import annotations
 import base64
 import logging
 from pathlib import Path
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 import cv2
 import numpy as np
@@ -172,31 +172,69 @@ class CXRPlugin(ModalityPlugin):
             "segmentation": _softmax(np.asarray(seg_logits, dtype=np.float64)[0], axis=0),
         }
 
-    def _compute_measurements(self, seg_mask: np.ndarray) -> Dict[str, float]:
-        """Compute cardiothoracic ratio and lung areas."""
-        h, w = seg_mask.shape
-        measurements = {}
+    def _compute_measurements(self, seg_mask: np.ndarray) -> Tuple[Dict[str, float], List[str]]:
+        """Compute the cardiothoracic ratio and the lung areas.
+
+        The cardiothoracic ratio is the width of the heart over the width
+        of the **thorax**, and the thorax is the two lungs together. So
+        the ratio is only computable when **both** lungs were
+        segmented: with one lung missing, the denominator is the width
+        of the other one alone and the "ratio" says nothing about the
+        patient. In that case the ratio is **absent** and the reason is
+        returned with the measurements - a number that cannot be
+        measured is not a zero.
+
+        The area of a lung that was not segmented is absent for the same
+        reason: "the right lung has an area of 0 pixels" is a statement
+        about the mask, not about the lung of the patient.
+        """
+        measurements: Dict[str, float] = {}
+        warnings: List[str] = []
 
         # Cardiothoracic ratio (CTR)
         heart_mask = (seg_mask == 3).astype(np.uint8)  # heart class
         left_lung = (seg_mask == 1).astype(np.uint8)
         right_lung = (seg_mask == 2).astype(np.uint8)
 
-        if heart_mask.sum() > 0:
+        left_area = float(left_lung.sum())
+        right_area = float(right_lung.sum())
+        heart_area = float(heart_mask.sum())
+
+        missing = []
+        if left_area <= 0:
+            missing.append("left")
+        if right_area <= 0:
+            missing.append("right")
+
+        if missing:
+            for side in missing:
+                warnings.append(
+                    f"the {side} lung was not segmented on this radiograph, so "
+                    "its area is not reported"
+                )
+
+        if heart_area > 0:
             heart_contours, _ = cv2.findContours(
                 heart_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE
             )
-            if heart_contours:
-                heart_cnt = max(heart_contours, key=cv2.contourArea)
-                heart_bbox = cv2.boundingRect(heart_cnt)
-                heart_width = heart_bbox[2]
-
             lung_contours, _ = cv2.findContours(
                 (left_lung | right_lung).astype(np.uint8),
                 cv2.RETR_EXTERNAL,
                 cv2.CHAIN_APPROX_SIMPLE,
             )
-            if lung_contours:
+
+            if missing and lung_contours:
+                # The thorax cannot be delineated without both lungs.
+                warnings.append(
+                    "the cardiothoracic ratio is not reported: the "
+                    f"{' and '.join(missing)} lung was not segmented, so the "
+                    "width of the thorax is not measurable"
+                )
+            elif heart_contours and lung_contours:
+                heart_cnt = max(heart_contours, key=cv2.contourArea)
+                heart_bbox = cv2.boundingRect(heart_cnt)
+                heart_width = heart_bbox[2]
+
                 lung_cnt = max(lung_contours, key=cv2.contourArea)
                 lung_bbox = cv2.boundingRect(lung_cnt)
                 lung_width = lung_bbox[2]
@@ -204,12 +242,15 @@ class CXRPlugin(ModalityPlugin):
                 if lung_width > 0:
                     measurements["cardiothoracic_ratio"] = heart_width / lung_width
 
-        # Lung areas
-        measurements["left_lung_area_px"] = float(left_lung.sum())
-        measurements["right_lung_area_px"] = float(right_lung.sum())
-        measurements["heart_area_px"] = float(heart_mask.sum())
+        # Lung areas - only the lungs that were segmented.
+        if left_area > 0:
+            measurements["left_lung_area_px"] = left_area
+        if right_area > 0:
+            measurements["right_lung_area_px"] = right_area
+        if heart_area > 0:
+            measurements["heart_area_px"] = heart_area
 
-        return measurements
+        return measurements, warnings
 
     def postprocess(self, raw_output: Dict[str, Any], options: Dict[str, Any]) -> InferenceOutput:
         cls_probs = raw_output["classification"]
@@ -225,7 +266,7 @@ class CXRPlugin(ModalityPlugin):
         ]
 
         # Measurements
-        measurements = self._compute_measurements(seg_mask)
+        measurements, warnings = self._compute_measurements(seg_mask)
 
         # Segmentation visualization (encode as base64 for frontend)
         seg_vis = self._create_segmentation_overlay(seg_mask)
@@ -260,6 +301,8 @@ class CXRPlugin(ModalityPlugin):
         }
         if xray_b64:
             results["xray_image"] = f"data:image/png;base64,{xray_b64}"
+        if warnings:
+            results["warnings"] = warnings
 
         return InferenceOutput(
             modality=self.metadata.name,

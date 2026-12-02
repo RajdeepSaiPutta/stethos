@@ -23,7 +23,7 @@ import { addStudy, basename, summarizeResult } from './lib/studies'
 import { extractProbabilities } from './lib/confidence'
 import * as sidecar from './lib/sidecar'
 import { spirometryValue } from './lib/format'
-import { fusionAvailable } from './lib/fusion'
+import { fusionAvailable, fusionInputModalities, FUSION_INPUT_MODALITIES } from './lib/fusion'
 import type { FusionResult } from './lib/types'
 
 interface ModalityResult {
@@ -102,10 +102,12 @@ const CLINICAL_MODALITIES = [
   { id: 'classical_cv', label: 'CT Measurements', icon: Ruler, hint: 'nii · npy' },
 ] as const
 
-// The three modalities the fusion head was trained on. The clinical
-// workstations are deliberately outside of it — mixing a CT volume into a
-// breath/x-ray/spirometry fusion would be a number without a model behind it.
-const FUSION_MODALITIES = ['breath', 'cxr', 'spirometry'] as const
+// The three modalities the fusion head reads. The clinical workstations
+// are deliberately outside of it — mixing a CT volume into a
+// breath/x-ray/spirometry fusion would be a number without a model behind
+// it. The list lives in `lib/fusion` so that the panel, the dashboard and
+// the trigger below cannot drift apart.
+const FUSION_MODALITIES = FUSION_INPUT_MODALITIES
 
 // every view except the three modality workspaces
 const OTHER_VIEWS: { id: View; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
@@ -1170,7 +1172,11 @@ function SessionView({
   onQuickUpload: (mod: string) => void
   onOpenView: (v: View) => void
 }) {
-  const completedCount = Object.values(modalityResults).filter(r => r.success).length
+  // The fusion graph reads the breath sounds, the chest X-ray and the
+  // spirometry. The counter is about **those** three - a CT scan or a
+  // night of sleep is not an input of the head, so counting them here
+  // would tell the reader that the fusion view is ready when it is not.
+  const completedCount = fusionInputModalities(modalityResults).length
   const hasFusion = fusionResult?.success
   const loadedCount = Object.values(modelsLoaded).filter(Boolean).length
 

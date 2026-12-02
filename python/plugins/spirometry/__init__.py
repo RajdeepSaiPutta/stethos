@@ -174,6 +174,24 @@ def _softmax(x: np.ndarray) -> np.ndarray:
     return exponentials / exponentials.sum()
 
 
+def _patients_in(data: Dict[str, Any]) -> int:
+    """How many patients does this mapping hold?
+
+    The shape of the training corpus is a mapping of a patient id to a
+    record with a ``visits`` list. A file of one patient is a mapping of
+    the fields of one visit.
+    """
+    if not data:
+        return 0
+    values = list(data.values())
+    if all(
+        isinstance(value, dict) and isinstance(value.get("visits"), list)
+        for value in values
+    ):
+        return len(values)
+    return 0
+
+
 class SpirometryPlugin(ModalityPlugin):
     """Spirometry analysis: pattern classification, GOLD staging."""
 
@@ -238,12 +256,28 @@ class SpirometryPlugin(ModalityPlugin):
         self._scaler_std = None
 
     def _parse_input(self, path: str) -> List[Dict[str, float]]:
-        """Parse JSON or CSV spirometry data."""
+        """Parse JSON or CSV spirometry data.
+
+        A file holds the visits of **one** patient. A file that holds
+        several patients - the shape the training corpus has, and the
+        shape of the ``spirometry-high-risk.json`` of the test data - is
+        refused with a message that says what it found: the workstation
+        answers about one patient, and a finding about "somebody in this
+        file" would be a finding about nobody.
+        """
         path = Path(path)
         if path.suffix.lower() == ".json":
             with open(path) as f:
                 data = json.load(f)
             if isinstance(data, dict):
+                patients = _patients_in(data)
+                if patients:
+                    raise ValueError(
+                        f"this file holds {patients} patient"
+                        f"{'s' if patients != 1 else ''}, not one - the "
+                        "workstation analyses the visits of one patient at a "
+                        "time. Open the file of a single patient."
+                    )
                 data = [data]
             return data
         elif path.suffix.lower() == ".csv":

@@ -11,6 +11,8 @@ import {
   fusionSummary,
   fusionTone,
   fusionExplanation,
+  fusionInputModalities,
+  FUSION_INPUT_MODALITIES,
 } from './fusion.ts'
 import { summarizeResult } from './studies.ts'
 
@@ -86,4 +88,46 @@ test('a trained head would still be summarised the way it was', () => {
   const summary = fusionSummary(trained as any)
   assert.ok(summary.includes('Moderate risk'), summary)
   assert.ok(summary.includes('breath 60%'), summary)
+})
+
+// -- the inputs of the head ------------------------------------------------
+
+test('the head reads the breath sounds, the chest X-ray and the spirometry', () => {
+  // These three and nothing else: the graph takes their features.
+  assert.deepEqual([...FUSION_INPUT_MODALITIES], ['breath', 'cxr', 'spirometry'])
+})
+
+test('a modality that is not an input of the head is not counted as one', () => {
+  // A CT scan and a night of sleep are not features of the fusion graph.
+  // Counting them would tell the reader that the fusion view is ready
+  // when the head has nothing to read.
+  const inputs = fusionInputModalities({
+    ct_emphysema: { success: true },
+    sleep_staging: { success: true },
+  })
+  assert.deepEqual(inputs, [])
+})
+
+test('a failed modality is not an input of the head', () => {
+  const inputs = fusionInputModalities({
+    breath: { success: true },
+    cxr: { success: false, error: 'boom' },
+    spirometry: { success: true },
+  })
+  assert.deepEqual(inputs, ['breath', 'spirometry'])
+})
+
+test('the inputs are listed in the order the graph reads them', () => {
+  const inputs = fusionInputModalities({
+    spirometry: { success: true },
+    cxr: { success: true },
+    breath: { success: true },
+  })
+  assert.deepEqual(inputs, ['breath', 'cxr', 'spirometry'])
+})
+
+test('no results at all means no inputs', () => {
+  assert.deepEqual(fusionInputModalities(null), [])
+  assert.deepEqual(fusionInputModalities(undefined), [])
+  assert.deepEqual(fusionInputModalities({}), [])
 })
