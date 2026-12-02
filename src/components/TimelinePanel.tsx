@@ -6,6 +6,7 @@ import {
   timelineHasContent,
   seriesFor,
   type StoredCarePlan,
+  type StoredClinicalScore,
   type StoredObservation,
   type StoredStudy,
   type Timeline,
@@ -159,9 +160,45 @@ export function TimelinePanel({ patientId }: { patientId: string }) {
 
       <MeasurementTable observations={data.observations} />
 
+      <ClinicalScoreList scores={data.clinical_scores ?? []} />
+
       <CarePlanList plans={data.care_plans ?? []} />
 
       <StudyList studies={data.studies} />
+    </div>
+  )
+}
+
+/**
+ * The clinical scores of the patient.
+ *
+ * A score is **derived**, not measured: it is a published rule applied
+ * to the inputs of the patient. The card says so, and the inputs are
+ * printed with the number so that the reader can check the arithmetic.
+ */
+function ClinicalScoreList({ scores }: { scores: StoredClinicalScore[] }) {
+  if (scores.length === 0) return null
+  return (
+    <div className="panel p-3.5 space-y-2">
+      <p className="section-title">clinical scores</p>
+      {scores.map((record) => (
+        <div key={record.id} className="inset-well p-2.5 space-y-1">
+          <div className="flex flex-wrap items-baseline gap-2">
+            <p className="text-[12px] text-[var(--text)]">{record.name}</p>
+            <span className="badge mono">{record.result?.score_display ?? '—'}</span>
+            {record.result?.band && <span className="badge">{record.result.band}</span>}
+            <span className="mono text-[10px] text-[var(--text-faint)] ml-auto">
+              {(record.computed_at ?? '').slice(0, 10)}
+            </span>
+          </div>
+          <p className="text-[11px] text-[var(--text-muted)]">
+            {record.result?.detail ?? '—'}
+          </p>
+        </div>
+      ))}
+      <p className="text-[10.5px] text-[var(--text-faint)]">
+        derived from published rules — not measurements, and not treatment decisions.
+      </p>
     </div>
   )
 }

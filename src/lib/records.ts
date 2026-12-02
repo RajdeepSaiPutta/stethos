@@ -92,6 +92,28 @@ export interface Timeline {
   observations: StoredObservation[]
   reports: Array<Record<string, any>>
   care_plans?: StoredCarePlan[]
+  clinical_scores?: StoredClinicalScore[]
+}
+
+/**
+ * A clinical score that was computed and kept in the record.
+ *
+ * A score is **derived**, not measured: it is the output of a published
+ * rule applied to the inputs of the patient. The record keeps the
+ * inputs and the whole result, so the calculation can be checked later.
+ */
+export interface StoredClinicalScore {
+  id: string
+  patient_id: string
+  study_id?: string | null
+  score_id: string
+  name: string
+  inputs: Record<string, any>
+  result: Record<string, any>
+  score_value?: number | null
+  band?: string | null
+  computed_at?: string
+  author?: string | null
 }
 
 /**
@@ -107,7 +129,8 @@ export function timelineHasContent(timeline: Timeline | null | undefined): boole
   return (
     (timeline.studies?.length ?? 0) > 0 ||
     (timeline.observations?.length ?? 0) > 0 ||
-    (timeline.care_plans?.length ?? 0) > 0
+    (timeline.care_plans?.length ?? 0) > 0 ||
+    (timeline.clinical_scores?.length ?? 0) > 0
   )
 }
 
@@ -226,6 +249,163 @@ export async function saveCarePlan(
     plan,
   )
   return answer?.care_plan ?? null
+}
+
+/* ------------------------------------------------------------------------ */
+/* the visit note                                                            */
+/* ------------------------------------------------------------------------ */
+
+/** A visit note, as the clinician wrote it. */
+export interface StoredVisitNote {
+  id: string
+  patient_id: string
+  encounter_id?: string | null
+  study_id?: string | null
+  title?: string | null
+  body: string
+  author?: string | null
+  signed_at?: string | null
+  created_at?: string
+  updated_at?: string
+}
+
+/** The visit notes of a patient, newest first. */
+export async function listVisitNotes(patientId: string): Promise<StoredVisitNote[] | null> {
+  if (!patientId) return null
+  const answer = await request<{ visit_notes: StoredVisitNote[] }>(
+    'GET',
+    `/patients/${encodeURIComponent(patientId)}/visit-notes`,
+  )
+  return answer?.visit_notes ?? null
+}
+
+/**
+ * Write the visit note of a patient into the record.
+ *
+ * The note is **written by the clinician**. The app never fills this in
+ * from a model and never offers to complete it: a note that the machine
+ * drafted is a note nobody wrote, and it does not belong in the record
+ * of a patient.
+ */
+export async function saveVisitNote(
+  patientId: string,
+  note: {
+    body: string
+    title?: string | null
+    author?: string | null
+    signed_at?: string | null
+    study_id?: string | null
+    encounter_id?: string | null
+    id?: string | null
+  },
+): Promise<StoredVisitNote | null> {
+  if (!patientId) return null
+  const answer = await request<{ visit_note: StoredVisitNote }>(
+    'POST',
+    `/patients/${encodeURIComponent(patientId)}/visit-notes`,
+    note,
+  )
+  return answer?.visit_note ?? null
+}
+
+/* ------------------------------------------------------------------------ */
+/* the clinical scores                                                       */
+/* ------------------------------------------------------------------------ */
+
+/** One field of the form a score draws. */
+export interface ScoreField {
+  id: string
+  label: string
+  type: 'number' | 'bool' | 'choice'
+  unit?: string
+  help?: string
+  optional?: boolean
+  min?: number
+  max?: number
+  step?: number
+  options?: Array<{ value: string; label: string }>
+  default?: string | number
+}
+
+/** A score, as the sidecar describes it. The form is drawn from this. */
+export interface ScoreSpec {
+  id: string
+  name: string
+  category: string
+  summary: string
+  citation: string
+  inputs: ScoreField[]
+  max_score: number
+}
+
+/** The catalogue of every score the sidecar can compute. */
+export async function scoreCatalogue(): Promise<ScoreSpec[] | null> {
+  const answer = await request<{ scores: ScoreSpec[] }>('GET', '/clinical/scores')
+  return answer?.scores ?? null
+}
+
+/** Compute a score. Nothing is stored: the panel decides whether to keep it. */
+export async function computeClinicalScore(
+  scoreId: string,
+  inputs: Record<string, unknown>,
+): Promise<Record<string, any> | null> {
+  if (!scoreId) return null
+  const answer = await request<{ result: Record<string, any> }>(
+    'POST',
+    `/clinical/scores/${encodeURIComponent(scoreId)}`,
+    { inputs },
+  )
+  return answer?.result ?? null
+}
+
+/** The scores that were kept for a patient, newest first. */
+export async function listClinicalScores(
+  patientId: string,
+): Promise<StoredClinicalScore[] | null> {
+  if (!patientId) return null
+  const answer = await request<{ clinical_scores: StoredClinicalScore[] }>(
+    'GET',
+    `/patients/${encodeURIComponent(patientId)}/clinical-scores`,
+  )
+  return answer?.clinical_scores ?? null
+}
+
+/**
+ * Compute a score and keep it in the record.
+ *
+ * The caller sends the **inputs**; the sidecar computes the result. A
+ * result sent from here would be a number the published rule did not
+ * produce, and the endpoint ignores it on purpose.
+ */
+export async function saveClinicalScore(
+  patientId: string,
+  payload: {
+    score_id: string
+    inputs: Record<string, unknown>
+    study_id?: string | null
+    author?: string | null
+  },
+): Promise<StoredClinicalScore | null> {
+  if (!patientId) return null
+  const answer = await request<{ clinical_score: StoredClinicalScore }>(
+    'POST',
+    `/patients/${encodeURIComponent(patientId)}/clinical-scores`,
+    payload,
+  )
+  return answer?.clinical_score ?? null
+}
+
+/** Remove one stored score. The audit trail keeps the fact. */
+export async function deleteClinicalScore(
+  patientId: string,
+  recordId: string,
+): Promise<boolean> {
+  if (!patientId || !recordId) return false
+  const answer = await request<{ deleted: string }>(
+    'DELETE',
+    `/patients/${encodeURIComponent(patientId)}/clinical-scores/${encodeURIComponent(recordId)}`,
+  )
+  return !!answer?.deleted
 }
 
 /** Everything the store knows about a patient. */

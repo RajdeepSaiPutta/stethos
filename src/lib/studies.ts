@@ -2,6 +2,8 @@
 // network, matching the local-first identity of the app. capped so a long
 // testing session can't bloat the profile.
 
+import { fusionSummary } from './fusion.ts'
+
 export type StudyModality =
   | 'breath'
   | 'cxr'
@@ -31,6 +33,11 @@ const KEY = 'stethos.studies.v1'
 const CAP = 1000
 
 export function summarizeResult(modality: string, result: any): string {
+  // The fusion result is not nested under `results` - it is the answer of
+  // the /fusion endpoint itself.
+  if (modality === 'fusion') {
+    return fusionSummary(result)
+  }
   const r = result?.results
   if (!r) return '—'
   switch (modality) {
@@ -70,16 +77,11 @@ export function summarizeResult(modality: string, result: any): string {
         return `pi10 ${r.pi10?.toFixed(2) ?? '—'} mm · wall ${r.wall_thickness_mm?.toFixed(2) ?? '—'} mm`
       }
       return `rv/lv ${r.rv_lv_ratio?.toFixed(2) ?? '—'}${r.rv_overloaded ? ' · overloaded' : ''}`
-    case 'fusion': {
-      const risk = r.risk_level ?? r.fused_results?.risk_level ?? '—'
-      const contrib = result.modality_contributions
-        ? ' · ' +
-          Object.entries(result.modality_contributions)
-            .map(([m, v]) => `${m.replace('_', ' ')} ${Math.round((v as number) * 100)}%`)
-            .join(', ')
-        : ''
-      return `${risk} risk${contrib}`
-    }
+    case 'fusion':
+      // Handled above, before the `results` guard: the fusion answer is
+      // the endpoint's own shape. Kept here so that a reader finds every
+      // modality in the same switch.
+      return fusionSummary(result)
     default:
       return '—'
   }

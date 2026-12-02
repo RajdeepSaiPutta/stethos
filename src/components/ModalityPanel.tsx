@@ -22,6 +22,12 @@ import {
   estimatesForMeasured,
   hiddenEstimateCount,
 } from '../lib/spirometry/values'
+import {
+  referenceCitation,
+  referenceReason,
+  referenceRows as buildReferenceRows,
+  type ReferenceBlock,
+} from '../lib/spirometry/reference'
 
 interface ModalityPanelProps {
   modality: string
@@ -254,6 +260,12 @@ export function ModalityPanel({ modality, icon: Icon, title, description, result
     const hasMeasured = Object.keys(measuredValues).length > 0
     const hasPredicted = Object.keys(predictedValues).length > 0
 
+    // The reference values of the GLI-2012 equations.  They are only
+    // there when the record holds the age, the sex and the height of
+    // the patient; when they are not, the panel says why.
+    const reference = (r.reference_values ?? null) as ReferenceBlock | null
+    const referenceRows = buildReferenceRows(reference)
+
     switch (modality) {
       case 'breath':
         return (
@@ -411,6 +423,65 @@ export function ModalityPanel({ modality, icon: Icon, title, description, result
                   </p>
                 )}
               </section>
+            )}
+
+            {/* The reference values.
+             *
+             * They come from the published equations of the GLI-2012 and
+             * they say what a measurement means for the person it was
+             * made in.  They are not the estimate of the model, and
+             * they are only there when the record holds the age, the
+             * sex and the height of the patient - when they are not,
+             * the panel says why instead of showing a zero. */}
+            {referenceRows.length > 0 && (
+              <section aria-label="Reference values">
+                <h4 className="text-[10px] uppercase tracking-wider text-[var(--text-faint)] mb-1.5">
+                  reference values ({r.reference_values?.equations ?? 'GLI-2012'})
+                </h4>
+                <div
+                  className="grid grid-cols-1 sm:grid-cols-2 gap-px"
+                  style={{ background: 'var(--border-soft)', border: '1px solid var(--border-soft)' }}
+                >
+                  {referenceRows.map((row) => (
+                    <div key={row.name} className="bg-[var(--panel)] p-2.5">
+                      <p className="text-[9.5px] uppercase tracking-wider text-[var(--text-faint)]">
+                        {row.label}
+                        {row.below && (
+                          <span className="badge badge-warning ml-1.5">below LLN</span>
+                        )}
+                        {row.above && (
+                          <span className="badge badge-warning ml-1.5">above ULN</span>
+                        )}
+                      </p>
+                      <dl className="mono text-[11px] mt-1 grid grid-cols-2 gap-x-3 gap-y-0.5 m-0">
+                        <dt className="text-[var(--text-faint)]">measured</dt>
+                        <dd className="m-0 text-white">{row.measured}</dd>
+                        <dt className="text-[var(--text-faint)]">predicted</dt>
+                        <dd className="m-0 text-[var(--text-muted)]">{row.predicted}</dd>
+                        <dt className="text-[var(--text-faint)]">% predicted</dt>
+                        <dd className="m-0 text-[var(--text-muted)]">{row.percentPredicted}</dd>
+                        <dt className="text-[var(--text-faint)]">z-score</dt>
+                        <dd className="m-0 text-[var(--text-muted)]">{row.zScore}</dd>
+                        <dt className="text-[var(--text-faint)]">normal range</dt>
+                        <dd className="m-0 text-[var(--text-muted)]">
+                          {row.lowerLimit} – {row.upperLimit}
+                        </dd>
+                      </dl>
+                    </div>
+                  ))}
+                </div>
+                {referenceCitation(r.reference_values) && (
+                  <p className="mt-1.5 text-[9.5px] leading-relaxed text-[var(--text-faint)]">
+                    {referenceCitation(r.reference_values)}
+                  </p>
+                )}
+              </section>
+            )}
+
+            {referenceRows.length === 0 && referenceReason(r.reference_values) && (
+              <p className="text-[10.5px] text-[var(--text-faint)]">
+                No reference values: {referenceReason(r.reference_values)}.
+              </p>
             )}
 
             <div className="p-3 inset-well">

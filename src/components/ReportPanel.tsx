@@ -1,7 +1,21 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Download, Info, AlertCircle, CheckCircle, ClipboardList } from 'lucide-react'
+import { Download, Info, AlertCircle, CheckCircle, ClipboardList, FolderDown, FileText } from 'lucide-react'
 import type { ModalityResult, FusionResult, PatientContext } from '../lib/types'
-import { listCarePlans, saveCarePlan, type StoredCarePlan } from '../lib/records'
+import {
+  listCarePlans,
+  listVisitNotes,
+  saveCarePlan,
+  saveVisitNote,
+  type StoredCarePlan,
+  type StoredVisitNote,
+} from '../lib/records'
+import {
+  exportPatientRecord,
+  exportLabel,
+  PATIENT_EXPORTS,
+  type PatientExportKind,
+} from '../lib/patientExport'
+import { fusionAvailable } from '../lib/fusion'
 
 type ExportFormat = 'pdf' | 'fhir' | 'dicom-sr' | 'json'
 
@@ -23,6 +37,8 @@ export function ReportPanel({ patientContext, modalityResults, fusionResult, onE
   const completed = Object.entries(modalityResults).filter(([, r]) => r.success)
   const failed = Object.entries(modalityResults).filter(([, r]) => !r.success)
   const [exporting, setExportingName] = useState<ExportFormat | null>(null)
+  const [patientExporting, setPatientExporting] = useState<PatientExportKind | null>(null)
+  const [patientExportNote, setPatientExportNote] = useState('')
 
   // The care plan of the clinician. It is **not** written by the app:
   // the app cannot infer clinical intent, so the plan is whatever the
@@ -75,12 +91,87 @@ export function ReportPanel({ patientContext, modalityResults, fusionResult, onE
     }
   }, [intent, patientId, plan])
 
+  // The visit note. It is **written by the clinician**, exactly like the
+  // care plan: the app cannot write a note, and it never offers to
+  // complete one. It stores the text as it was typed and prints it.
+  const [note, setNote] = useState<StoredVisitNote | null>(null)
+  const [noteBody, setNoteBody] = useState('')
+  const [noteTitle, setNoteTitle] = useState('')
+  const [noteAuthor, setNoteAuthor] = useState('')
+  const [noteStatus, setNoteStatus] = useState<'draft' | 'signed'>('signed')
+  const [savingNote, setSavingNote] = useState(false)
+  const [noteNote, setNoteNote] = useState('')
+
+  useEffect(() => {
+    let cancelled = false
+    if (!patientId) {
+      setNote(null)
+      setNoteBody('')
+      setNoteTitle('')
+      return
+    }
+    void listVisitNotes(patientId).then((notes) => {
+      if (cancelled) return
+      const first = notes?.[0] ?? null
+      setNote(first)
+      setNoteBody(first?.body ?? '')
+      setNoteTitle(first?.title ?? '')
+      setNoteAuthor(first?.author ?? '')
+      setNoteStatus(first?.signed_at ? 'signed' : 'draft')
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [patientId])
+
+  const writeNote = useCallback(async () => {
+    const text = noteBody.trim()
+    if (!patientId || !text) return
+    setSavingNote(true)
+    try {
+      const saved = await saveVisitNote(patientId, {
+        body: text,
+        title: noteTitle.trim() || null,
+        author: noteAuthor.trim() || null,
+        // A note that is not signed is a draft, and the record says so.
+        signed_at: noteStatus === 'signed' ? new Date().toISOString() : null,
+        id: note?.id ?? null,
+      })
+      if (saved) {
+        setNote(saved)
+        setNoteNote(
+          'The note is in the record of the patient and can be printed from the button below.',
+        )
+      } else {
+        setNoteNote('The record store did not take the note — it is not in the record.')
+      }
+    } finally {
+      setSavingNote(false)
+    }
+  }, [note, noteAuthor, noteBody, noteStatus, noteTitle, patientId])
+
   const handleExport = async (format: ExportFormat) => {
     setExportingName(format)
     try {
       await onExport(format)
     } finally {
       setExportingName(null)
+    }
+  }
+
+  const handlePatientExport = async (kind: PatientExportKind) => {
+    if (!patientId) return
+    setPatientExporting(kind)
+    setPatientExportNote('')
+    try {
+      const where = await exportPatientRecord(patientId, kind)
+      if (where) setPatientExportNote(`written to ${where}`)
+    } catch (error) {
+      setPatientExportNote(
+        error instanceof Error ? error.message : String(error),
+      )
+    } finally {
+      setPatientExporting(null)
     }
   }
 
@@ -161,10 +252,21 @@ export function ReportPanel({ patientContext, modalityResults, fusionResult, onE
 
             {fusionResult?.success && fusion && (
               <div className="flex items-start gap-2.5 inset-well p-3">
-                <CheckCircle className="w-3.5 h-3.5 mt-0.5 flex-shrink-0" style={{ color: 'var(--accent)' }} aria-hidden="true" />
+                {fusionAvailable(fusionResult) ? (
+                  <CheckCircle className="w-3.5 h-3.5 mt-0.5 flex-shrink-0" style={{ color: 'var(--accent)' }} aria-hidden="true" />
+                ) : (
+                  <Info className="w-3.5 h-3.5 mt-0.5 flex-shrink-0" style={{ color: 'var(--text-faint)' }} aria-hidden="true" />
+                )}
                 <div>
-                  <p className="text-[12px] text-[var(--text)]">Multimodal fusion</p>
-                  <p className="text-[11px] text-[var(--text-muted)] mt-0.5">{fusionResult.explanation || `Risk level: ${fusion.risk_level ?? '—'}`}</p>
+                  <p className="text-[12px] text-[var(--text)]">
+                    Multimodal fusion{fusionAvailable(fusionResult) ? '' : ' — no finding'}
+                  </p>
+                  <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
+                    {fusionAvailable(fusionResult)
+                      ? fusionResult.explanation || `Risk level: ${fusion.risk_level ?? '—'}`
+                      : fusionResult.explanation ||
+                        'The fusion head was never trained, so it reports no finding.'}
+                  </p>
                 </div>
               </div>
             )}
@@ -222,11 +324,124 @@ export function ReportPanel({ patientContext, modalityResults, fusionResult, onE
             </div>
           </div>
 
+          {/* the visit note of the clinician */}
+          <div className="inset-well p-3">
+            <div className="flex items-center gap-2 mb-2">
+              <FileText className="w-3.5 h-3.5 flex-shrink-0" style={{ color: 'var(--accent)' }} aria-hidden="true" />
+              <p className="text-[9.5px] uppercase tracking-widest text-[var(--text-faint)]">Visit note</p>
+              {note && (
+                <span className="badge ml-auto">
+                  {note.signed_at ? 'signed' : 'draft'} · in the record
+                </span>
+              )}
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 mb-2">
+              <label className="block">
+                <span className="sr-only">What the visit was</span>
+                <input
+                  value={noteTitle}
+                  onChange={(event) => setNoteTitle(event.target.value)}
+                  placeholder="What the visit was"
+                  className="w-full bg-[var(--bg)] border border-[var(--border-soft)] rounded-[3px] px-2 py-1.5 text-[12px] text-[var(--text)]"
+                />
+              </label>
+              <label className="block">
+                <span className="sr-only">Who wrote the note</span>
+                <input
+                  value={noteAuthor}
+                  onChange={(event) => setNoteAuthor(event.target.value)}
+                  placeholder="Who wrote it"
+                  className="w-full bg-[var(--bg)] border border-[var(--border-soft)] rounded-[3px] px-2 py-1.5 text-[12px] text-[var(--text)]"
+                />
+              </label>
+              <label className="block">
+                <span className="sr-only">Draft or signed</span>
+                <select
+                  value={noteStatus}
+                  onChange={(event) => setNoteStatus(event.target.value as 'draft' | 'signed')}
+                  className="w-full bg-[var(--bg)] border border-[var(--border-soft)] rounded-[3px] px-2 py-1.5 text-[12px] text-[var(--text)]"
+                >
+                  <option value="signed">signed</option>
+                  <option value="draft">draft</option>
+                </select>
+              </label>
+            </div>
+            <label className="block">
+              <span className="sr-only">The note of the visit</span>
+              <textarea
+                value={noteBody}
+                onChange={(event) => setNoteBody(event.target.value)}
+                rows={7}
+                placeholder="The note of the visit. Written by the clinician — the app does not draft it, does not complete it and does not rewrite it."
+                className="w-full bg-[var(--bg)] border border-[var(--border-soft)] rounded-[3px] px-2 py-1.5 text-[12px] text-[var(--text)] resize-y font-mono"
+              />
+            </label>
+            <div className="flex items-center gap-2 mt-2 flex-wrap">
+              <button
+                onClick={() => void writeNote()}
+                disabled={savingNote || !noteBody.trim() || !patientId}
+                className="btn-secondary px-2.5 disabled:opacity-40"
+              >
+                {savingNote ? 'Saving…' : note ? 'Update the note' : 'Save the note'}
+              </button>
+              <button
+                onClick={() => void handlePatientExport('visit-note')}
+                disabled={!patientId || !note || patientExporting !== null}
+                className="btn-secondary px-2.5 disabled:opacity-40"
+                title={
+                  note
+                    ? 'The note as the clinician wrote it, with the measurements of the record as the context'
+                    : 'Save a note first — there is nothing to print'
+                }
+              >
+                <FileText className="w-3 h-3" aria-hidden="true" />
+                {patientExporting === 'visit-note' ? 'Writing…' : 'Print the note'}
+              </button>
+              {noteNote && (
+                <p className="text-[10.5px] text-[var(--text-faint)]">{noteNote}</p>
+              )}
+            </div>
+            <p className="mt-2 text-[10px] text-[var(--text-faint)]">
+              The printed note carries the text above and, underneath it, the
+              measurements of the record as the context it was written in. The
+              app does not write the note.
+            </p>
+          </div>
+
           {/* disclaimer */}
           <div className="flex items-start gap-2 text-[10.5px] text-[var(--text-faint)]">
             <Info className="w-3 h-3 flex-shrink-0 mt-0.5" aria-hidden="true" />
             <p>research tool, not a medical device — confirm findings with a clinician.</p>
           </div>
+        </div>
+
+        <div className="px-3.5 py-3 space-y-2" style={{ borderTop: '1px solid var(--border-soft)', background: 'var(--chrome)' }}>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[10.5px] text-[var(--text-faint)] mr-1 font-mono">whole record</span>
+            {PATIENT_EXPORTS.map((kind) => (
+              <button
+                key={kind}
+                onClick={() => void handlePatientExport(kind)}
+                disabled={!patientId || patientExporting !== null}
+                className="btn-secondary px-2.5 disabled:opacity-40"
+                title={
+                  kind === 'zip'
+                    ? 'Summary PDF, both CSVs, the FHIR bundle and one report per examination'
+                    : undefined
+                }
+              >
+                <FolderDown className="w-3 h-3" aria-hidden="true" />
+                {patientExporting === kind ? 'Writing…' : exportLabel(kind)}
+              </button>
+            ))}
+          </div>
+          <p className="text-[10px] text-[var(--text-faint)]">
+            The longitudinal PDF, the measurement CSV and the ZIP are built from the
+            record store of this machine — not from the results of this window.
+          </p>
+          {patientExportNote && (
+            <p className="text-[10.5px] text-[var(--text-muted)] break-all">{patientExportNote}</p>
+          )}
         </div>
 
         <div className="px-3.5 py-3 flex flex-wrap items-center gap-2" style={{ borderTop: '1px solid var(--border-soft)', background: 'var(--chrome)' }}>

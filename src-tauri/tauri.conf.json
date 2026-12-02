@@ -24,7 +24,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self' ipc: http://localhost:8765; script-src 'self' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' http://localhost:8765;"
+      "csp": "default-src 'self' ipc: http://localhost:8765 http://127.0.0.1:8765; script-src 'self' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' http://localhost:8765 http://127.0.0.1:8765 http://[::1]:8765;"
     }
   },
   "bundle": {

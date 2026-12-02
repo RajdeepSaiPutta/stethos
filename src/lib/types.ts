@@ -26,6 +26,10 @@ export interface FusionResult {
   confidence?: number
   explanation?: string
   error?: string
+  /** False when the head cannot answer - it was never trained. */
+  available?: boolean
+  /** Why the head cannot answer, in words. */
+  reason?: string
 }
 
 export interface PluginInfo {

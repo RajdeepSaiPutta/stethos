@@ -255,9 +255,9 @@ export function StreamingInference({
           </div>
           <p className="text-[10.5px] text-[var(--text-faint)] leading-relaxed">
             {lastResult.interpretation ? `${lastResult.interpretation} ` : ''}
-            The model was trained on synthetic waveforms: a window on a live
-            microphone is outside what it was trained on, and its finding is not
-            a clinical one.
+            The model was trained on the SPRSound corpus of paediatric
+            respiratory recordings, with a split by patient: its performance on
+            adults is unknown, and its finding is not a clinical one.
           </p>
         </div>
       )}

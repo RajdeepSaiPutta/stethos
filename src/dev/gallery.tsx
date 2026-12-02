@@ -142,8 +142,16 @@ const FIXTURES: Record<string, any> = {
       adherence_status: 'moderate',
       doses_detected: 8,
       doses_taken: 5,
+      // The absolute flow is only reported for a calibrated recording;
+      // this fixture is a calibrated one, so it carries the flow, the
+      // band and the score.
+      calibrated: true,
       mean_peak_flow_lpm: 42.5,
       technique_score: 62,
+      techniques: [
+        { band: 'adequate', peak_flow_lpm: 44.1, envelope_peak_relative: 1.0 },
+        { band: 'inadequate', peak_flow_lpm: 31.6, envelope_peak_relative: 0.72 },
+      ],
       event_counts: { activation: 9, inhalation: 6, exhalation: 5 },
       warnings: [
         'Two activations were not followed by an inhalation — check the device seal.',
@@ -165,7 +173,7 @@ const FIXTURES: Record<string, any> = {
       deep_surv_log_risk: 1.16,
       has_tumour: true,
       clinical_note:
-        'Cross-validated concordance index 0.59 ± 0.04 on the TCIA NSCLC-Radiomics cohort. This is a research estimate, not a validated prognostic model.',
+        'Cross-validated concordance index 0.61 ± 0.05 on the TCIA NSCLC-Radiomics cohort. This is a research estimate, not a validated prognostic model.',
     },
   },
   classical_cv: {

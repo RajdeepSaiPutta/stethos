@@ -323,6 +323,12 @@ export function AdherenceResult({ result }: { result: ModalityResult }) {
   const r = result.results || {}
   const counts = r.event_counts || {}
   const warnings = Array.isArray(r.warnings) ? r.warnings : []
+  const techniques = Array.isArray(r.techniques) ? r.techniques : []
+  // The absolute peak flow depends on the microphone gain of the device,
+  // so the sidecar only reports it for a calibrated recording. An
+  // uncalibrated recording has no peak flow to show.
+  const calibrated = r.calibrated === true
+  const hasFlow = typeof r.mean_peak_flow_lpm === 'number'
 
   return (
     <div className="space-y-4 animate-fade-in">
@@ -340,10 +346,40 @@ export function AdherenceResult({ result }: { result: ModalityResult }) {
         items={[
           { label: 'doses detected', value: fmt(r.doses_detected, 0) },
           { label: 'doses taken', value: fmt(r.doses_taken, 0) },
-          { label: 'peak flow', value: fmt(r.mean_peak_flow_lpm, 1, ' L/min'), hint: 'calibrated estimate' },
-          { label: 'technique score', value: fmt(r.technique_score, 0, ' /100') },
+          {
+            label: 'peak flow',
+            value: hasFlow ? fmt(r.mean_peak_flow_lpm, 1, ' L/min') : '—',
+            hint: hasFlow ? 'calibrated estimate' : 'needs a device calibration',
+          },
+          {
+            label: 'technique score',
+            value: typeof r.technique_score === 'number' ? fmt(r.technique_score, 0, ' /100') : '—',
+            hint: typeof r.technique_score === 'number' ? 'from the calibrated estimate' : 'needs a device calibration',
+          },
         ]}
       />
+      {!calibrated && (
+        <p className="text-[11px] text-[var(--text-faint)] leading-relaxed">
+          The recording is not calibrated, so the absolute peak flow and the
+          technique band are not reported: they depend on the microphone gain of
+          the device. The relative strength of each inhalation is free of the
+          gain and is shown below.
+        </p>
+      )}
+      {techniques.length > 0 && (
+        <div className="space-y-2">
+          <p className="section-title">inhalations</p>
+          <div className="flex flex-wrap gap-1.5">
+            {techniques.map((technique: any, index: number) => (
+              <span key={index} className="badge">
+                {technique.band
+                  ? `${technique.band} · ${technique.peak_flow_lpm} L/min`
+                  : `relative ${Math.round((technique.envelope_peak_relative ?? 0) * 100)} %`}
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
       <div className="space-y-2">
         <p className="section-title">detected events</p>
         <div className="flex flex-wrap gap-1.5">

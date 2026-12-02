@@ -197,3 +197,25 @@ test('a timeline without the optional plan list still counts its examinations', 
     true,
   )
 })
+
+test('a record with a clinical score is not an empty record', () => {
+  // A score is derived, not measured, but it is still part of the
+  // record: a patient with a score and nothing else has something to
+  // show, and the empty state must not hide it.
+  assert.equal(
+    timelineHasContent({
+      ...EMPTY_TIMELINE,
+      clinical_scores: [
+        {
+          id: 'score-1',
+          patient_id: 'P-1',
+          score_id: 'curb65',
+          name: 'CURB-65',
+          inputs: {},
+          result: {},
+        },
+      ],
+    }),
+    true,
+  )
+})

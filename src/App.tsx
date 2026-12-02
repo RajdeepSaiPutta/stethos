@@ -6,11 +6,13 @@ import {
   Mic2, Image, Activity, FileText,
   Layers, Settings2, PanelLeftOpen, PanelLeftClose, History,
   Users, LayoutDashboard, Scan, Boxes, Moon, Pill, TrendingUp, Ruler,
+  Calculator,
 } from 'lucide-react'
 import { ModalityPanel } from './components/ModalityPanel'
 import { FusionPanel } from './components/FusionPanel'
 import { PatientContextPanel } from './components/PatientContextPanel'
 import { ReportPanel } from './components/ReportPanel'
+import { ClinicalScoresPanel } from './components/ClinicalScoresPanel'
 import { ModelManager } from './components/ModelManager'
 import { StatusBar } from './components/StatusBar'
 import { HistoryPanel } from './components/HistoryPanel'
@@ -21,6 +23,8 @@ import { addStudy, basename, summarizeResult } from './lib/studies'
 import { extractProbabilities } from './lib/confidence'
 import * as sidecar from './lib/sidecar'
 import { spirometryValue } from './lib/format'
+import { fusionAvailable } from './lib/fusion'
+import type { FusionResult } from './lib/types'
 
 interface ModalityResult {
   modality: string
@@ -29,15 +33,6 @@ interface ModalityResult {
   metadata?: Record<string, any>
   error?: string
   inference_time_ms?: number
-}
-
-interface FusionResult {
-  success: boolean
-  fused_results?: Record<string, any>
-  modality_contributions?: Record<string, number>
-  confidence?: number
-  explanation?: string
-  error?: string
 }
 
 interface PatientContext {
@@ -66,6 +61,7 @@ type View =
   | 'fusion'
   | 'history'
   | 'timeline'
+  | 'scores'
   | 'report'
   | 'models'
 
@@ -83,6 +79,7 @@ const VIEW_TITLES: Record<View, string> = {
   fusion: 'Fusion',
   history: 'History & Compare',
   timeline: 'Timeline',
+  scores: 'Clinical Scores',
   report: 'Report',
   models: 'Models',
 }
@@ -116,6 +113,7 @@ const OTHER_VIEWS: { id: View; label: string; icon: React.ComponentType<{ classN
   { id: 'fusion', label: 'Fusion', icon: Layers },
   { id: 'history', label: 'History', icon: History },
   { id: 'timeline', label: 'Timeline', icon: TrendingUp },
+  { id: 'scores', label: 'Clinical Scores', icon: Calculator },
   { id: 'report', label: 'Report', icon: FileText },
   { id: 'models', label: 'Models', icon: Settings2 },
 ]
@@ -611,7 +609,14 @@ export function App() {
             patient_id: patientContext.patient_id || 'unassigned',
             ok: true,
             summary: summarizeResult('fusion', result),
-            detail: { ...(result.fused_results || {}), explanation: result.explanation },
+            detail: {
+              ...(result.fused_results || {}),
+              explanation: result.explanation,
+              // The record keeps the reason next to the explanation, so
+              // the history says why there is no finding.
+              available: result.available !== false,
+              reason: result.reason,
+            },
             duration_ms: undefined,
           })
         } catch (e) { console.error('history record failed', e) }
@@ -1087,6 +1092,10 @@ export function App() {
             <TimelinePanel patientId={patientContext.patient_id} />
           )}
 
+          {view === 'scores' && (
+            <ClinicalScoresPanel patientId={patientContext.patient_id} />
+          )}
+
           {view === 'report' && (
             <ReportPanel
               patientContext={patientContext}
@@ -1276,19 +1285,29 @@ function SessionView({
           </div>
           <div className="flex-1 min-w-0 text-[11px] text-[var(--text-muted)]">
             {hasFusion ? (
-              <span>
-                {fusionResult.fused_results?.risk_level ?? '—'} risk ·{' '}
-                {Object.entries(fusionResult.modality_contributions || {})
-                  .map(([m, v]) => `${m.replace('_', ' ')} ${Math.round(v * 100)}%`)
-                  .join(' · ')}
-              </span>
+              fusionAvailable(fusionResult) ? (
+                <span>
+                  {fusionResult.fused_results?.risk_level ?? '—'} risk ·{' '}
+                  {Object.entries(fusionResult.modality_contributions || {})
+                    .map(([m, v]) => `${m.replace('_', ' ')} ${Math.round(v * 100)}%`)
+                    .join(' · ')}
+                </span>
+              ) : (
+                <span className="text-[var(--text-faint)]">
+                  no finding · the fusion head was never trained
+                </span>
+              )
             ) : (
               <span className="text-[var(--text-faint)]">
                 {completedCount >= 2 ? 'ready — open the fusion view' : `${completedCount}/2 modalities to enable`}
               </span>
             )}
           </div>
-          {hasFusion && <span className="badge badge-info flex-shrink-0">fused</span>}
+          {hasFusion && (
+            <span className={`badge flex-shrink-0 ${fusionAvailable(fusionResult) ? 'badge-info' : 'badge-neutral'}`}>
+              {fusionAvailable(fusionResult) ? 'fused' : 'no finding'}
+            </span>
+          )}
           <button
             onClick={() => onOpenView('fusion')}
             className="btn-ghost flex-shrink-0"
@@ -1302,12 +1321,18 @@ function SessionView({
       {hasFusion && fusionResult.explanation && (
         <div className="panel">
           <div className="panel-header">
-            <span className="panel-title">Fusion Assessment</span>
-            <span className={`badge ${
-              ['Very High', 'High'].includes(fusionResult.fused_results?.risk_level) ? 'badge-danger'
-              : fusionResult.fused_results?.risk_level === 'Moderate' ? 'badge-warning'
-              : 'badge-success'
-            }`}>{fusionResult.fused_results?.risk_level} risk</span>
+            <span className="panel-title">
+              {fusionAvailable(fusionResult) ? 'Fusion Assessment' : 'Fusion Assessment — no finding'}
+            </span>
+            {fusionAvailable(fusionResult) ? (
+              <span className={`badge ${
+                ['Very High', 'High'].includes(fusionResult.fused_results?.risk_level) ? 'badge-danger'
+                : fusionResult.fused_results?.risk_level === 'Moderate' ? 'badge-warning'
+                : 'badge-success'
+              }`}>{fusionResult.fused_results?.risk_level} risk</span>
+            ) : (
+              <span className="badge badge-neutral">not available</span>
+            )}
           </div>
           <div className="p-3.5">
             <p className="text-[12px] text-[var(--text-muted)] leading-relaxed">{fusionResult.explanation}</p>

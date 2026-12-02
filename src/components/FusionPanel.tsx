@@ -1,4 +1,5 @@
 import { Layers, Loader2, AlertCircle } from 'lucide-react'
+import { fusionAvailable } from '../lib/fusion'
 
 interface FusionPanelProps {
   results: Record<string, any>
@@ -24,15 +25,21 @@ export function FusionPanel({ results, fusionResult, patientContext: _patientCon
     : level === 'Moderate' ? 'var(--warn)'
     : 'var(--good)'
 
+  // The fusion head shipped with Stethos was never trained: it carries the
+  // initial weights of its architecture. The sidecar runs the graph so the
+  // workstation path stays exercised, but it reports no finding - there is
+  // no risk level to show and no number to print.
+  const fusionUnavailable = !fusionAvailable(fusionResult)
+
   if (!fusionResult && !canRunFusion) {
     return (
       <div className="flex-1 flex flex-col items-center justify-center text-center max-w-xl mx-auto">
         <Layers className="w-5 h-5 text-[var(--text-faint)] mb-4" strokeWidth={1.6} />
         <h2 className="text-[13px] font-medium text-white mb-1.5">Multimodal Fusion</h2>
         <p className="text-[12px] text-[var(--text-faint)] mb-8">
-          Fusion combines breath sounds, chest X-ray and spirometry into a single risk
-          assessment with per-modality contributions. Complete at least two
-          modalities to enable it.
+          Fusion would combine breath sounds, chest X-ray and spirometry into one
+          assessment. The head in this build was never trained, so it reports no
+          finding — complete at least two modalities to exercise the path.
         </p>
         <div className="w-full panel">
           {Object.entries(MOD_LABELS).map(([id, label], i) => {
@@ -47,6 +54,10 @@ export function FusionPanel({ results, fusionResult, patientContext: _patientCon
             )
           })}
         </div>
+        <p className="text-[11px] text-[var(--text-faint)] mt-6 max-w-md leading-relaxed">
+          The multimodal head in this build was never trained, so it reports no
+          finding. Read the individual modalities instead.
+        </p>
       </div>
     )
   }
@@ -57,7 +68,8 @@ export function FusionPanel({ results, fusionResult, patientContext: _patientCon
         <Layers className="w-5 h-5 text-[var(--text-faint)] mb-4" strokeWidth={1.6} />
         <h2 className="text-[13px] font-medium text-white mb-1.5">Ready for Fusion</h2>
         <p className="text-[12px] text-[var(--text-faint)] mb-6">
-          {successfulModalities.length} modalities complete.
+          {successfulModalities.length} modalities complete. The head in this build
+          was never trained, so the run will report no finding.
         </p>
         <button
           onClick={onRunFusion}
@@ -97,6 +109,78 @@ export function FusionPanel({ results, fusionResult, patientContext: _patientCon
         <h2 className="text-[13px] font-medium text-white mb-1.5">Fusion Failed</h2>
         <p className="text-[12px] text-[var(--text-faint)] mb-5">{fusionResult?.error || 'Unknown error'}</p>
         <button onClick={onRunFusion} className="btn-secondary">Retry</button>
+      </div>
+    )
+  }
+
+  // The head cannot answer, so the panel says so instead of showing a
+  // risk level, a set of probabilities or a set of contributions.
+  if (fusionUnavailable) {
+    return (
+      <div className="flex-1 max-w-2xl space-y-3">
+        <div className="panel">
+          <div className="panel-header">
+            <div>
+              <h3 className="text-[13px] font-medium text-white">No Multimodal Finding</h3>
+              <p className="text-[10.5px] text-[var(--text-faint)] mt-0.5">
+                the fusion head in this build was never trained
+              </p>
+            </div>
+            <span className="badge badge-neutral">not available</span>
+          </div>
+          <div className="p-3.5">
+            <p className="text-[12px] text-[var(--text-muted)] leading-relaxed">
+              {fusionResult.explanation ||
+                'The fusion head was never trained, so it cannot assess risk and this panel reports nothing.'}
+            </p>
+            {fusionResult.reason && (
+              <p className="text-[11.5px] text-[var(--text-faint)] leading-relaxed mt-2.5">
+                {fusionResult.reason}
+              </p>
+            )}
+          </div>
+        </div>
+
+        <div className="panel">
+          <div className="panel-header">
+            <h3 className="panel-title">Input Modality Details</h3>
+          </div>
+          <div className="p-3.5 grid grid-cols-1 md:grid-cols-3 gap-px" style={{ background: 'var(--border-soft)' }}>
+            {successfulModalities.map(([mod, r]: any) => (
+              <div key={mod} className="bg-[var(--panel)] p-3">
+                <h4 className="text-[11px] uppercase tracking-wider text-[var(--text-faint)] mb-2">{MOD_LABELS[mod] ?? mod}</h4>
+                <div className="text-[11.5px] text-[var(--text-muted)] space-y-1">
+                  {mod === 'breath' && r.results && (
+                    <>
+                      <p><span className="text-[var(--text-faint)]">prediction</span> <span className="mono text-[var(--text)]">{r.results.prediction}</span></p>
+                      <p><span className="text-[var(--text-faint)]">confidence</span> <span className="mono">{Math.round((r.results.probabilities?.[r.results.prediction] || 0) * 100)}%</span></p>
+                    </>
+                  )}
+                  {mod === 'cxr' && r.results && (
+                    <>
+                      <p><span className="text-[var(--text-faint)]">findings</span> <span>{r.results.positive_findings?.length || 0}</span></p>
+                      {r.results.measurements?.cardiothoracic_ratio && (
+                        <p><span className="text-[var(--text-faint)]">ctr</span> <span className="mono">{r.results.measurements.cardiothoracic_ratio.toFixed(2)}</span></p>
+                      )}
+                    </>
+                  )}
+                  {mod === 'spirometry' && r.results && (
+                    <>
+                      <p><span className="text-[var(--text-faint)]">pattern</span> <span>{r.results.pattern}</span></p>
+                      {r.results.gold_stage && <p><span className="text-[var(--text-faint)]">gold</span> <span className="mono">{r.results.gold_stage}</span></p>}
+                    </>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div className="flex gap-2 justify-end">
+          <button onClick={onRunFusion} className="btn-secondary">
+            <Loader2 className="w-3.5 h-3.5" /> Re-run Fusion
+          </button>
+        </div>
       </div>
     )
   }

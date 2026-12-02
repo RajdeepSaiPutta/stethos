@@ -333,6 +333,9 @@ export function StudyDetail({ study }: { study: StudyRecord }) {
       {study.modality === 'fusion' && typeof d?.explanation === 'string' && (
         <div className="p-3 inset-well" style={well}>
           <p className="text-[12px] text-[var(--text-muted)] leading-relaxed">{d.explanation}</p>
+          {d.available === false && typeof d.reason === 'string' && (
+            <p className="text-[11px] text-[var(--text-faint)] leading-relaxed mt-1.5">{d.reason}</p>
+          )}
         </div>
       )}
 
