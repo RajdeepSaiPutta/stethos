@@ -466,6 +466,7 @@ async def health_check():
     providers = _available_providers()
     return {
         "status": "healthy",
+        "version": app.version,
         "device": DEVICE,
         "device_override": DEVICE_OVERRIDE,
         "execution_providers": providers,

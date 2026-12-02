@@ -50,6 +50,16 @@ def test_the_browser_preview_is_not_refused_by_the_cors_policy():
         )
 
 
+def test_the_sidecar_reports_which_version_answered():
+    """A health answer that does not name the version cannot be checked."""
+    from fastapi.testclient import TestClient
+
+    with TestClient(app) as client:
+        body = client.get("/health").json()
+    assert body.get("version"), "the health answer does not say which version is running"
+    assert body["version"] == app.version
+
+
 def test_the_tauri_origins_are_allowed():
     for origin in ("tauri://localhost", "http://tauri.localhost"):
         assert origin in ALLOWED_ORIGINS
