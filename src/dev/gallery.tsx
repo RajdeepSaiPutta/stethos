@@ -194,7 +194,10 @@ const FIXTURES: Record<string, any> = {
     success: true,
     inference_time_ms: 1340,
     results: {
+      available: true,
       risk_score: 1.234,
+      risk_percentile: 0.91,
+      risk_percentile_of: 422,
       risk_band: 'high',
       survival_probability: { '1_year': 0.41, '2_year': 0.22, '5_year': 0.08 },
       age: 68,
@@ -205,6 +208,18 @@ const FIXTURES: Record<string, any> = {
       has_tumour: true,
       clinical_note:
         'Cross-validated concordance index 0.61 ± 0.05 on the TCIA NSCLC-Radiomics cohort. This is a research estimate, not a validated prognostic model.',
+    },
+  },
+  prognostication_unavailable: {
+    success: true,
+    inference_time_ms: 900,
+    results: {
+      available: false,
+      reason:
+        'the model needs the gross tumour volume, which comes from the radiotherapy structure set, and no structure set was attached: five of the seven features of the model are tumour features, and a tumour that was never measured is not a tumour of zero',
+      has_tumour: false,
+      clinical_note:
+        'The survival model cannot answer for this input, so it reports no risk. The reason is above; the individual measurements of the study stand on their own.',
     },
   },
   classical_cv: {
@@ -433,9 +448,10 @@ function Gallery() {
       )}
 
       {Object.entries(FIXTURES).map(([key, result]) => {
-        // The key may carry a variant - "adherence_uncalibrated" - and the
-        // panel is chosen by the modality itself.
-        const modality = key.replace(/_uncalibrated$/, '')
+        // The key may carry a variant - "adherence_uncalibrated",
+        // "prognostication_unavailable" - and the panel is chosen by the
+        // modality itself.
+        const modality = key.replace(/_uncalibrated$/, '').replace(/_unavailable$/, '')
         return (
           <section key={key} className="max-w-3xl">
             <h2 className="text-[13px] font-medium text-white mb-2">{key}</h2>

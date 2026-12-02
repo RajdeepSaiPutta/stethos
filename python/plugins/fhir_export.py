@@ -1425,9 +1425,22 @@ class FHIRBundleBuilder:
         elif modality == "prognostication":
             survival = r.get("survival_probability", {}) or {}
             one_year = survival.get("1_year")
+            # The model could not answer: the summary says so and states
+            # no risk. "unknown risk" would read like a risk level.
+            if r.get("available") is False:
+                return (
+                    "Survival prognosis: not available - the model could not "
+                    "answer for this input."
+                )
+            percentile = r.get("risk_percentile")
+            percentile_text = (
+                f", {float(percentile):.0%} of the training cohort"
+                if isinstance(percentile, (int, float))
+                else ""
+            )
             return (
                 f"Survival prognosis: {r.get('risk_band', 'unknown')} risk "
-                f"(score {r.get('risk_score', 'N/A')})"
+                f"(score {r.get('risk_score', 'N/A')}{percentile_text})"
                 + (
                     f", estimated 1-year survival {float(one_year):.0%}."
                     if one_year is not None

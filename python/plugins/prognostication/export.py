@@ -69,6 +69,72 @@ def _load_checkpoint(path: Path) -> Dict:
     return torch.load(path, map_location="cpu", weights_only=False)
 
 
+def _score_reference(cv: Dict, cox_weight: float) -> Dict:
+    """The cohort the patient's risk is compared against.
+
+    The ensemble score of the sidecar is the average of two **z-scores**:
+    the log hazard of the DeepSurv network and the log hazard of the Cox
+    model, each standardised by the mean and the standard deviation of the
+    cohort. The cohort is the **out-of-fold** one - every patient scored by
+    a model that did not see them - so the reference is not the
+    distribution the model memorised.
+
+    The percentile of a patient is then the share of the cohort it ranks
+    above, and the risk band follows from that percentile. Without these
+    numbers the sidecar has no way to place a patient in the cohort, and a
+    band that is not backed by a distribution is not a finding.
+    """
+    folds = cv.get("folds") or []
+    deep_parts = []
+    cox_parts = []
+    for fold in folds:
+        risks = fold.get("risks") or {}
+        deep = risks.get("deep") or []
+        cox = risks.get("cox") or []
+        if not deep or not cox:
+            continue
+        deep_parts.append(np.asarray(deep, dtype=np.float64))
+        cox_parts.append(np.asarray(cox, dtype=np.float64))
+
+    if not deep_parts:
+        return {}
+
+    deep_risks = np.concatenate(deep_parts)
+    cox_risks = np.concatenate(cox_parts)
+    size = min(deep_risks.size, cox_risks.size)
+    deep_risks = deep_risks[:size]
+    cox_risks = cox_risks[:size]
+
+    deep_mean = float(deep_risks.mean())
+    deep_std = float(deep_risks.std())
+    cox_mean = float(cox_risks.mean())
+    cox_std = float(cox_risks.std())
+    if deep_std < 1e-8 or cox_std < 1e-8:
+        return {}
+
+    deep_z = (deep_risks - deep_mean) / deep_std
+    cox_z = (cox_risks - cox_mean) / cox_std
+    ensemble = (1.0 - cox_weight) * deep_z + cox_weight * cox_z
+
+    return {
+        "source": (
+            "the out-of-fold scores of the 5-fold cross-validation: every "
+            "patient of the cohort scored by a model that did not see them"
+        ),
+        "n_patients": int(size),
+        "cox_weight": float(cox_weight),
+        "deep_mean": deep_mean,
+        "deep_std": deep_std,
+        "cox_mean": cox_mean,
+        "cox_std": cox_std,
+        "ensemble_mean": float(ensemble.mean()),
+        "ensemble_std": float(ensemble.std()),
+        # The sorted ensemble scores of the cohort: the percentile of a
+        # patient is the share of this list it ranks above.
+        "ensemble_scores": [round(float(value), 6) for value in np.sort(ensemble)],
+    }
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Export the survival model to ONNX")
     parser.add_argument("--checkpoint", default=str(REPO_ROOT / "runs" / "prognostication"))
@@ -99,6 +165,8 @@ def main() -> int:
 
     dummy = torch.zeros(1, n_features, dtype=torch.float32)
     cv = payload.get("cv_summary", {}) or {}
+    cox_weight = float(payload.get("ensemble_cox_weight", 0.5))
+    score_reference = _score_reference(cv, cox_weight)
 
     # The numbers the card quotes are the numbers of **this** checkpoint.
     # They are read out of the cross-validation summary rather than written
@@ -148,7 +216,11 @@ def main() -> int:
         "feature_indices": feature_indices,
         "all_feature_names": all_feature_names,
         "impute_medians": dict(payload.get("impute_medians", {}) or {}),
-        "ensemble_cox_weight": float(payload.get("ensemble_cox_weight", 0.5)),
+        "ensemble_cox_weight": cox_weight,
+        # The cohort the patient's risk is compared against. Without it the
+        # sidecar cannot place the patient in the cohort and cannot say
+        # whether the risk is high, intermediate or low.
+        "score_reference": score_reference,
         "cox_baseline_times": list(payload.get("cox_baseline_times", [])),
         "cox_baseline_hazard": list(payload.get("cox_baseline_hazard", [])),
         "training": {
@@ -174,8 +246,10 @@ def main() -> int:
             "for radiotherapy are represented; the model does not apply to "
             "early-stage surgery or to other tumour types.",
             "The imaging features need the gross tumour volume, which comes "
-            "from the radiotherapy structure set; without it the model falls "
-            "back to the clinical and lung features only.",
+            "from the radiotherapy structure set. Five of the seven features "
+            "are tumour features, so without the structure set the model "
+            "cannot answer at all: the sidecar says so instead of scoring a "
+            "tumour of zero.",
             "The survival times come from the treatment date of the "
             "radiotherapy cohort, so the model is calibrated for that "
             "population and not for an arbitrary clinic.",

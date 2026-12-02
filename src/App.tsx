@@ -24,6 +24,7 @@ import { extractProbabilities } from './lib/confidence'
 import * as sidecar from './lib/sidecar'
 import { spirometryValue } from './lib/format'
 import { fusionAvailable, fusionInputModalities, FUSION_INPUT_MODALITIES } from './lib/fusion'
+import { prognosticationAvailable, prognosticationPercentileLabel } from './lib/prognostication'
 import type { FusionResult } from './lib/types'
 
 interface ModalityResult {
@@ -1432,10 +1433,26 @@ function ModalityPreview({ modality, result }: { modality: string; result: Modal
         </span>
       )
     case 'prognostication':
+      // The model could not answer: the line says so instead of printing
+      // a band that was never computed.
+      if (!prognosticationAvailable(r)) {
+        return (
+          <span>
+            <span className="font-mono text-[var(--text-faint)]">not available</span>
+            <span className="font-mono text-[var(--text-faint)]"> · no risk reported</span>
+          </span>
+        )
+      }
       return (
         <span>
           <span className="font-mono">{r.risk_band ?? '—'} risk</span>
-          <span className="font-mono text-[var(--text-faint)]"> · score {r.risk_score?.toFixed(3)}</span>
+          {typeof r.risk_percentile === 'number' ? (
+            <span className="font-mono text-[var(--text-faint)]">
+              {' '}· {prognosticationPercentileLabel(r)}
+            </span>
+          ) : (
+            <span className="font-mono text-[var(--text-faint)]"> · score {r.risk_score?.toFixed(3)}</span>
+          )}
           {r.survival_probability?.['1_year'] != null && (
             <span className="font-mono text-[var(--text-faint)]">
               {' '}· 1 y {Math.round(r.survival_probability['1_year'] * 100)}%

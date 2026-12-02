@@ -3,6 +3,7 @@
 // testing session can't bloat the profile.
 
 import { fusionSummary } from './fusion.ts'
+import { prognosticationSummary } from './prognostication.ts'
 
 export type StudyModality =
   | 'breath'
@@ -67,7 +68,9 @@ export function summarizeResult(modality: string, result: any): string {
     case 'adherence':
       return `${r.adherence_status ?? '—'} · ${r.doses_taken ?? 0}/${r.doses_detected ?? 0} doses${r.mean_peak_flow_lpm != null ? ` · ${r.mean_peak_flow_lpm.toFixed(0)} L/min` : ''}`
     case 'prognostication':
-      return `${r.risk_band ?? '—'} risk · score ${r.risk_score?.toFixed(3) ?? '—'}${r.survival_probability?.['1_year'] != null ? ` · 1 y ${Math.round(r.survival_probability['1_year'] * 100)}%` : ''}`
+      // The model could not answer: the timeline says so instead of
+      // printing a band that was never computed.
+      return prognosticationSummary(r)
     case 'classical_cv':
       if (r.analysis === 'nodule') {
         const largest = r.nodules?.[0]?.diameter_mm

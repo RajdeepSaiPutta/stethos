@@ -519,17 +519,34 @@ def _add_modality_to_pdf(story, modality: str, result: Dict[str, Any], styles):
         ))
 
     elif modality == "prognostication":
-        story.append(Paragraph(f"Risk band: <b>{r.get('risk_band', 'N/A')}</b>", styles['Normal']))
-        story.append(Paragraph(f"Risk score: {_fmt(r.get('risk_score'), '', 4)}", styles['Normal']))
-        survival = r.get("survival_probability") or {}
-        if survival:
-            story.append(Spacer(1, 6))
-            story.append(Paragraph("Estimated survival", styles['Heading3']))
-            story.append(_pdf_table(
-                [["Horizon", "Survival probability"]]
-                + [[str(k).replace("_", " "), _fmt(v, "%", 1)] for k, v in survival.items()],
-                styles,
-            ))
+        if r.get("available") is False:
+            # The model could not answer: the report says so and carries
+            # no risk number. An empty table would leave the reader to
+            # wonder whether the risk was measured and found to be zero.
+            story.append(Paragraph("Risk: <b>not available</b>", styles['Normal']))
+            reason = r.get("reason")
+            if reason:
+                story.append(Paragraph(str(reason), styles['Normal']))
+        else:
+            story.append(Paragraph(f"Risk band: <b>{r.get('risk_band', 'N/A')}</b>", styles['Normal']))
+            story.append(Paragraph(f"Risk score: {_fmt(r.get('risk_score'), '', 4)}", styles['Normal']))
+            percentile = r.get("risk_percentile")
+            if percentile is not None:
+                story.append(
+                    Paragraph(
+                        f"Percentile in the training cohort: {_fmt(100.0 * float(percentile), '%', 1)}",
+                        styles['Normal'],
+                    )
+                )
+            survival = r.get("survival_probability") or {}
+            if survival:
+                story.append(Spacer(1, 6))
+                story.append(Paragraph("Estimated survival", styles['Heading3']))
+                story.append(_pdf_table(
+                    [["Horizon", "Survival probability"]]
+                    + [[str(k).replace("_", " "), _fmt(v, "%", 1)] for k, v in survival.items()],
+                    styles,
+                ))
         note = r.get("note") or r.get("disclaimer")
         if note:
             story.append(Spacer(1, 6))

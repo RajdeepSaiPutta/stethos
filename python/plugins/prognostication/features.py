@@ -23,7 +23,7 @@ import math
 import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
@@ -36,6 +36,7 @@ __all__ = [
     "CTVolume",
     "read_ct_zip",
     "read_rtstruct_zip",
+    "read_rtstruct_file",
     "segment_lung",
     "rasterise_contours",
     "extract_features",
@@ -249,19 +250,28 @@ class CTVolume:
 
 
 def stage_ordinal(stage: str) -> float:
-    """Map the TNM stages onto an ordinal scale."""
+    """Map the TNM stages onto an ordinal scale.
+
+    The scale is ``0 = stage I``, ``1 = stage II``, ``2 = stage III`` and
+    ``3 = stage IV``, and it is the scale the corpus was built with.
+
+    A stage that cannot be read is **missing** (``nan``), not stage I: the
+    ordinal zero is a real stage, and a stage the parser does not
+    understand must not become it. The caller imputes a missing stage
+    with the median of the training cohort, the same rule the age
+    follows.
+    """
     text = str(stage or "").strip().lower()
-    if text in ("", "na", "unknown"):
-        return 0.0
-    if text.startswith("iv"):
-        return 3.0
-    if text.startswith("iii"):
-        return 2.0
-    if text.startswith("ii"):
-        return 1.0
-    if text.startswith("i"):
-        return 0.0
-    return 0.0
+    # "stage iiia", "Stage IIIb" and "iii b" all mean stage III.
+    text = text.replace("stage", " ").strip()
+    text = text.replace(" ", "")
+    if not text:
+        return float("nan")
+    # The longest prefix wins: "iiia" is stage III and not stage II.
+    for prefix, value in (("iv", 3.0), ("iii", 2.0), ("ii", 1.0), ("i", 0.0)):
+        if text.startswith(prefix):
+            return value
+    return float("nan")
 
 
 def normalise_clinical(record: ClinicalRecord) -> np.ndarray:
@@ -380,6 +390,46 @@ def read_ct_zip(zip_path: str | Path) -> CTVolume:
     )
 
 
+def _contours_from_datasets(datasets: Sequence[Any]) -> Dict[str, List[Dict[str, object]]]:
+    """The contours of the RTSTRUCT datasets, grouped by the ROI name."""
+    contours: Dict[str, List[Dict[str, object]]] = {}
+
+    for dataset in datasets:
+        if getattr(dataset, "Modality", "") != "RTSTRUCT":
+            continue
+
+        roi_names: Dict[int, str] = {}
+        for roi in getattr(dataset, "StructureSetROISequence", []):
+            roi_names[int(roi.ROINumber)] = str(getattr(roi, "ROIName", ""))
+
+        for roi_contour in getattr(dataset, "ROIContourSequence", []):
+            number = int(getattr(roi_contour, "ReferencedROINumber", -1))
+            name = roi_names.get(number, f"ROI_{number}")
+            for contour in getattr(roi_contour, "ContourSequence", []):
+                raw_points = list(getattr(contour, "ContourData", []) or [])
+                points = np.asarray(
+                    [
+                        [float(raw_points[i]), float(raw_points[i + 1]), float(raw_points[i + 2])]
+                        for i in range(0, len(raw_points) - 2, 3)
+                    ],
+                    dtype=np.float64,
+                )
+                if points.shape[0] < 3:
+                    continue
+                slice_index = None
+                referenced = getattr(contour, "ContourImageSequence", None)
+                if referenced:
+                    slice_index = str(referenced[0].ReferencedSOPInstanceUID)
+                contours.setdefault(name, []).append(
+                    {
+                        "points": points,
+                        "z": float(points[:, 2].mean()),
+                        "sop_instance_uid": slice_index,
+                    }
+                )
+    return contours
+
+
 def read_rtstruct_zip(zip_path: str | Path) -> Dict[str, List[Dict[str, object]]]:
     """Read a zipped RTSTRUCT into ``{roi_name: [contour, ...]}``.
 
@@ -390,51 +440,38 @@ def read_rtstruct_zip(zip_path: str | Path) -> Dict[str, List[Dict[str, object]]
     import pydicom
 
     zip_path = Path(zip_path)
-    contours: Dict[str, List[Dict[str, object]]] = {}
     if not zip_path.exists():
-        return contours
+        return {}
 
+    datasets = []
     with zipfile.ZipFile(zip_path) as archive:
         for name in archive.namelist():
             if not name.lower().endswith(".dcm"):
                 continue
             try:
-                dataset = pydicom.dcmread(io.BytesIO(archive.read(name)))
+                datasets.append(pydicom.dcmread(io.BytesIO(archive.read(name))))
             except Exception:
                 continue
-            if getattr(dataset, "Modality", "") != "RTSTRUCT":
-                continue
+    return _contours_from_datasets(datasets)
 
-            roi_names: Dict[int, str] = {}
-            for roi in getattr(dataset, "StructureSetROISequence", []):
-                roi_names[int(roi.ROINumber)] = str(getattr(roi, "ROIName", ""))
 
-            for roi_contour in getattr(dataset, "ROIContourSequence", []):
-                number = int(getattr(roi_contour, "ReferencedROINumber", -1))
-                name = roi_names.get(number, f"ROI_{number}")
-                for contour in getattr(roi_contour, "ContourSequence", []):
-                    raw_points = list(getattr(contour, "ContourData", []) or [])
-                    points = np.asarray(
-                        [
-                            [float(raw_points[i]), float(raw_points[i + 1]), float(raw_points[i + 2])]
-                            for i in range(0, len(raw_points) - 2, 3)
-                        ],
-                        dtype=np.float64,
-                    )
-                    if points.shape[0] < 3:
-                        continue
-                    slice_index = None
-                    referenced = getattr(contour, "ContourImageSequence", None)
-                    if referenced:
-                        slice_index = str(referenced[0].ReferencedSOPInstanceUID)
-                    contours.setdefault(name, []).append(
-                        {
-                            "points": points,
-                            "z": float(points[:, 2].mean()),
-                            "sop_instance_uid": slice_index,
-                        }
-                    )
-    return contours
+def read_rtstruct_file(path: str | Path) -> Dict[str, List[Dict[str, object]]]:
+    """Read a **single** RTSTRUCT file - the form a clinic usually has.
+
+    A radiotherapy structure set arrives as one DICOM file next to the CT
+    series, not as a zip archive, and a workstation that only reads the
+    archive would turn away the file the clinician actually has.
+    """
+    import pydicom
+
+    path = Path(path)
+    if not path.exists() or path.is_dir():
+        return {}
+    try:
+        dataset = pydicom.dcmread(str(path), force=True)
+    except Exception:
+        return {}
+    return _contours_from_datasets([dataset])
 
 
 def _roi_is_tumour(name: str) -> bool:
@@ -487,16 +524,6 @@ def segment_lung(volume: CTVolume) -> np.ndarray:
     return ndimage.binary_closing(keep, iterations=2)
 
 
-def rasterise_contours(
-    contours: Dict[str, List[Dict[str, object]]],
-    volume: CTVolume,
-    roi_names: Optional[Sequence[str]] = None,
-) -> np.ndarray:
-    """Rasterise RTSTRUCT contours onto the CT grid.
-
-    The contours are in patient coordinates; they are projected onto the
-    slice with the matching z position and filled with a polygon fill.
-    """
 def _fill_polygon(mask: np.ndarray, points: np.ndarray) -> None:
     """Fill a 2-D polygon into a boolean mask (even-odd rule)."""
     if points.shape[0] < 3:

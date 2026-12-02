@@ -169,6 +169,40 @@ def _dicom_sr_risk_level(path: Path) -> str | None:
     return ""
 
 
+def _dicom_sr_concept(path: Path, meaning: str) -> str | None:
+    """The value of a concept of a DICOM SR, if there is one.
+
+    The honest answer of the survival model in this run is the sentence
+    "not available" with the reason. A risk band - "low", "intermediate" -
+    would be a number the model could not compute.
+    """
+    try:
+        import pydicom
+    except Exception:
+        return None
+    try:
+        dataset = pydicom.dcmread(str(path))
+    except Exception:
+        return None
+
+    def walk(ds):
+        for element in ds:
+            if element.VR != "SQ":
+                continue
+            for item in element.value:
+                yield item
+                yield from walk(item)
+
+    wanted = meaning.lower()
+    for item in walk(dataset):
+        concept = getattr(item, "ConceptNameCodeSequence", None)
+        if not concept:
+            continue
+        if str(concept[0].CodeMeaning).lower() == wanted:
+            return str(getattr(item, "TextValue", "") or getattr(item, "MeasuredValueSequence", ""))
+    return ""
+
+
 def synthetic_ct(path: Path) -> str:
     """A small CT-like volume with a round lesion."""
     import numpy as np
@@ -465,7 +499,33 @@ def run(skip_slow: bool = False) -> Report:
                 report.ok("the device list offers the synthetic signal")
             else:
                 report.fail("the device list does not offer the synthetic signal")
-        # -- 4d. the fusion path -----------------------------------------------
+        # -- 4d. the survival model without a structure set --------------------
+        # Five of the seven features of the survival model are tumour
+        # features, and the tumour is drawn on the radiotherapy structure
+        # set.  The synthetic CT of this test has no structure set, so the
+        # model cannot answer - and the answer must say so and carry no
+        # risk score.  A risk of zero would be a statement about a tumour
+        # that was never measured.
+        prognostication = modality_results.get("prognostication")
+        if prognostication:
+            results = prognostication.get("results", {})
+            if results.get("available") is False:
+                report.ok("the survival model says that it cannot answer without a structure set")
+            else:
+                report.fail(
+                    "the survival model answered without the gross tumour volume: "
+                    f"{sorted(results.keys())}"
+                )
+            if results.get("reason"):
+                report.ok("the survival model says why it cannot answer")
+            else:
+                report.fail("the survival model carries no reason")
+            if "risk_score" in results or "risk_band" in results:
+                report.fail("the survival answer carries a risk it could not measure")
+            else:
+                report.ok("the survival answer carries no risk score")
+
+        # -- 4e. the fusion path -----------------------------------------------
         # The fusion head of this build was never trained, so it reports no
         # finding.  The request has to be served - the graph runs - and the
         # answer must not carry a risk level: a number that came out of an
@@ -532,6 +592,34 @@ def run(skip_slow: bool = False) -> Report:
                 report.ok(f"the FHIR bundle carries {len(observations)} observations")
             else:
                 report.fail("the FHIR bundle carries no observation")
+
+            # The risk of the survival model is a local code.  The model
+            # could not answer in this run, so the bundle must not state a
+            # risk: an Observation of a risk that was never computed is a
+            # finding in the record of the patient.
+            risk_observations = [
+                observation
+                for observation in observations
+                if any(
+                    coding.get("code") == "prognostication-risk-score"
+                    for coding in observation.get("code", {}).get("coding", [])
+                )
+            ]
+            prognostication_results = (
+                modality_results.get("prognostication", {}).get("results", {})
+                if isinstance(modality_results.get("prognostication"), dict)
+                else {}
+            )
+            if prognostication_results.get("available") is False:
+                if risk_observations:
+                    report.fail("the FHIR bundle states a risk the model could not compute")
+                else:
+                    report.ok("the FHIR bundle states no risk the model could not compute")
+            elif prognostication_results:
+                if not risk_observations:
+                    report.fail("the FHIR bundle has no observation for the risk score")
+                else:
+                    report.ok("the FHIR bundle carries the risk score")
 
             # The spirometry Observations have to carry the values the
             # spirometer measured.  The estimate of the model - a
@@ -669,6 +757,57 @@ def run(skip_slow: bool = False) -> Report:
                     report.ok(f"the {fmt} report says that there is no finding")
                 else:
                     report.fail(f"the {fmt} report does not say that there is no finding")
+
+                # -- the survival model --------------------------------------
+                # The model could not answer in this run, so no report may
+                # state a risk band or a risk score for the patient.
+                prognostication_unavailable = (
+                    isinstance(modality_results.get("prognostication"), dict)
+                    and (
+                        modality_results["prognostication"]
+                        .get("results", {})
+                        .get("available")
+                        is False
+                    )
+                )
+                if not prognostication_unavailable:
+                    continue
+                if fmt == "json":
+                    payload = json.loads(out.read_text(encoding="utf-8"))
+                    prognostication = payload.get("prognostication") or (
+                        payload.get("modality_results") or {}
+                    ).get("prognostication") or {}
+                    prognostication = prognostication.get("results") or {}
+                    if (
+                        prognostication.get("risk_score") is not None
+                        or prognostication.get("risk_band")
+                    ):
+                        report.fail(
+                            "the json report states a risk the model could not compute"
+                        )
+                    else:
+                        report.ok("the json report states no risk the model could not compute")
+                elif fmt == "pdf":
+                    text = _pdf_text(out)
+                    if text is None:
+                        continue
+                    if "Risk band:" in text:
+                        report.fail("the pdf report states a risk the model could not compute")
+                    else:
+                        report.ok("the pdf report states no risk the model could not compute")
+                else:
+                    band = _dicom_sr_concept(out, "Risk band")
+                    if band is None:
+                        continue
+                    if band.strip():
+                        report.fail(
+                            "the dicom-sr report states a risk the model could not compute: "
+                            f"{band}"
+                        )
+                    else:
+                        report.ok(
+                            "the dicom-sr report states no risk the model could not compute"
+                        )
 
     # -- 7. nothing left the machine -----------------------------------------
     if BLOCKED_ATTEMPTS:

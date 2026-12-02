@@ -15,6 +15,12 @@ import React from 'react'
 import type { ModalityResult } from '../lib/types'
 import { ConfidenceBadge } from './ConfidenceBadge'
 import { fmt, survivalPercent } from '../lib/format'
+import {
+  prognosticationAvailable,
+  prognosticationBand,
+  prognosticationHeadline,
+  prognosticationReason,
+} from '../lib/prognostication'
 import { stageColor } from '../lib/sleep/hypnogram'
 import { SleepHypnogram } from './SleepHypnogram'
 
@@ -423,14 +429,37 @@ export function AdherenceResult({ result }: { result: ModalityResult }) {
 export function PrognosticationResult({ result }: { result: ModalityResult }) {
   const r = result.results || {}
   const survival = r.survival_probability || {}
-  const band = r.risk_band
+
+  // The model could not answer: the panel says why and prints no number.
+  // Five of the seven features of the model are tumour features, so
+  // without the structure set there is nothing to score — and a risk of
+  // zero would be a statement about a tumour that was never measured.
+  if (!prognosticationAvailable(result)) {
+    return (
+      <div className="space-y-4 animate-fade-in">
+        <Header
+          headline="not available"
+          badges={<span className="badge badge-warning">no risk reported</span>}
+          result={result}
+          modality="prognostication"
+        />
+        <div className="p-3 inset-well" role="status">
+          <p className="text-[12px] text-[var(--text-muted)]">{prognosticationReason(result)}</p>
+        </div>
+        <Note text={r.clinical_note} />
+      </div>
+    )
+  }
+
+  const band = prognosticationBand(result)
   const bandBadge =
     band === 'high' ? 'badge-danger' : band === 'intermediate' ? 'badge-warning' : 'badge-success'
+  const percentile = typeof r.risk_percentile === 'number' ? r.risk_percentile : null
 
   return (
     <div className="space-y-4 animate-fade-in">
       <Header
-        headline={`risk ${fmt(r.risk_score, 3)}`}
+        headline={prognosticationHeadline(result)}
         badges={
           <>
             {band && <span className={bandBadge}>{band} risk</span>}
@@ -456,6 +485,11 @@ export function PrognosticationResult({ result }: { result: ModalityResult }) {
           { label: 'deepsurv risk', value: fmt(r.deep_surv_log_risk, 3) },
         ]}
       />
+      <p className="text-[10.5px] text-[var(--text-faint)]">
+        {percentile != null && r.risk_percentile_of
+          ? `The percentile is the share of the ${r.risk_percentile_of} patients of the training cohort that this patient ranks above.`
+          : 'The risk score is measured against the training cohort.'}
+      </p>
       <Note text={r.clinical_note} />
     </div>
   )

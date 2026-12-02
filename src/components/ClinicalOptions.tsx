@@ -5,8 +5,16 @@
 // optional — the sidecar imputes a missing age with the training-cohort
 // median and the adherence model falls back to an uncalibrated estimate,
 // and both facts are shown in the result.
+//
+// The survival model needs one more thing that is **not** optional: the
+// gross tumour volume, which comes from the radiotherapy structure set.
+// Five of its seven features are tumour features, so without the
+// structure set the model has no answer — the sidecar says so instead of
+// scoring a tumour of zero.
 
 import React from 'react'
+import { open as openDialog } from '@tauri-apps/plugin-dialog'
+import { insideTauri } from '../lib/sidecar'
 
 export interface ClinicalOptionState {
   age: string
@@ -16,6 +24,8 @@ export interface ClinicalOptionState {
   n_stage: string
   calibration: string
   analysis: string
+  /** The radiotherapy structure set of the patient (a path on the machine). */
+  structureSet: string
 }
 
 export const EMPTY_CLINICAL_OPTIONS: ClinicalOptionState = {
@@ -26,6 +36,7 @@ export const EMPTY_CLINICAL_OPTIONS: ClinicalOptionState = {
   n_stage: '',
   calibration: '1.0',
   analysis: 'nodule',
+  structureSet: '',
 }
 
 const STAGES = ['I', 'II', 'III', 'IV', '']
@@ -42,6 +53,7 @@ export function toOptionPayload(
     if (state.stage.trim()) payload.stage = state.stage.trim()
     if (state.t_stage.trim()) payload.t_stage = Number(state.t_stage)
     if (state.n_stage.trim()) payload.n_stage = Number(state.n_stage)
+    if (state.structureSet.trim()) payload.rtstruct_path = state.structureSet.trim()
   }
   if (modality === 'adherence') {
     const value = Number(state.calibration)
@@ -64,6 +76,23 @@ export function ClinicalOptionsForm({
 }) {
   const set = (key: keyof ClinicalOptionState) => (event: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
     onChange({ ...state, [key]: event.target.value })
+  }
+
+  const pickStructureSet = async () => {
+    // The dialog is a Tauri feature: in a browser there is no path for
+    // the sidecar to read, so the button is not offered there.
+    if (!insideTauri()) return
+    try {
+      const file = await openDialog({
+        filters: [{ name: 'Radiotherapy structure set', extensions: ['dcm', 'dicom', 'zip'] }],
+        multiple: false,
+      })
+      if (file && !Array.isArray(file)) {
+        onChange({ ...state, structureSet: file })
+      }
+    } catch (e) {
+      console.error('the structure set could not be chosen', e)
+    }
   }
 
   if (modality === 'prognostication') {
@@ -124,9 +153,36 @@ export function ClinicalOptionsForm({
             />
           </div>
         </div>
+        <div className="mt-2 flex items-end gap-2 flex-wrap">
+          <div className="w-64">
+            <label className="label" htmlFor="progn-structure-set">structure set (RTSTRUCT)</label>
+            <input
+              id="progn-structure-set"
+              className="input mono"
+              placeholder="not attached"
+              readOnly
+              value={state.structureSet}
+            />
+          </div>
+          {insideTauri() && (
+            <button
+              type="button"
+              className="btn-secondary text-[11px]"
+              onClick={pickStructureSet}
+              aria-describedby="progn-structure-set-hint"
+            >
+              choose…
+            </button>
+          )}
+          <p id="progn-structure-set-hint" className="text-[10.5px] text-[var(--text-faint)] flex-1 min-w-[220px]">
+            The model measures the tumour on the planning CT, and the tumour is
+            drawn on the radiotherapy structure set. Without it the model cannot
+            answer, and the panel says so.
+          </p>
+        </div>
         <p className="text-[10.5px] text-[var(--text-faint)] mt-2">
           A missing age is imputed with the median of the training cohort, never with a zero.
-          The model needs the gross tumour volume, which it takes from the scan.
+          The model needs the gross tumour volume, which it takes from the structure set.
         </p>
       </div>
     )

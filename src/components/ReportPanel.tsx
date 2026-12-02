@@ -16,6 +16,7 @@ import {
   type PatientExportKind,
 } from '../lib/patientExport'
 import { fusionAvailable } from '../lib/fusion'
+import { prognosticationAvailable, prognosticationPercentileLabel } from '../lib/prognostication'
 
 type ExportFormat = 'pdf' | 'fhir' | 'dicom-sr' | 'json'
 
@@ -191,7 +192,15 @@ export function ReportPanel({ patientContext, modalityResults, fusionResult, onE
       ? `Stage: ${modalityResults.sleep_staging.results.stage_label ?? modalityResults.sleep_staging.results.stage}`
       : `Sleep efficiency: ${modalityResults.sleep_staging?.results?.summary?.sleep_efficiency_percent?.toFixed(1) ?? '—'}% · ${modalityResults.sleep_staging?.results?.summary?.total_sleep_time_minutes?.toFixed(0) ?? '—'} min asleep`,
     adherence: `Doses: ${modalityResults.adherence?.results?.doses_taken ?? '—'}/${modalityResults.adherence?.results?.doses_detected ?? '—'} taken · ${modalityResults.adherence?.results?.adherence_status ?? '—'}${modalityResults.adherence?.results?.mean_peak_flow_lpm != null ? ` · ${modalityResults.adherence.results.mean_peak_flow_lpm.toFixed(0)} L/min` : ''}`,
-    prognostication: `Risk: ${modalityResults.prognostication?.results?.risk_band ?? '—'} (score ${modalityResults.prognostication?.results?.risk_score?.toFixed(3) ?? '—'})${modalityResults.prognostication?.results?.survival_probability?.['1_year'] != null ? ` · 1-year survival ${Math.round(modalityResults.prognostication.results.survival_probability['1_year'] * 100)}%` : ''}`,
+    prognostication: (() => {
+      const r = modalityResults.prognostication?.results
+      if (!r) return 'Risk: —'
+      // The model could not answer: the report says so and carries no
+      // risk number.
+      if (!prognosticationAvailable(r)) return 'Risk: not available — the model could not answer'
+      const percentile = prognosticationPercentileLabel(r)
+      return `Risk: ${r.risk_band ?? '—'}${percentile ? ` · ${percentile}` : ''}${r.survival_probability?.['1_year'] != null ? ` · 1-year survival ${Math.round(r.survival_probability['1_year'] * 100)}%` : ''}`
+    })(),
     classical_cv: (() => {
       const r = modalityResults.classical_cv?.results
       if (!r) return 'Measurement: —'

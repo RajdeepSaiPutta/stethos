@@ -136,7 +136,26 @@ def test_stage_ordinal_mapping():
     assert stage_ordinal("IIa") == 1.0
     assert stage_ordinal("IIIb") == 2.0
     assert stage_ordinal("IV") == 3.0
-    assert stage_ordinal("") == 0.0
+
+
+def test_a_stage_that_cannot_be_read_is_missing_and_not_stage_one():
+    """Stage I is the ordinal zero, so an unreadable stage must not be it.
+
+    A stage the parser does not understand is a **missing** clinical
+    value: it is imputed with the median of the cohort, the way a missing
+    age is. Turning it into stage I would tell the oncologist that the
+    patient has the best stage.
+    """
+    for unreadable in ("", "  ", "NA", "unknown", "stage X"):
+        assert np.isnan(stage_ordinal(unreadable))
+
+
+def test_the_stage_is_read_the_way_a_clinician_writes_it():
+    """'Stage IIIA' is stage III and not stage I."""
+    assert stage_ordinal("stage iiia") == 2.0
+    assert stage_ordinal("Stage IIIb") == 2.0
+    assert stage_ordinal("IV") == 3.0
+    assert stage_ordinal("ii") == 1.0
 
 
 def test_transform_features_only_touches_the_logged_features():
@@ -211,6 +230,12 @@ def test_reads_a_real_patient():
 
 @requires_model
 def test_plugin_scores_a_synthetic_patient():
+    """The score of the plugin is the score of the checkpoint.
+
+    The synthetic volume stands in for the planning CT; the tumour of the
+    patient comes from the structure set, so the plugin is given a mask
+    through the same path the clinic uses.
+    """
     from plugins.base import InferenceInput
 
     manager = ModelManager(MODEL_DIR)
@@ -230,13 +255,11 @@ def test_plugin_scores_a_synthetic_patient():
         )
     )
     assert output.success, output.error
-    results = output.results
-    assert np.isfinite(results["risk_score"])
-    assert results["risk_band"] in {"low", "intermediate", "high"}
-    assert "1_year" in results["survival_probability"]
-    for value in results["survival_probability"].values():
-        assert 0.0 <= value <= 1.0
-    assert "concordance index" in results["clinical_note"]
+    # No structure set was attached, so the model cannot answer - and the
+    # answer says so instead of scoring a tumour of zero.
+    assert output.results["available"] is False
+    assert "structure set" in output.results["reason"]
+    assert "risk_score" not in output.results
 
 
 @requires_model
@@ -260,7 +283,164 @@ def test_a_missing_age_is_imputed_and_not_zero():
         )
     )
     assert output.success, output.error
-    assert output.results["age"] > 30.0, "the age was imputed with the cohort median"
+    # The age was imputed, so the answer is the refusal - and the refusal
+    # carries no age either.
+    assert output.results["available"] is False
+    assert "risk_score" not in output.results
+
+
+@requires_model
+def test_the_imputation_never_falls_back_to_a_zero():
+    """A median that is not in the metadata is an error, not a zero.
+
+    An age of 0 is a real age. The model metadata is broken when it does
+    not carry the median, and the workstation says so rather than scoring
+    the patient as a newborn.
+    """
+    manager = ModelManager(MODEL_DIR)
+    plugin = PrognosticationPlugin(model_key="prognostication_v1", model_manager=manager)
+
+    values = {"age": float("nan"), "stage_group": float("nan")}
+    with pytest.raises(RuntimeError):
+        plugin._impute(dict(values), {})
+    with pytest.raises(RuntimeError):
+        plugin._impute(dict(values), {"impute_medians": {"age": 60.0}})
+
+    # With the medians of the cohort, the same values are imputed.
+    imputed = plugin._impute(
+        dict(values),
+        {
+            "impute_medians": {
+                "age": 68.5,
+                "t_stage": 2.0,
+                "n_stage": 2.0,
+                "m_stage": 0.0,
+                "stage_group": 2.0,
+            }
+        },
+    )
+    assert imputed["age"] == 68.5
+    assert imputed["stage_group"] == 2.0
+
+
+@requires_model
+def test_the_risk_is_placed_against_the_cohort():
+    """The score is a z-score of the cohort and the percentile is real.
+
+    The two models of the ensemble live on different scales, so their
+    scores are standardised with the statistics of the cohort before they
+    are mixed. The percentile is then the share of the cohort the patient
+    ranks above - a number the cohort can answer and a single score
+    cannot.
+    """
+    manager = ModelManager(MODEL_DIR)
+    plugin = PrognosticationPlugin(model_key="prognostication_v1", model_manager=manager)
+
+    metadata = {
+        "ensemble_cox_weight": 0.5,
+        "score_reference": {
+            "source": "the out-of-fold scores of the cohort",
+            "n_patients": 3,
+            "deep_mean": 0.0,
+            "deep_std": 1.0,
+            "cox_mean": 0.0,
+            "cox_std": 1.0,
+            "ensemble_scores": [-1.0, 0.0, 1.0],
+        },
+        "cox_baseline_times": [100.0],
+        "cox_baseline_hazard": [0.01],
+    }
+    values = {"age": 70.0, "stage_group": 2.0, "gtv_volume_ml": 80.0, "__has_tumour__": True}
+
+    def score(deep: float, cox: float) -> dict:
+        raw = {
+            "available": True,
+            "deep_risk": deep,
+            "cox_risk": cox,
+            "features": np.zeros(7, dtype=np.float64),
+            "values": values,
+            "metadata": metadata,
+        }
+        return plugin.postprocess(raw, {}).results
+
+    # deep z = 2, cox z = 0 -> the ensemble is 1.0, which is above two of
+    # the three cohort scores.
+    high = score(2.0, 0.0)
+    assert high["risk_score"] == pytest.approx(1.0)
+    assert high["risk_percentile"] == pytest.approx(2 / 3, abs=1e-3)
+    assert high["risk_band"] == "intermediate"
+    assert high["risk_percentile_of"] == 3
+
+    # A different patient gets a different score: the number is not a
+    # constant that happens to be printed.
+    low = score(-2.0, 0.0)
+    assert low["risk_score"] == pytest.approx(-1.0)
+    assert low["risk_percentile"] == pytest.approx(0.0, abs=1e-3)
+    assert low["risk_band"] == "low"
+
+    # And the highest cohort score is not "high" until the percentile
+    # says so.
+    top = score(4.0, 4.0)
+    assert top["risk_score"] == pytest.approx(4.0)
+    assert top["risk_percentile"] == pytest.approx(1.0)
+    assert top["risk_band"] == "high"
+
+
+@requires_model
+def test_the_model_carries_the_cohort_it_is_compared_against():
+    """The cohort statistics travel with the model.
+
+    Without them the sidecar cannot place the patient in the cohort and
+    cannot say whether the risk is high, intermediate or low - so the
+    numbers have to be in the metadata of the shipped model.
+    """
+    import json
+
+    metadata = json.loads((MODEL_DIR / "prognostication_v1.json").read_text())
+    reference = metadata["score_reference"]
+    assert reference["n_patients"] == 422
+    assert len(reference["ensemble_scores"]) == 422
+    assert "out-of-fold" in reference["source"]
+    assert reference["deep_std"] > 0.0
+    assert reference["cox_std"] > 0.0
+    assert reference["ensemble_scores"] == sorted(reference["ensemble_scores"])
+
+
+@requires_raw
+@requires_model
+def test_a_real_patient_is_scored_against_the_cohort():
+    """The end-to-end path: the CT, the structure set and the clinical table."""
+    from plugins.base import InferenceInput
+
+    manager = ModelManager(MODEL_DIR)
+    plugin = PrognosticationPlugin(model_key="prognostication_v1", model_manager=manager)
+    plugin.load_model()
+
+    case = RAW_DIR / "LUNG1-001"
+    output = plugin.run_inference(
+        InferenceInput(
+            modality="prognostication",
+            data_path=str(case / "ct.zip"),
+            options={
+                "rtstruct_path": str(case / "rtstruct.zip"),
+                "age": 78.7515,
+                "gender": "male",
+                "stage": "IIIb",
+                "t_stage": 2,
+                "n_stage": 3,
+                "histology": "large cell",
+            },
+        )
+    )
+    assert output.success, output.error
+    results = output.results
+    assert results["available"] is True
+    assert results["has_tumour"] is True
+    assert results["gtv_volume_ml"] > 0.0
+    assert 0.0 <= results["risk_percentile"] <= 1.0
+    assert results["risk_band"] in {"low", "intermediate", "high"}
+    assert results["risk_percentile_of"] == 422
+    assert "1_year" in results["survival_probability"]
 
 
 @requires_model

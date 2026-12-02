@@ -214,17 +214,32 @@ def _measurements_for(modality: str, r: Dict[str, Any]) -> List[Any]:
         num(r.get("doses_taken"), "", None, "Doses taken")
         num(r.get("mean_peak_flow_lpm"), "L/min", "L/min", "Mean peak flow")
     elif modality == "prognostication":
-        text(r.get("risk_band"), "Risk band")
-        num(r.get("risk_score"), "", None, "Risk score")
-        survival = r.get("survival_probability") or {}
-        for horizon, probability in survival.items():
-            if isinstance(probability, (int, float)):
+        if r.get("available") is False:
+            # The model could not answer: the report carries the reason
+            # and no risk level, because a risk level that was never
+            # computed is not a finding.
+            text("not available", "Risk")
+            text(r.get("reason"), "Note")
+        else:
+            text(r.get("risk_band"), "Risk band")
+            num(r.get("risk_score"), "", None, "Risk score")
+            percentile = r.get("risk_percentile")
+            if isinstance(percentile, (int, float)) and not isinstance(percentile, bool):
                 num(
-                    100.0 * float(probability),
+                    100.0 * float(percentile),
                     "%",
                     "%",
-                    f"Survival probability ({str(horizon).replace('_', ' ')})",
+                    "Percentile in the training cohort",
                 )
+            survival = r.get("survival_probability") or {}
+            for horizon, probability in survival.items():
+                if isinstance(probability, (int, float)):
+                    num(
+                        100.0 * float(probability),
+                        "%",
+                        "%",
+                        f"Survival probability ({str(horizon).replace('_', ' ')})",
+                    )
     elif modality == "classical_cv":
         text(r.get("analysis"), "Measurement")
         if r.get("analysis") == "nodule":
