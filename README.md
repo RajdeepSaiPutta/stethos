@@ -17,20 +17,59 @@ installed on — no account, no API key, no network call at inference time.
 | **CT quantification** | lung volume, LAV %, ground-glass %, mean HU from a whole CT | TotalSegmentator v2.0.1 (1228 CTs) | yes — volume-level validation against the expert masks |
 | **CT emphysema** | emphysema pattern (normal / centrilobular / panlobular / paraseptal) and severity | Computed Tomography Emphysema Database, Copenhagen | yes — val macro-F1 0.764 |
 | **Sleep staging** | AASM five-stage staging from a PSG epoch or a whole night | Sleep-EDF Expanded (Sleep Cassette), PhysioNet | yes — val macro-F1 0.792, κ 0.842 |
-| **Inhaler adherence** | doses detected vs doses taken, inhalation technique, peak flow | DPI-Watch (Zenodo 15221786) + Taylor et al. (Zenodo 5016951) | yes — test-subject macro-F1 1.00 |
-| **Survival prognosis** | risk score and 1/2/5-year survival for non-small-cell lung cancer | TCIA NSCLC-Radiomics (Lung1), 422 patients | yes — cross-validated C-index 0.592 ± 0.042 |
+| **Inhaler adherence** | doses detected vs doses taken, inhalation technique, peak flow | DPI-Watch (Zenodo 15221786) + Taylor et al. (Zenodo 5016951) | yes — test-subject macro-F1 1.00. The **absolute** peak flow needs a device calibration; without one it is not reported |
+| **Survival prognosis** | risk score and 1/2/5-year survival for non-small-cell lung cancer | TCIA NSCLC-Radiomics (Lung1), 422 patients | yes — cross-validated C-index 0.610 ± 0.045 |
 
-### The three original modalities (shipped, synthetic training data)
+### The four original modalities
 
 | modality | what it does | validated |
 |---|---|---|
-| **Breath sounds** | 12-class lung-sound classifier | **no** — trained on synthetic sounds |
+| **Breath sounds** | 4-class lung-sound classifier (normal / crackle / wheeze / both) | **no** — trained on **SPRSound**, a corpus of **paediatric** respiratory recordings, with a split by patient (macro-F1 0.561 on the held-out patients). Its performance on **adults is unknown**, and the "both" class is not learnable at the 36 windows the corpus holds |
 | **Chest X-ray** | 14-pathology DenseNet121 + MobileNetV3 U-Net segmenter (lungs, heart, trachea) | **no** — trained on synthetic radiographs |
 | **Spirometry** | obstruction pattern and GOLD stage | **no** — trained on synthetic flow-volume curves |
-| **Fusion** | cross-attention fusion of breath + X-ray + spirometry into one risk level | **no** — trained on synthetic combinations |
+| **Fusion** | cross-attention fusion of breath + X-ray + spirometry | **no** — the head was **never trained**: it carries the initial weights of its architecture, so it reports **no finding**. The graph runs so that the workstation path stays exercised, but no risk level, probability or contribution is shown, exported or written into a report |
 
 The five clinical workstations are the models with a real cohort behind them.
-The four legacy models exercise the pipeline; their cards say so.
+The breath classifier is trained on real recordings now, but it is **not
+clinically validated** and it was trained on children; the other three
+legacy models exercise the pipeline on synthetic data. Every card says so
+plainly — see [`MODEL_CARDS.md`](MODEL_CARDS.md), which is generated from
+the weights themselves and cannot drift away from them.
+
+### The train/serve parity audit
+
+Every shipped model was checked by running its **runtime** front end and its
+**training** front end over the same corpus and comparing the result. Four
+models did not agree, and all four are fixed:
+
+- **Survival prognosis** was the worst of them: the corpus builder
+  compressed the skewed features **by row** instead of by column, and the
+  checkpoint stored the mean and the standard deviation of the *already
+  standardised* table — 0 and 1 — instead of the scaling parameters the
+  sidecar needs. The graph was therefore served raw features. The
+  concordance index of the shipped path was **0.55** where the model was
+  worth **0.64**. Both ends are fixed and the model was retrained; the
+  cross-validated C-index rose from 0.592 to **0.610 ± 0.045**.
+- **CT emphysema** substituted the scanner padding *before* the resize at
+  runtime and *after* it during training, and resized the whole frame to
+  224 while the corpus was stored at 256 and cropped to 224. A fifth of
+  every slice is padding. The chain now lives in one place and both sides
+  call it.
+- **Chest X-ray** resized a float array with `cv2.INTER_AREA` at runtime
+  while the trainer resized a uint8 array with `cv2.INTER_LINEAR` — a
+  different operator on a different dtype, so the network was shown
+  something the corpus never contained.
+- **Inhaler technique** reported an absolute peak flow from an uncalibrated
+  recording. The absolute level of the acoustic envelope depends on the
+  gain of the recording device: a recording ten times quieter moves the
+  median estimate from 57 L/min to 29 L/min and changes the technique band
+  of **225 of the 287** reference inhalations. The absolute flow, the band
+  and the score are now reported only for a calibrated recording — and are
+  **absent**, not zero, otherwise. The relative strength of each
+  inhalation is free of the gain and is always reported.
+
+Sleep staging, CT quantification and the adherence **event** model were
+already in parity and were left alone.
 
 ### Conducting a spirometry test in the app
 
@@ -73,6 +112,16 @@ exported record. The exported report follows the same rule: the PDF, the
 DICOM SR and the FHIR bundle carry the measured values, and the FHIR
 Observations never carry the estimate of the model.
 
+Beside the measured values the panel carries the **reference values** of the
+**GLI-2012 equations** (Quanjer et al., *Eur Respir J* 2012;40(6):1324-43) —
+the predicted value, the lower and the upper limit of normal and the
+z-score of every parameter that was **actually measured**. A parameter that
+was not measured has no reference value at all, and when the record does not
+hold the age, the sex or the height the equations need, the panel says which
+of them is missing instead of printing a number it cannot justify. The
+citation travels with the block, so the table on the screen cannot be
+separated from the paper it came from.
+
 ### Sleep staging, and what the panel does not show
 
 A sleep study is read as a **hypnogram** — the stage of every 30 s epoch of
@@ -105,6 +154,52 @@ patient cascades to their studies and still leaves the audit row.
   exactly as it was written. A patient without a plan gets a bundle without
   a `CarePlan`, and a withdrawn plan stays in the record but does not go
   into the export.
+- The **visit note** is written by the clinician too, and the app never
+  writes a word of it: there is no template, no suggestion, no auto-fill and
+  no summary of the session to paste in. What the clinician types is stored
+  as it was typed — line breaks included — together with its title, its
+  author and whether it is a draft or signed. A note that is not signed stays
+  a draft and says so in the record. The *Print the note* button writes that
+  text, **unchanged**, onto a printable sheet; it does not add a section,
+  correct a sentence or reorder the lines.
+
+### Clinical scores
+
+The **Clinical Scores** view computes **19 published rules** — CURB-65,
+CRB-65, BODE, the GOLD grade and the GOLD ABE group, mMRC, CAT, DECAF, the
+Asthma Control Test, STOP-BANG, the Epworth sleepiness scale, the Wells
+score for pulmonary embolism, PERC, the GAP index of IPF, the arterial
+blood gas and compensation panel, the DLCO severity grade, the six-minute
+walk distance, the bronchodilator response and the Charlson index.
+
+- Every score is a **rule that was published**, implemented once in
+  `python/clinical/` together with its citation. The form the app draws is
+  the description the sidecar sends, so a form and its rule cannot drift
+  apart.
+- The sidecar computes the result from the inputs. A caller cannot post a
+  number: the endpoint recomputes it from the inputs it was given.
+- A score is **derived, not measured**. It is kept in the record with its
+  inputs and the whole result so the arithmetic can be checked later, and
+  the FHIR bundle carries it as an `Observation` with a note that says so.
+  The panel never suggests a treatment; the band is the one the authors
+  published, and the clinician decides what to do with it.
+
+### Exporting the record
+
+The *Report* view exports the record of the patient, not only the window:
+
+- **Longitudinal PDF** — the patient, every kept clinical score, every
+  measurement with its unit and whether it was measured or estimated, the
+  examinations, the care plan and a provenance page.
+- **Measurements CSV** and **clinical scores CSV** — one row per value,
+  with the source column that says where each value came from.
+- **Record bundle (ZIP)** — the summary PDF, both CSVs, `patient.json`, the
+  FHIR bundle and one report per examination, written into
+  `<data dir>/exports/` and recorded in the audit trail with its SHA-256.
+- **Printable visit note** — the note of the clinician on one sheet, exactly
+  as it was written, with the patient, the author and the date on it. It is
+  the only export that carries no number of a model and no value the
+  clinician did not write: the sheet holds the note and nothing else.
 
 ### The 3D viewer
 
@@ -154,7 +249,9 @@ anyway.
    the volume fraction of the lung below −950 HU.
 5. **Export** the report as a clinical PDF, a **FHIR bundle**, a **DICOM
    Structured Report** or raw JSON from the *Report* view. The report
-   contains every modality of the session, not only the first three.
+   contains every modality of the session, not only the first three. The
+   same view exports the **whole record** of the patient as a longitudinal
+   PDF, a CSV of the measurements or a ZIP bundle.
 
 Nothing is uploaded. The session lives in the local profile; the models are
 files inside the installer.
@@ -286,10 +383,12 @@ VRAM budget, CUDA and ROCm detection, a sidecar that will not start and the
 │   │   ├── ModalityPanel.tsx     # the drop zone and the result of one modality
 │   │   ├── ClinicalResults.tsx   # the five clinical workstations
 │   │   ├── ClinicalOptions.tsx   # the clinical input forms
+│   │   ├── ClinicalScoresPanel.tsx # the 19 published scores, with citations
 │   │   └── Xray3DViewer.tsx      # 3d mpr + volume + lung meshes
 ├── src-tauri/                 # rust backend + tauri config
 ├── python/                    # fastapi sidecar
 │   ├── api/main.py            # /health, /inference, /fusion, /models, /export
+│   ├── clinical/              # the published scores, one source of truth
 │   ├── plugins/               # one package per modality
 │   │   ├── base/              # checkpointing, trainer, memmap dataset, ONNX export
 │   │   ├── ct_quant/  ct_emphysema/  sleep_staging/

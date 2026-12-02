@@ -2,23 +2,32 @@
 
 Every model Stethos ships, with the data it was trained on, the licence of that data and the measured performance. The cards of the ONNX models are generated from their metadata sidecar by `scripts/generate_model_cards.py` — they cannot drift away from the shipped weights.
 
-_Generated on 2026-11-29 from `python/models/`._
+_Generated on 2026-12-02 from `python/models/`._
 
-> **None of these models is a medical device.** Five of them were trained on synthetic data and carry no clinical validation at all; the six in-house models are validated on public cohorts and are documented as such. The limitations of each model are listed with its card.
+> **None of these models is a medical device.**
+>
+> | trained on | models | clinical validation |
+> | --- | --- | --- |
+> | synthetic data | 3 | none at all |
+> | a public cohort | 6 | held-out patients of that cohort |
+> | real data | 1 | none - the reason is on the card |
+> | never trained | 1 | none - it reports no finding |
+>
+> The limitations of each model are listed with its card, and a model that does not know a class says so.
 
 | model | task | data | clinical validation |
 | --- | --- | --- | --- |
 | `adherence_technique_v1` | Estimates the peak inspiratory flow (L/min) of an inhalation from its sound | Inhaler audio and spirometry flow data, Taylor et al. (Zenodo 5016951) | yes (Taylor et al. (Zenodo 5016951), split by participant) |
 | `adherence_v1` | Recognises inhaler actuation, inhalation and exhalation in a recording | DPI-Watch: An Inhaler Sound Dataset (Zenodo 15221786) | yes (DPI-Watch (Zenodo 15221786), split by subject) |
-| `breath_v1` | Classifies a lung-sound recording as normal, crackle, wheeze or both | synthetic lung sounds (10 000 generated waveforms) | **no** (synthetic training data) |
+| `breath_v1` | Classifies a lung-sound recording as normal, crackle, wheeze or both | SPRSound (IEEE BioCAS Respiratory Sound Track Challenge) | **no** — The model was trained on a public research corpus of paediatric respiratory sounds and evaluated on held-out patients of that corpus. No clinical study, no comparison against auscultation by a clinician and no prospective validation was carried out, and the corpus is paediatric while this workstation is used on adults. |
 | `ct_emphysema_v1` | emphysema subtype classification + severity regression | Computed Tomography Emphysema Database (University of Copenhagen) | yes (Computed Tomography Emphysema Database, patient-wise split) |
 | `ct_quant_v2` | lung segmentation + parenchymal tissue quantification | TotalSegmentator v2.0.1 (Zenodo record 10047263 / 10047292) | yes (TotalSegmentator v2.0.1, patient-wise split) |
-| `cxr_classifier_v1` | Fourteen CheXNet-style pathology classes on a chest radiograph | synthetic radiographs (5 000 generated images) | **no** (synthetic training data) |
-| `cxr_segmenter_v1` | Lung, heart and trachea segmentation of a chest radiograph | synthetic radiographs with generated masks | **no** (synthetic training data) |
-| `fusion_v1` | One risk level from breath, chest X-ray, spirometry and clinical features | synthetic combinations of the three synthetic modalities | **no** (synthetic training data) |
+| `cxr_classifier_v1` | Fourteen CheXNet-style pathology classes on a chest radiograph | synthetic radiographs (5 000 generated images) | **no** (synthetic training data) — Trained on synthetic data generated in-house. There is no cohort of measured patients behind this model, so it carries no clinical validation at all. |
+| `cxr_segmenter_v1` | Lung, heart and trachea segmentation of a chest radiograph | synthetic radiographs with generated masks | **no** (synthetic training data) — Trained on synthetic data generated in-house. There is no cohort of measured patients behind this model, so it carries no clinical validation at all. |
+| `fusion_v1` | One risk level from breath, chest X-ray, spirometry and clinical features - never produced, because the head was never trained | none - the fusion head was never trained, so it has no training set at all | **no** — The fusion head was never trained. There is no cohort of measured patients behind this model, so it carries no clinical validation at all. |
 | `prognostication_v1` | Risk stratification of non-small-cell lung cancer patients from the planning CT, the radiotherapy gross tumour volume and the clinical table | TCIA NSCLC-Radiomics (Lung1) | yes (TCIA NSCLC-Radiomics (Lung1), 5-fold cross-validation over 422 patients) |
 | `sleep_staging_v1` | AASM five-stage sleep staging from a 30 s PSG epoch | Sleep-EDF Expanded (Sleep Cassette), PhysioNet | yes (Sleep-EDF Expanded (Sleep Cassette), subject-wise split) |
-| `spirometry_v1` | Obstruction pattern and GOLD stage from a pulmonary function test | synthetic PFT traces (50 000 generated curves) | **no** (synthetic training data) |
+| `spirometry_v1` | Obstruction pattern and GOLD stage from a pulmonary function test | synthetic PFT traces (50 000 generated curves) | **no** (synthetic training data) — Trained on synthetic data generated in-house. There is no cohort of measured patients behind this model, so it carries no clinical validation at all. |
 
 ## `adherence_technique_v1`
 
@@ -52,7 +61,7 @@ _Generated on 2026-11-29 from `python/models/`._
 
 **Limitations.**
 
-- The absolute flow estimate depends on the microphone gain of the device; a single reference inhalation on the patient's own device is needed to calibrate it (the plugin exposes that correction).
+- The absolute flow estimate depends on the microphone gain of the device; a single reference inhalation on the patient's own device is needed to calibrate it (the plugin exposes that correction). Measured on the 287 reference inhalations: a recording ten times quieter moves the median estimate from 57 L/min to 29 L/min and changes the technique band of 225 of the 287 inhalations, so an uncalibrated recording has no absolute flow to report.
 - Twenty healthy adults performed the reference inhalations, so the model has not seen patients with airflow limitation.
 - Only one placebo Ellipta dry-powder inhaler was recorded.
 
@@ -102,29 +111,37 @@ _Generated on 2026-11-29 from `python/models/`._
 
 **Training data.**
 
-- dataset: synthetic lung sounds (10 000 generated waveforms)
-- licence: n/a — generated in-house
-- split: synthetic train/validation split
+- dataset: SPRSound (IEEE BioCAS Respiratory Sound Track Challenge)
+- licence: CC BY 4.0
+- split: by patient: 298 patients (9 372 windows) for training, 75 patients (2 644 windows) for validation. No recording of a validation patient is in the training set.
+- population: paediatric: 12 007 of the 12 016 windows come from patients under 18 years old and the median age is 4.0 years
+- recording: Yunting model II stethoscope at the paediatric respiratory department of Shanghai Children's Medical Center
+- citation: Q. Zhang, et al. “SPRSound: Open-Source SJTU Paediatric Respiratory Sound Database”, IEEE Transactions on Biomedical Circuits and Systems (TBioCAS), vol. 16, no. 5, pp. 867-881, Oct, 2022.
 
 **Clinical validation.**
 
-- **no** — Trained on synthetic data generated in-house. There is no cohort of measured patients behind this model, so it carries no clinical validation at all.
+- **no** — The model was trained on a public research corpus of paediatric respiratory sounds and evaluated on held-out patients of that corpus. No clinical study, no comparison against auscultation by a clinician and no prospective validation was carried out, and the corpus is paediatric while this workstation is used on adults.
 
 **Measured performance.**
 
 | measure | value |
 | --- | --- |
-| epochs completed | 1 |
-| split | synthetic train/validation split |
-| licence | n/a — generated in-house |
-| training data | synthetic lung sounds (10 000 generated waveforms) |
+| validation macro-F1 | 0.5612 |
+| epochs completed | 42 |
+| split | by patient: 298 patients (9 372 windows) for training, 75 patients (2 644 windows) for validation. No recording of a validation patient is in the training set. |
+| licence | CC BY 4.0 |
+| training data | SPRSound (IEEE BioCAS Respiratory Sound Track Challenge) |
+| citation | Q. Zhang, et al. “SPRSound: Open-Source SJTU Paediatric Respiratory Sound Database”, IEEE Transactions on Biomedical Circuits and Systems (TBioCAS), vol. 16, no. 5, pp. 867-881, Oct, 2022. |
 
 **Limitations.**
 
-- Trained on **synthetic** data that was generated in-house, not on measured patient data. The labels are the ones the generator drew, not the findings of a clinician.
-- No clinical validation. The numbers in the training report are the performance on the synthetic validation set and say nothing about a real patient.
-- The model cannot distinguish a real crackle from a synthetic one that looks like it.
-- Use it to exercise the workstation; do not report its findings.
+- **The corpus is paediatric and this workstation is used on adults.** SPRSound is the first open-access respiratory sound database in children: 12 007 of its 12 016 windows come from patients under 18 and the median age is 4 years. The chest of a four-year-old does not sound like the chest of a sixty-year-old, and the model has almost never heard an adult. Its performance on adults is unknown, and unknown is not good enough to report.
+- **The "both" class is not learnable at this sample size.** SPRSound holds 36 windows in which a crackle and a wheeze overlap - 25 of them in the training set and 11 in the validation set. The classifier does not recognise that class; its F1 is 0.00, and a recording that holds both sounds is reported as one of them.
+- **The performance is not a clinical result.** These are the numbers on held-out patients of one public corpus, measured with the labels of that corpus. They are not the sensitivity and specificity of auscultation by a clinician, and they say nothing about any other population, device or recording condition.
+- **The corpus is small and unevenly distributed.** 78 % of the windows are normal. The accuracy is therefore high while the macro F1 is 0.56; the macro F1 is the number to read.
+- **The model was trained on 1.28-second windows** and is served whole recordings. The network pools over time, so a long recording is answered, but the statistics of a long recording are not those of the window the model was trained on.
+- **The recordings were made with a Yunting model II stethoscope**, not with the microphone of this workstation and not with a handheld stethoscope. The front end normalises the dynamic range per clip, so a recording made with the microphone far from the chest is not the same input as one made close to it.
+- Rhonchi and stridor were not used: a rhonchus is not a wheeze, and a stridor is a sound of the upper airway. They are counted in the preparation report rather than folded into a class.
 
 ## `ct_emphysema_v1`
 
@@ -294,7 +311,7 @@ _Generated on 2026-11-29 from `python/models/`._
 
 ## `fusion_v1`
 
-**Task.** One risk level from breath, chest X-ray, spirometry and clinical features
+**Task.** One risk level from breath, chest X-ray, spirometry and clinical features - never produced, because the head was never trained
 
 **File.** `python/models/fusion_v1.onnx`
 
@@ -302,27 +319,27 @@ _Generated on 2026-11-29 from `python/models/`._
 
 **Training data.**
 
-- dataset: synthetic combinations of the three synthetic modalities
-- licence: n/a — generated in-house
-- split: synthetic train/validation split
+- dataset: none - the fusion head was never trained, so it has no training set at all
+- licence: n/a - no training data was ever used
+- split: n/a - no training run ever happened
 
 **Clinical validation.**
 
-- **no** — Trained on synthetic data generated in-house. There is no cohort of measured patients behind this model, so it carries no clinical validation at all.
+- **no** — The fusion head was never trained. There is no cohort of measured patients behind this model, so it carries no clinical validation at all.
 
 **Measured performance.**
 
 | measure | value |
 | --- | --- |
-| split | synthetic train/validation split |
-| licence | n/a — generated in-house |
-| training data | synthetic combinations of the three synthetic modalities |
+| split | n/a - no training run ever happened |
+| licence | n/a - no training data was ever used |
+| training data | none - the fusion head was never trained, so it has no training set at all |
 
 **Limitations.**
 
-- Trained on **synthetic** data that was generated in-house, not on measured patient data. The labels are the ones the generator drew, not the findings of a clinician.
-- No clinical validation. The numbers in the training report are the performance on the synthetic validation set and say nothing about a real patient.
-- **The shipped fusion head was never trained** - it carries the initial weights of the architecture. Its risk level carries no information at all.
+- **The shipped fusion head was never trained** - it carries the initial weights of the architecture. Its risk level, its probabilities and its per-modality contributions carry no information about the patient.
+- No clinical validation, and no training data to validate against: there is no cohort of measured patients behind this model.
+- The sidecar therefore reports **no finding** for fusion. The graph runs so that the workstation path stays exercised, but none of its numbers are shown, exported or written into a report.
 - It only accepts the three modalities it was built for - breath, chest X-ray and spirometry. The clinical workstations are outside of it on purpose.
 - Use it to exercise the workstation; do not report its findings.
 
@@ -349,13 +366,13 @@ _Generated on 2026-11-29 from `python/models/`._
 
 | measure | value |
 | --- | --- |
-| cross-validated ensemble C-index | 0.5918 |
-| … its standard deviation | 0.0422 |
-| cross-validated DeepSurv C-index | 0.5801 |
-| cross-validated Cox PH C-index | 0.5872 |
-| selected ridge penalty | 100.0000 |
+| cross-validated ensemble C-index | 0.6098 |
+| … its standard deviation | 0.0450 |
+| cross-validated DeepSurv C-index | 0.5975 |
+| cross-validated Cox PH C-index | 0.6036 |
+| selected ridge penalty | 1000.0000 |
 | weight of the Cox model in the ensemble | 0.5000 |
-| in-sample C-index | 0.6429 |
+| in-sample C-index | 0.6519 |
 | split | 5-fold cross-validation over 422 patients |
 | licence | CC BY-NC 3.0 |
 | training data | TCIA NSCLC-Radiomics (Lung1) |
@@ -367,7 +384,7 @@ _Generated on 2026-11-29 from `python/models/`._
 - The imaging features need the gross tumour volume, which comes from the radiotherapy structure set; without it the model falls back to the clinical and lung features only.
 - The survival times come from the treatment date of the radiotherapy cohort, so the model is calibrated for that population and not for an arbitrary clinic.
 - The cohort is retrospective and single-centre; the cross-validated concordance index is the only honest estimate of performance and it is not a regulatory validation.
-- The cross-validated concordance index of the shipped ensemble is 0.59 +- 0.04 (the Cox model alone 0.59, the DeepSurv network alone 0.58). The published models on this cohort reach about 0.63, so this model ranks patients only moderately well and must not be used to make treatment decisions on its own.
+- The cross-validated concordance index of the shipped ensemble is 0.61 +- 0.04 (the Cox model alone 0.60, the DeepSurv network alone 0.60). The published models on this cohort reach about 0.63, so this model ranks patients only moderately well and must not be used to make treatment decisions on its own.
 - The model uses seven features - age, stage, and the size and attenuation of the gross tumour volume. The full 49-feature table was tried and is *worse* (0.55): with 422 patients the extra features only add variance.
 - 22 of the 422 patients have no age in the source table. The missing value is imputed with the median of the training fold; it is never turned into a zero.
 - The ridge penalty and the ensemble weight are chosen on the same five folds that produce the reported number, so the number carries the usual few-thousandths of optimism.
