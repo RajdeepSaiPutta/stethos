@@ -487,3 +487,22 @@ VRAM budget, CUDA and ROCm detection, a sidecar that will not start and the
 
 The datasets and the papers behind every model are cited in its card in
 [`MODEL_CARDS.md`](MODEL_CARDS.md).
+
+### The training corpora
+
+The corpora are **not** part of the checkout: they are downloaded into
+`data/raw/` by `scripts/acquire_data.py`, verified against a SHA-256
+manifest, and every file is recorded with its source URL, its byte count
+and its checksum. That manifest is kept in the repository — it is the
+provenance of every model — at
+[`docs/data-manifest.json`](docs/data-manifest.json):
+
+```bash
+python scripts/acquire_data.py --list      # the corpora and their sources
+python scripts/acquire_data.py --all       # fetch and verify them
+python scripts/acquire_data.py --verify    # check what is on the disk
+```
+
+The models themselves do not need the corpora: they are shipped as ONNX
+graphs in `python/models/`, and the checkpoints that produced them are in
+`python/training_runs/`.
