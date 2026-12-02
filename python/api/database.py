@@ -822,7 +822,13 @@ class Database:
             connection.commit()
         finally:
             connection.close()
-        return {"id": report_id, "created_at": now}
+        return {
+            "id": report_id,
+            "patient_id": patient_id,
+            "kind": str(report.get("kind") or "json"),
+            "path": report.get("path"),
+            "created_at": now,
+        }
 
     def list_reports(self, patient_id: Optional[str] = None) -> List[Dict[str, Any]]:
         """What was exported, newest first."""

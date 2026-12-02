@@ -245,5 +245,23 @@ def test_the_endpoints_write_and_read_the_record(database):
     assert len(timeline["observations"]) == 1
     assert timeline["observations"][0]["unit"] == "L"
 
+    # A report that was exported is part of the record, so the document
+    # can be found again; the timeline carries it.
+    response = client.post(
+        "/reports",
+        json={
+            "patient_id": "E-1",
+            "kind": "pdf",
+            "study_id": study_id,
+            "path": "/tmp/stethos-report.pdf",
+        },
+    )
+    assert response.status_code == 200
+    assert response.json()["report"]["kind"] == "pdf"
+
+    timeline = client.get("/patients/E-1/timeline").json()
+    assert len(timeline["reports"]) == 1
+    assert timeline["reports"][0]["path"] == "/tmp/stethos-report.pdf"
+
     response = client.get("/patients/does-not-exist")
     assert response.status_code == 404
