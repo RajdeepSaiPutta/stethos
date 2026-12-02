@@ -734,7 +734,7 @@ export function App() {
             <h1 className="text-3xl font-semibold text-white mb-2">Welcome to Stethos</h1>
             <p className="text-[var(--text-muted)] mb-8">
               A respiratory diagnostics workstation. Every model runs on this machine — nothing
-              is sent anywhere. Start by creating or selecting a patient.
+              leaves it. Start by creating or selecting a patient.
             </p>
 
             {/* Existing patients */}
@@ -1055,7 +1055,7 @@ export function App() {
               modality="prognostication"
               icon={TrendingUp}
               title="Survival Risk Stratification"
-              description="CT of a non-small-cell lung cancer → risk score and survival estimate."
+              description="Planning CT, radiotherapy structure set and clinical table → the patient's place in the survival cohort, or a refusal."
               result={modalityResults.prognostication}
               patientContext={patientContext}
               onRun={handleFileSelect}
