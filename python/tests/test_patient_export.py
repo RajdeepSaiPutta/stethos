@@ -167,6 +167,59 @@ def test_longitudinal_pdf_is_a_pdf(client, database):
     assert len(response.content) > 4000
 
 
+def test_the_longitudinal_pdf_carries_the_note_of_the_finding(client, database):
+    """The record of a patient carries the sentence of its modality.
+
+    The longitudinal PDF is the document that leaves the building with
+    the history of a patient: a finding without the note that says where
+    it came from is a reading of the patient that nobody made.
+    """
+    _seed(database)
+    database.add_study(
+        {
+            "patient_id": "EXP-1",
+            "modality": "cxr",
+            "performed_at": "2026-11-21T10:00:00+00:00",
+            "source": "chest-radiograph.png",
+            "summary": "1 finding: Cardiomegaly",
+            "result": {
+                "positive_findings": ["Cardiomegaly"],
+                "measurements": {"cardiothoracic_ratio": 0.52},
+                "clinical_note": (
+                    "Both chest X-ray models were trained on synthetic "
+                    "radiographs and have never seen a real patient."
+                ),
+            },
+        }
+    )
+
+    response = client.post("/patients/EXP-1/export/pdf")
+    assert response.status_code == 200
+
+    text = _pdf_text(response.content)
+    if text is None:
+        pytest.skip("no PDF text extractor on this machine")
+    assert "Cardiomegaly" in text
+    assert "synthetic" in text and "radiographs" in text, text[:4000]
+
+
+def _pdf_text(content: bytes) -> str | None:
+    """The text of a PDF, when an extractor is installed."""
+    try:
+        from pdfminer.high_level import extract_text
+    except Exception:
+        return None
+    import tempfile
+
+    with tempfile.NamedTemporaryFile(suffix=".pdf") as handle:
+        handle.write(content)
+        handle.flush()
+        try:
+            return extract_text(handle.name)
+        except Exception:
+            return None
+
+
 def test_zip_holds_every_artefact(client, database):
     _seed(database)
     response = client.post("/patients/EXP-1/export/zip")

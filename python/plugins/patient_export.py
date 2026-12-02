@@ -187,6 +187,27 @@ def _value(value: Any, unit: Optional[str]) -> str:
     return f"{text} {unit}".strip() if unit else text
 
 
+def _finding(study: Dict[str, Any], styles) -> Paragraph:
+    """The finding of one examination, with the note of its modality.
+
+    The note is written by the modality and stored with the result of
+    the examination. A record that carries the finding and drops the
+    note says that a network read a patient — which is not what
+    happened, and the sentence costs one line.
+    """
+    summary = str(study.get("summary") or "—")
+    result = study.get("result")
+    note = ""
+    if isinstance(result, dict):
+        note = str(result.get("clinical_note") or "").strip()
+    if not note:
+        return Paragraph(escape(summary), styles["cell"])
+    return Paragraph(
+        f"{escape(summary)}<br/><font size=6.6 color='#777777'>{escape(note)}</font>",
+        styles["cell"],
+    )
+
+
 # ---------------------------------------------------------------------------
 # CSV
 # ---------------------------------------------------------------------------
@@ -399,10 +420,18 @@ def _pdf_story(
             rows.append([
                 _wrap(_date(study.get("performed_at")), styles["cell"]),
                 _wrap(str(study.get("modality") or "").replace("_", " "), styles["cell"]),
-                _wrap(study.get("summary") or "—", styles["cell"]),
+                _finding(study, styles),
                 _wrap(study.get("source") or "—", styles["cell"]),
             ])
         story.append(_table(rows, [0.75 * inch, 1.15 * inch, 3.3 * inch, 2.0 * inch], styles))
+        story.append(
+            Paragraph(
+                "The finding of an examination carries the sentence that says where it "
+                "came from: a model that was trained on synthetic data does not read a "
+                "film, and a model that was trained on children says so.",
+                styles["small"],
+            )
+        )
 
     # -- visit notes --------------------------------------------------------
     # The notes the clinician wrote. They come before the care plan: a
@@ -469,8 +498,15 @@ def _pdf_story(
     )
     story.append(
         Paragraph(
-            "<b>Model estimate</b> — the value came from a model trained on public "
-            "data. It is labelled, and it is never counted as a measurement.",
+            "<b>Model estimate</b> — the value came from a model, and every model "
+            "says where it was trained. The CT, the sleep and the inhaler models "
+            "were trained on public cohorts of measured patients; the chest X-ray "
+            "models and the spirometry pattern head were trained on <b>synthetic</b> "
+            "data generated in-house, so their findings are not readings of a "
+            "patient; the breath classifier was trained on a corpus of "
+            "<b>paediatric</b> recordings, so its performance on adults is unknown; "
+            "and the multimodal fusion head was never trained, so it reports no "
+            "finding. The model card of every model carries the number.",
             styles["body"],
         )
     )

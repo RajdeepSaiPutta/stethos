@@ -318,7 +318,12 @@ anyway.
    Structured Report** or raw JSON from the *Report* view. The report
    contains every modality of the session, not only the first three. The
    same view exports the **whole record** of the patient as a longitudinal
-   PDF, a CSV of the measurements or a ZIP bundle.
+   PDF, a CSV of the measurements or a ZIP bundle. The longitudinal PDF
+   prints the finding of every examination with the note of its modality
+   beside it, and it names what each model was trained on — the chest
+   X-ray and the spirometry pattern on **synthetic** data, the breath
+   classifier on a corpus of **children**, the fusion head **not at
+   all**.
 
 Nothing is uploaded. The session lives in the local profile; the models are
 files inside the installer.
