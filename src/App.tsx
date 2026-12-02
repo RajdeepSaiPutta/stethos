@@ -712,6 +712,21 @@ export function App() {
       } else {
         await sidecar.exportReport(format, data, filePath)
       }
+      // The report that was written is part of the record of the
+      // patient: a document that was exported and forgotten is a
+      // document nobody can find again. A record store that cannot be
+      // reached must not turn a written report into a failure.
+      if (patientContext.patient_id) {
+        try {
+          await records.recordReport({
+            patient_id: patientContext.patient_id,
+            kind: format,
+            path: filePath,
+          })
+        } catch {
+          // the file is written; the record is the second step
+        }
+      }
     }
   }
 
