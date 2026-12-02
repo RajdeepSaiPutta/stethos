@@ -120,6 +120,55 @@ def install_network_guard() -> None:
 # ---------------------------------------------------------------------------
 
 
+def _pdf_text(path: Path) -> str | None:
+    """The text of a PDF, or None when no extractor is installed.
+
+    The text of a PDF is compressed, so a search in the raw bytes proves
+    nothing: it would pass whether the page carries the sentence or not.
+    """
+    try:
+        from pdfminer.high_level import extract_text
+    except Exception:
+        return None
+    try:
+        return extract_text(str(path))
+    except Exception:
+        return None
+
+
+def _dicom_sr_risk_level(path: Path) -> str | None:
+    """The value of the "Risk level" concept of a DICOM SR, if there is one.
+
+    The honest answer is the sentence "no finding - the fusion head was
+    never trained".  A risk level - "High", "Moderate" - would be a number
+    that came out of a network that was never trained.
+    """
+    try:
+        import pydicom
+    except Exception:
+        return None
+    try:
+        dataset = pydicom.dcmread(str(path))
+    except Exception:
+        return None
+
+    def walk(ds):
+        for element in ds:
+            if element.VR != "SQ":
+                continue
+            for item in element.value:
+                yield item
+                yield from walk(item)
+
+    for item in walk(dataset):
+        concept = getattr(item, "ConceptNameCodeSequence", None)
+        if not concept:
+            continue
+        if str(concept[0].CodeMeaning).lower() == "risk level":
+            return str(getattr(item, "TextValue", ""))
+    return ""
+
+
 def synthetic_ct(path: Path) -> str:
     """A small CT-like volume with a round lesion."""
     import numpy as np
@@ -416,6 +465,49 @@ def run(skip_slow: bool = False) -> Report:
                 report.ok("the device list offers the synthetic signal")
             else:
                 report.fail("the device list does not offer the synthetic signal")
+        # -- 4d. the fusion path -----------------------------------------------
+        # The fusion head of this build was never trained, so it reports no
+        # finding.  The request has to be served - the graph runs - and the
+        # answer must not carry a risk level: a number that came out of an
+        # untrained network would be read as a finding and is not one.
+        fusion_result: Dict[str, Any] = {}
+        fusion_modalities = {
+            name: result
+            for name, result in modality_results.items()
+            if name in ("breath", "cxr", "spirometry")
+        }
+        if len(fusion_modalities) >= 2:
+            response = client.post(
+                "/fusion",
+                json={"modalities": fusion_modalities, "patient_context": patient},
+            )
+            if response.status_code != 200:
+                report.fail(f"/fusion returned {response.status_code}: {response.text[:200]}")
+            else:
+                answer = response.json()
+                fusion_result = answer
+                if not answer.get("success"):
+                    report.fail(f"/fusion: {answer.get('error')}")
+                else:
+                    report.ok("the fusion request was served")
+                    fused = answer.get("fused_results") or {}
+                    if fused:
+                        report.fail(
+                            "the fusion answer carries a finding: "
+                            f"{sorted(fused.keys())}"
+                        )
+                    else:
+                        report.ok("the fusion answer carries no finding")
+                    if answer.get("available") is False:
+                        report.ok("the fusion answer says that the head cannot answer")
+                    else:
+                        report.fail(
+                            "the fusion answer does not say that the head was never trained"
+                        )
+                    if answer.get("reason"):
+                        report.ok("the fusion answer says why")
+                    else:
+                        report.fail("the fusion answer carries no reason")
 
         # -- 5. the FHIR bundle ----------------------------------------------
         fhir = client.post(
@@ -512,6 +604,7 @@ def run(skip_slow: bool = False) -> Report:
                 "data": {
                     "patient_context": patient,
                     "modality_results": modality_results,
+                    "fusion": fusion_result,
                 },
                 "output_path": str(out),
             }
@@ -531,6 +624,51 @@ def run(skip_slow: bool = False) -> Report:
                 report.ok(
                     f"the {fmt} report was written ({out.stat().st_size} bytes)"
                 )
+                # The report must not print a risk level that the untrained
+                # head produced, and it must say that there is no finding.
+                if not fusion_result:
+                    continue
+                if fmt == "json":
+                    payload = json.loads(out.read_text(encoding="utf-8"))
+                    fused = (payload.get("fusion") or {}).get("fused_results") or {}
+                    contributions = (
+                        (payload.get("fusion") or {}).get("modality_contributions") or {}
+                    )
+                    if fused or contributions:
+                        report.fail(
+                            "the json report carries a fusion finding: "
+                            f"{sorted(fused.keys())}"
+                        )
+                    else:
+                        report.ok("the json report prints no fusion risk level")
+                    text = json.dumps(payload.get("fusion") or {})
+                elif fmt == "pdf":
+                    text = _pdf_text(out)
+                    if text is None:
+                        report.info(
+                            "the pdf report carries no extractable text on this "
+                            "machine - the json and the dicom-sr checks cover it"
+                        )
+                        continue
+                    if "Risk Level:" in text:
+                        report.fail("the pdf report prints a fusion risk level")
+                    else:
+                        report.ok("the pdf report prints no fusion risk level")
+                else:
+                    text = _dicom_sr_risk_level(out)
+                    if text is None:
+                        report.info(
+                            "the dicom-sr report could not be read on this machine"
+                        )
+                        continue
+                    if text.lower().startswith("no finding"):
+                        report.ok("the dicom-sr report prints no fusion risk level")
+                    else:
+                        report.fail(f"the dicom-sr report prints a risk level: {text}")
+                if "no finding" in text.lower():
+                    report.ok(f"the {fmt} report says that there is no finding")
+                else:
+                    report.fail(f"the {fmt} report does not say that there is no finding")
 
     # -- 7. nothing left the machine -----------------------------------------
     if BLOCKED_ATTEMPTS:
