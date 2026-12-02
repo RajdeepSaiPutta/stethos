@@ -445,9 +445,14 @@ def export_spirometry(args) -> int:
         "limitations": [
             _SYNTHETIC_LIMITATION,
             _NO_VALIDATION,
-            "The GOLD stage is derived from the predicted FEV1/FVC ratio with "
-            "reference values, so an error in the prediction becomes an error "
-            "in the stage.",
+            "The obstruction pattern - normal, obstructive, restrictive, mixed "
+            "- comes from this model, and it was trained on synthetic traces: "
+            "the labels are the ones the generator drew, not the findings of "
+            "a clinician.",
+            "The GOLD stage is derived from the **measured** FEV1 against the "
+            "**GLI-2012 reference value** when the record holds the age, the "
+            "sex and the height of the patient. Without those the model's own "
+            "prediction is the best that is at hand, and the result says so.",
             _USE_ONLY_TO_EXERCISE,
         ],
         "clinical_validation": dict(_NO_CLINICAL_VALIDATION),

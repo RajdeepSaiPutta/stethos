@@ -110,8 +110,8 @@ def main() -> int:
     if isinstance(cv_ensemble, (int, float)) and isinstance(cv_ensemble_std, (int, float)):
         performance = (
             f"The cross-validated concordance index of the shipped ensemble "
-            f"is {cv_ensemble:.2f} +- {cv_ensemble_std:.2f} (the Cox model alone "
-            f"{cv_cox:.2f}, the DeepSurv network alone {cv_deep:.2f})."
+            f"is {cv_ensemble:.3f} +- {cv_ensemble_std:.3f} (the Cox model alone "
+            f"{cv_cox:.3f}, the DeepSurv network alone {cv_deep:.3f})."
         )
     else:
         performance = (

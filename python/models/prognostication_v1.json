@@ -866,7 +866,7 @@
     "The imaging features need the gross tumour volume, which comes from the radiotherapy structure set; without it the model falls back to the clinical and lung features only.",
     "The survival times come from the treatment date of the radiotherapy cohort, so the model is calibrated for that population and not for an arbitrary clinic.",
     "The cohort is retrospective and single-centre; the cross-validated concordance index is the only honest estimate of performance and it is not a regulatory validation.",
-    "The cross-validated concordance index of the shipped ensemble is 0.61 +- 0.04 (the Cox model alone 0.60, the DeepSurv network alone 0.60). The published models on this cohort reach about 0.63, so this model ranks patients only moderately well and must not be used to make treatment decisions on its own.",
+    "The cross-validated concordance index of the shipped ensemble is 0.610 +- 0.045 (the Cox model alone 0.604, the DeepSurv network alone 0.597). The published models on this cohort reach about 0.63, so this model ranks patients only moderately well and must not be used to make treatment decisions on its own.",
     "The model uses seven features - age, stage, and the size and attenuation of the gross tumour volume. The full 49-feature table was tried and is *worse* (0.55): with 422 patients the extra features only add variance.",
     "22 of the 422 patients have no age in the source table. The missing value is imputed with the median of the training fold; it is never turned into a zero.",
     "The ridge penalty and the ensemble weight are chosen on the same five folds that produce the reported number, so the number carries the usual few-thousandths of optimism."
@@ -875,6 +875,6 @@
     "validated": true,
     "cohort": "TCIA NSCLC-Radiomics (Lung1), 5-fold cross-validation over 422 patients"
   },
-  "exported_at": "2026-12-02T01:19:52+00:00",
+  "exported_at": "2026-12-02T02:49:18+00:00",
   "format": "onnx"
 }

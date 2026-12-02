@@ -384,7 +384,7 @@ _Generated on 2026-12-02 from `python/models/`._
 - The imaging features need the gross tumour volume, which comes from the radiotherapy structure set; without it the model falls back to the clinical and lung features only.
 - The survival times come from the treatment date of the radiotherapy cohort, so the model is calibrated for that population and not for an arbitrary clinic.
 - The cohort is retrospective and single-centre; the cross-validated concordance index is the only honest estimate of performance and it is not a regulatory validation.
-- The cross-validated concordance index of the shipped ensemble is 0.61 +- 0.04 (the Cox model alone 0.60, the DeepSurv network alone 0.60). The published models on this cohort reach about 0.63, so this model ranks patients only moderately well and must not be used to make treatment decisions on its own.
+- The cross-validated concordance index of the shipped ensemble is 0.610 +- 0.045 (the Cox model alone 0.604, the DeepSurv network alone 0.597). The published models on this cohort reach about 0.63, so this model ranks patients only moderately well and must not be used to make treatment decisions on its own.
 - The model uses seven features - age, stage, and the size and attenuation of the gross tumour volume. The full 49-feature table was tried and is *worse* (0.55): with 422 patients the extra features only add variance.
 - 22 of the 422 patients have no age in the source table. The missing value is imputed with the median of the training fold; it is never turned into a zero.
 - The ridge penalty and the ensemble weight are chosen on the same five folds that produce the reported number, so the number carries the usual few-thousandths of optimism.
@@ -455,6 +455,7 @@ _Generated on 2026-12-02 from `python/models/`._
 
 - Trained on **synthetic** data that was generated in-house, not on measured patient data. The labels are the ones the generator drew, not the findings of a clinician.
 - No clinical validation. The numbers in the training report are the performance on the synthetic validation set and say nothing about a real patient.
-- The GOLD stage is derived from the predicted FEV1/FVC ratio with reference values, so an error in the prediction becomes an error in the stage.
+- The obstruction pattern - normal, obstructive, restrictive, mixed - comes from this model, and it was trained on synthetic traces: the labels are the ones the generator drew, not the findings of a clinician.
+- The GOLD stage is derived from the **measured** FEV1 against the **GLI-2012 reference value** when the record holds the age, the sex and the height of the patient. Without those the model's own prediction is the best that is at hand, and the result says so.
 - Use it to exercise the workstation; do not report its findings.
 

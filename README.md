@@ -29,11 +29,11 @@ installed on — no account, no API key, no network call at inference time.
 | **Spirometry** | obstruction pattern and GOLD stage | **no** — trained on synthetic flow-volume curves |
 | **Fusion** | cross-attention fusion of breath + X-ray + spirometry | **no** — the head was **never trained**: it carries the initial weights of its architecture, so it reports **no finding**. The graph runs so that the workstation path stays exercised, but no risk level, probability or contribution is shown, exported or written into a report |
 
-The five clinical workstations are the models with a real cohort behind them.
-The breath classifier is trained on real recordings now, but it is **not
-clinically validated** and it was trained on children; the other three
-legacy models exercise the pipeline on synthetic data. Every card says so
-plainly — see [`MODEL_CARDS.md`](MODEL_CARDS.md), which is generated from
+The five clinical workstations are the ones with a clinical validation
+behind them. The breath classifier is trained on real recordings now, but it
+is **not clinically validated** and it was trained on children; the other
+three legacy models exercise the pipeline on synthetic data. Every card says
+so plainly — see [`MODEL_CARDS.md`](MODEL_CARDS.md), which is generated from
 the weights themselves and cannot drift away from them.
 
 ### The train/serve parity audit

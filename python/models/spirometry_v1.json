@@ -140,7 +140,8 @@
   "limitations": [
     "Trained on **synthetic** data that was generated in-house, not on measured patient data. The labels are the ones the generator drew, not the findings of a clinician.",
     "No clinical validation. The numbers in the training report are the performance on the synthetic validation set and say nothing about a real patient.",
-    "The GOLD stage is derived from the predicted FEV1/FVC ratio with reference values, so an error in the prediction becomes an error in the stage.",
+    "The obstruction pattern - normal, obstructive, restrictive, mixed - comes from this model, and it was trained on synthetic traces: the labels are the ones the generator drew, not the findings of a clinician.",
+    "The GOLD stage is derived from the **measured** FEV1 against the **GLI-2012 reference value** when the record holds the age, the sex and the height of the patient. Without those the model's own prediction is the best that is at hand, and the result says so.",
     "Use it to exercise the workstation; do not report its findings."
   ],
   "clinical_validation": {
@@ -151,6 +152,6 @@
     "converted_from": "/home/rajdeep/stethos/python/models_legacy/spirometry.pt",
     "note": "Exported from the PyTorch checkpoint without retraining."
   },
-  "exported_at": "2026-11-29T09:28:39+00:00",
+  "exported_at": "2026-12-02T02:46:17+00:00",
   "format": "onnx"
 }

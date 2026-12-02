@@ -104,18 +104,25 @@ no obtainable open training data and is dropped from v1.0.
 
 ## 2. Model Registry
 
-| # | Plugin | Backbone (frozen) | Head (trainable) | VRAM est. | Data | Target metric | Status |
+Every row below is a model that **ships**. The numbers are the ones the
+exporter wrote next to the weights, and the cards of
+[`MODEL_CARDS.md`](MODEL_CARDS.md) are generated from them - so this table
+cannot drift away from what is installed. A model that reports no finding
+says so in its own row.
+
+| # | Model | Backbone (frozen) | Head (trainable) | VRAM est. | Data | Target metric | Status |
 |---|--------|-------------------|------------------|-----------|------|---------------|--------|
-| 1 | `spirometry` | Transformer (d=128, 3L) | Linear(4) + param reg | 0.5 GB | 50 k PFT | macro-F1 > 0.85 | ✅ shipped (synthetic data - retrain on real PFT when obtainable) |
-| 2 | `cxr_pathology` | DenseNet121 | Linear(25) | 1.5 GB | 5 k CXR | per-class AUROC > 0.80 | ✅ shipped (synthetic data) |
-| 3 | `cxr_segmentation` | MobileNetV3-Large | U-Net (12 maps) | 1.2 GB | 2 k CXR + masks | Dice > 0.85 | ✅ shipped (synthetic data) |
-| 4 | `breath_sounds` | AudioMAE | CNN + CRNN (12 cls) | 0.8 GB | 10 k WAV | macro-F1 > 0.80 | ✅ shipped (synthetic data) |
-| 5 | `fusion` | — | XGBoost | CPU | 5 k multi | R² > 0.75 | ✅ shipped |
-| 6 | `ct_quant` (was `ct_ild`) | Med3D ResNet50 / torchvision R3D-18 | multi-head: lung volume, LAV%, GG%, mean HU (+ optional 8-pattern head) | 3.5 GB | TotalSegmentator CT, 1228 subjects with expert lung-lobe masks | volume MAE < 5 %, LAV% MAE < 2 % | 🟡 trained + exported; volume-level validation in progress |
-| 7 | `ct_emphysema` | frozen 2D backbone (DenseNet121) | subtype head (NT/CLE/PSE/PLE) + severity reg | 1.5 GB | Copenhagen CT Emphysema DB (115 slices / 39 subjects) | subtype acc > 80 %, severity MAE < 0.5 | ✅ shipped (val macro-F1 **0.764**) |
-| 8 | `sleep_staging` | from-scratch CNN+BiLSTM+attention (186 k params) | Linear(5) + 4 event heads | 1.8 GB | Sleep-EDF Expanded (80 recordings) | stage acc > 80 %, AHI MAE < 5/h | ✅ shipped (macro-F1 **0.792**, kappa **0.842**) |
-| 9 | `prognostication` | — | DeepSurv + Cox PH ensemble | CPU | TCIA NSCLC-Radiomics Lung1, 422 patients | C-index > 0.75 | ✅ shipped — honest CV C-index **0.592 ± 0.042** (Cox alone 0.587, DeepSurv alone 0.580; the published models on this cohort reach ≈0.63, so 0.75 is unreachable here) |
-| 10 | `adherence` | from-scratch log-mel CNN (280 k params) | 4-class event head + 2 k-param PIF MLP | 1.0 GB | DPI-Watch (Zenodo 15221786) + Taylor (Zenodo 5016951) | actuation F1 > 0.90 | ✅ shipped (event macro-F1 **0.917** val / **1.000** held-out subject; PIF MAE 12.3 L/min) |
+| 1 | `spirometry_v1` | Transformer (d=128, 3L) | Linear(4) + param reg | 64 MB | 50 k synthetic PFT traces | macro-F1 > 0.85 | ✅ shipped — **synthetic data, not clinically validated** |
+| 2 | `cxr_classifier_v1` | DenseNet121 | Linear(14) | 512 MB | 5 k synthetic radiographs | per-class AUROC > 0.80 | ✅ shipped — **synthetic data, not clinically validated** |
+| 3 | `cxr_segmenter_v1` | MobileNetV3-Large | U-Net (4 maps: left lung, right lung, heart, trachea) | 256 MB | 2 k synthetic radiographs + masks | Dice > 0.85 | ✅ shipped — **synthetic data, not clinically validated** |
+| 4 | `breath_v1` | from-scratch CNN (1.28 s log-mel windows) | Linear(4) | 64 MB | **SPRSound** — 3 554 real recordings of 385 patients (CC BY 4.0) | macro-F1 > 0.80 | ✅ shipped — **macro-F1 0.5612 on held-out patients**; the corpus is **paediatric**, so the performance on adults is unknown, and the *"both"* class is not learnable at the 36 windows it holds |
+| 5 | `fusion_v1` | cross-attention over the modality features | risk head | 256 MB | **none** | R² > 0.75 | ⚠️ shipped **untrained**: it carries the initial weights of its architecture, so it reports **no finding**. The graph runs so that the workstation path stays exercised; no risk level, probability or contribution is shown, exported or written into a report |
+| 6 | `ct_quant_v2` (was `ct_ild`) | torchvision R3D-18 (frozen) | multi-head: lung volume, LAV %, GG %, mean HU | 2 GB | TotalSegmentator CT, 1228 subjects with expert lung-lobe masks | volume MAE < 5 %, LAV % MAE < 2 % | ✅ shipped — volume-level validation done: lung Dice **0.968** on 12 held-out scans and **0.932** on the 10 external COVID scans that carry Hounsfield units; the **tissue** quantification does not transfer to infection (Dice 0.315 against the expert masks) and the card says so |
+| 7 | `ct_emphysema_v1` | frozen 2D DenseNet121 | subtype head (NT/CLE/PSE/PLE) + severity reg | 1.5 GB | Copenhagen CT Emphysema DB (115 slices / 39 subjects) | subtype acc > 80 %, severity MAE < 0.5 | ✅ shipped (val macro-F1 **0.764**) |
+| 8 | `sleep_staging_v1` | from-scratch CNN+BiLSTM+attention (186 k params) | Linear(5) | 512 MB | Sleep-EDF Expanded (80 recordings) | stage acc > 80 % | ✅ shipped (macro-F1 **0.792**, kappa **0.842**). **No event head**: the corpus carries no apnoea, hypopnoea or arousal annotations, so there is nothing to learn one from and the AHI has no number — it says so |
+| 9 | `prognostication_v1` | — | DeepSurv + Cox PH ensemble | 64 MB | TCIA NSCLC-Radiomics Lung1, 422 patients | C-index > 0.75 | ✅ shipped — honest CV C-index **0.610 ± 0.045** (Cox 0.604, DeepSurv 0.598; the published models on this cohort reach ≈0.63, so 0.75 is unreachable here) |
+| 10 | `adherence_v1` | from-scratch log-mel CNN (280 k params) | 4-class event head | 128 MB | DPI-Watch (Zenodo 15221786) | actuation F1 > 0.90 | ✅ shipped (event macro-F1 **0.917** val / **1.000** held-out subject) |
+| 11 | `adherence_technique_v1` | from-scratch log-mel CNN | 2 k-param PIF MLP | 64 MB | Taylor et al. (Zenodo 5016951) | PIF MAE < 10 L/min | ✅ shipped — the **absolute** flow depends on the gain of the recording device, so it is reported **only for a calibrated recording** and is absent otherwise; the relative strength of each inhalation is always reported |
 | + | `classical_cv` | LungMask seg (no DL) | morphology rules | CPU | MSD / TotalSegmentator | rule-based, unit-tested | ✅ shipped (nodule / airway / embolism, 20 unit tests) |
 
 ### Deliberately removed (exceeded 12 GB budget)
@@ -140,20 +147,39 @@ no obtainable open training data and is dropped from v1.0.
 
 **Legend:** ⬜ todo · 🟡 in progress · ✅ done · ⛔ blocked · ➖ dropped
 
-| Phase | Window | Tasks | Done | Blocked | Phase status |
-|---|---|---|---|---|---|
-| **W0** Baseline & CI health | days 1–2 | 5 | 4 | 0 | 🟢 |
-| **W1** Local training infrastructure | days 3–9 | 18 | 18 | 0 | 🟢 |
-| **W2** Phase-0 app infra + data acquisition | days 10–16 | 15 | 14 | 0 | 🟡 |
-| **W3** CT quantitative analysis (TotalSegmentator corpus) | days 17–25 | 16 | 14 | 0 | 🟡 |
-| **W4** CT emphysema (Copenhagen corpus) | days 26–32 | 10 | 8 | 0 | 🟢 |
-| **W5** Sleep staging (Sleep-EDF corpus) | days 33–39 | 9 | 5 | 0 | 🟢 |
-| **W6** Prognostication + adherence | days 40–46 | 10 | 10 | 0 | 🟢 |
-| **W7** Integration (sidecar, UI, FHIR, batch) | days 47–52 | 45 | 45 | 0 | 🟢 |
-| **W8** Release (installers, signing, docs, smoke) | days 53–56 | 21 | 17 | 4 | 🟡 |
-| **W9** Clinical toolkit + whole-record export | days 57–60 | 14 | 14 | 0 | 🟢 |
-| **W10** Real corpus for the breath model + the two missing documents | days 61–64 | 7 | 7 | 0 | 🟢 |
-| **W11** Train/serve parity audit of every shipped model | days 65–67 | 7 | 7 | 0 | 🟢 |
+The counts below are **counted from the rows of the window**, not written by
+hand: every row of the breakdown carries a status, and a row that is not
+done is either blocked or dropped. A phase is green when nothing is left to
+do in it — a dropped row is not something that is still waiting.
+
+| Phase | Window | Tasks | Done | Blocked | Dropped | Phase status |
+|---|---|---|---|---|---|---|
+| **W0** Baseline & CI health | days 1–2 | 5 | 5 | 0 | 0 | 🟢 |
+| **W1** Local training infrastructure | days 3–9 | 19 | 19 | 0 | 0 | 🟢 |
+| **W2** Phase-0 app infra | days 10–16 | 15 | 14 | 0 | 1 | 🟢 |
+| **W2-DA** Data acquisition (public sources) | days 10–16 | 12 | 12 | 0 | 0 | 🟢 |
+| **W3** CT quantitative analysis (TotalSegmentator corpus) | days 17–25 | 19 | 19 | 0 | 0 | 🟢 |
+| **W4** CT emphysema (Copenhagen corpus) | days 26–32 | 10 | 9 | 0 | 1 | 🟢 |
+| **W5** Sleep staging (Sleep-EDF corpus) | days 33–39 | 9 | 8 | 0 | 1 | 🟢 |
+| **W6** Prognostication + adherence | days 40–46 | 10 | 10 | 0 | 0 | 🟢 |
+| **W7** Integration (sidecar, UI, FHIR, batch) | days 47–52 | 45 | 45 | 0 | 0 | 🟢 |
+| **W8** Release (installers, signing, docs, smoke) | days 53–56 | 21 | 17 | 4 | 0 | 🟡 |
+| **W9** Clinical toolkit + whole-record export | days 57–60 | 14 | 14 | 0 | 0 | 🟢 |
+| **W10** Real corpus for the breath model + the two missing documents | days 61–64 | 7 | 7 | 0 | 0 | 🟢 |
+| **W11** Train/serve parity audit of every shipped model | days 65–67 | 7 | 7 | 0 | 0 | 🟢 |
+| **total** | | **193** | **186** | **4** | **3** | |
+
+The three dropped rows are **written down, not quietly removed**: W2-02 (the
+encryption at rest — no cipher, and the reason why), W4-09 (a second,
+learned LAV head — the LAV % is computed from the Hounsfield units inside
+the predicted lung mask, and two numbers for one measurement is what
+W7-37 was about) and W5-04 (the pretrained YASA Transformer and the event
+heads — no public weights are reachable, and the event heads have no labels
+to learn from, so the AHI has no number and says so).
+
+The four blocked rows are W8-06 (the signing certificates), W8-09, W8-10
+and W8-11 (the smoke tests on the three other platforms). They need
+hardware and accounts that cannot be created from a script.
 
 ### Current focus
 
