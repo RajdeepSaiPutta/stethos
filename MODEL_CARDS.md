@@ -381,13 +381,14 @@ _Generated on 2026-12-02 from `python/models/`._
 **Limitations.**
 
 - Only patients with non-small-cell lung cancer who were referred for radiotherapy are represented; the model does not apply to early-stage surgery or to other tumour types.
-- The imaging features need the gross tumour volume, which comes from the radiotherapy structure set; without it the model falls back to the clinical and lung features only.
+- The imaging features need the gross tumour volume, which comes from the radiotherapy structure set. Five of the seven features are tumour features, so without the structure set the model cannot answer at all: the sidecar says so instead of scoring a tumour of zero.
 - The survival times come from the treatment date of the radiotherapy cohort, so the model is calibrated for that population and not for an arbitrary clinic.
 - The cohort is retrospective and single-centre; the cross-validated concordance index is the only honest estimate of performance and it is not a regulatory validation.
 - The cross-validated concordance index of the shipped ensemble is 0.610 +- 0.045 (the Cox model alone 0.604, the DeepSurv network alone 0.597). The published models on this cohort reach about 0.63, so this model ranks patients only moderately well and must not be used to make treatment decisions on its own.
 - The model uses seven features - age, stage, and the size and attenuation of the gross tumour volume. The full 49-feature table was tried and is *worse* (0.55): with 422 patients the extra features only add variance.
 - 22 of the 422 patients have no age in the source table. The missing value is imputed with the median of the training fold; it is never turned into a zero.
 - The ridge penalty and the ensemble weight are chosen on the same five folds that produce the reported number, so the number carries the usual few-thousandths of optimism.
+- The risk band is the percentile of the patient in the training cohort, measured against the **out-of-fold** scores of the cross-validation. It is a ranking aid, not a calibrated probability of death, and it says nothing about a population that is not the cohort of the model.
 
 ## `sleep_staging_v1`
 

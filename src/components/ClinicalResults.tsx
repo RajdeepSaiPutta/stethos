@@ -487,7 +487,7 @@ export function PrognosticationResult({ result }: { result: ModalityResult }) {
       />
       <p className="text-[10.5px] text-[var(--text-faint)]">
         {percentile != null && r.risk_percentile_of
-          ? `The percentile is the share of the ${r.risk_percentile_of} patients of the training cohort that this patient ranks above.`
+          ? `The percentile is the share of the ${r.risk_percentile_of} patients of the training cohort that this patient ranks above. The cohort is scored out of fold — every patient was scored by a model that did not see them — so this is the patient's place in the cohort, not a number on a scale of its own.`
           : 'The risk score is measured against the training cohort.'}
       </p>
       <Note text={r.clinical_note} />

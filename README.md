@@ -99,6 +99,38 @@ The same walk through the **real** path — the sidecar, the files in
   segmented is **absent**, not zero, and the answer carries the two
   warnings that say why.
 
+And the **survival workstation** was printing a risk it had not measured.
+Every patient came back with the same ensemble score — exactly
+**0.0000**, because the standard deviation of a single number is zero —
+and with the same band, *"low"*, because no percentile was ever
+computed. Five of the seven features of that model are **tumour**
+features, and they come from the gross tumour volume on the radiotherapy
+structure set; without the structure set they were **zeros**, so a
+tumour that was never measured was scored as a tumour of zero.
+
+The workstation now answers in two ways, and only one of them has a
+number in it:
+
+- **with the structure set**: the panel headlines the patient's place in
+  the training cohort (*"53rd percentile of the 422 patients of the
+  cohort"*) and the band that follows from it. The reference is the
+  **out-of-fold** scores of the cross-validation — every patient of the
+  cohort scored by a model that did not see them — and it travels with
+  the model, so the number is the patient's rank in the cohort and not a
+  number on a scale of its own;
+- **without it**: the model **refuses**. The graph is not run, the
+  answer carries `available: false` and the reason, and it carries no
+  score, no band, no percentile and no survival probability. The panel
+  says *"not available"*, the dashboard and the history row say *"no
+  risk reported"*, the PDF says *"Risk: not available"*, the DICOM SR
+  carries the reason, and the FHIR bundle states no risk at all.
+
+The structure set is attached in the workstation's options: a DICOM
+file, a zip archive or a patient folder that holds one. In the desktop
+app the file dialog is offered; in a browser there is no path for the
+sidecar to read, so the sidecar also looks for the structure set next to
+the CT series.
+
 ### Conducting a spirometry test in the app
 
 The spirometry workstation does not only read a report somebody typed in —
@@ -301,11 +333,12 @@ It writes one JSON per study, a `summary.csv` with the headline numbers, a
 bundle per study.
 
 ```bash
-# the survival model needs the clinical information
+# the survival model needs the clinical information and the structure set:
+# without the gross tumour volume it refuses, and it says why
 python scripts/stethos_batch.py \
     --input-dir /data/ct --output-dir runs/batch/prognosis \
     --modality prognostication \
-    --options '{"age": 68, "gender": "male", "stage": "III"}'
+    --options '{"age": 68, "gender": "male", "stage": "III", "rtstruct_path": "/data/ct/LUNG1-001/rtstruct.zip"}'
 
 # the inhaler model needs the microphone gain of the device
 python scripts/stethos_batch.py \

@@ -270,6 +270,11 @@ def main() -> int:
             "The ridge penalty and the ensemble weight are chosen on the "
             "same five folds that produce the reported number, so the "
             "number carries the usual few-thousandths of optimism.",
+            "The risk band is the percentile of the patient in the training "
+            "cohort, measured against the **out-of-fold** scores of the "
+            "cross-validation. It is a ranking aid, not a calibrated "
+            "probability of death, and it says nothing about a population "
+            "that is not the cohort of the model.",
         ],
         "clinical_validation": {
             "validated": True,
