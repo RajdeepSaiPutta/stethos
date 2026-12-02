@@ -89,9 +89,11 @@ export function ModelManager() {
             <p className="text-[11px] uppercase tracking-wider text-[var(--text-faint)]">Runtime</p>
           </div>
           <dl className="space-y-2 text-sm">
-            <div className="flex justify-between"><dt className="text-gray-500">CUDA</dt><dd className="text-gray-200">{health?.cuda_available ? 'available' : 'not available (cpu mode)'}</dd></div>
-            <div className="flex justify-between"><dt className="text-gray-500">Device</dt><dd className="text-gray-200">{health?.cuda_available ? health.gpu_name || 'cuda gpu' : 'cpu'}</dd></div>
-            {health?.cuda_available && !!health.gpu_memory_total_mb && (
+            <div className="flex justify-between"><dt className="text-gray-500">Version</dt><dd className="text-gray-200">{health?.version ?? '—'}</dd></div>
+            <div className="flex justify-between"><dt className="text-gray-500">Device</dt><dd className="text-gray-200">{health?.device ?? 'cpu'}{health?.gpu_name ? ` · ${health.gpu_name}` : ''}</dd></div>
+            <div className="flex justify-between"><dt className="text-gray-500">CUDA</dt><dd className="text-gray-200">{health?.cuda_available ? 'available' : 'not available'}</dd></div>
+            <div className="flex justify-between"><dt className="text-gray-500">ROCm</dt><dd className="text-gray-200">{health?.rocm_available ? 'available' : 'not available'}</dd></div>
+            {!!health?.gpu_memory_total_mb && (
               <div className="flex justify-between"><dt className="text-gray-500">VRAM</dt><dd className="text-gray-200">{health.gpu_memory_total_mb} MB</dd></div>
             )}
           </dl>
@@ -104,7 +106,7 @@ export function ModelManager() {
         </div>
         <ul className="space-y-1.5 text-sm text-gray-400">
           <li>• Plugins load on demand — first inference in a modality is slower.</li>
-          <li>• Each modality model lives under <span className="font-mono text-xs text-gray-500">python/plugins</span>.</li>
+          <li>• The plugin code lives under <span className="font-mono text-xs text-gray-500">python/plugins</span>; the shipped weights under <span className="font-mono text-xs text-gray-500">python/models</span>.</li>
           <li>• No data leaves this machine; inference runs in the local sidecar.</li>
         </ul>
       </div>
