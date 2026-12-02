@@ -495,10 +495,12 @@ class CTQuantPlugin(ModalityPlugin):
             display_name="CT Quantitative Analysis",
             version="1.0",
             description=(
-                "Segments the lung and quantifies the parenchyma: lung volume, "
-                "LAV% (emphysema index below -950 HU), GG% (ground-glass burden "
-                "between -700 and -250 HU), mean lung HU and the volume of every "
-                "tissue class."
+                "Segments the lung and quantifies the parenchyma: lung volume "
+                "when the scan holds the whole lung, LAV% (emphysema index "
+                "below -950 HU), GG% (ground-glass burden between -700 and "
+                "-250 HU), mean lung HU and the volume of every tissue class. "
+                "A scan that cuts the lung reports the fractions and no lung "
+                "volume."
             ),
             input_types=["application/x-nifti", "application/x-npy"],
             output_types=["application/json"],

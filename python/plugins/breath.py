@@ -71,13 +71,15 @@ class BreathPlugin(ModalityPlugin):
             version="1.0.0",
             description=(
                 "Classifies respiratory sounds into normal, crackle, wheeze, "
-                "or both using a CNN on log-mel spectrograms"
+                "or both using a CNN on log-mel spectrograms. The corpus was "
+                "paediatric, so the performance on adults is unknown and the "
+                "finding is not a clinical one."
             ),
             input_types=["audio/wav", "audio/x-wav", "application/x-npy"],
             output_types=["application/json"],
             gpu_memory_mb=64,
             supported_devices=["cuda", "rocm", "cpu"],
-            tags=["respiratory", "auscultation", "classification", "icbhi"],
+            tags=["respiratory", "auscultation", "classification", "paediatric-corpus"],
         )
 
     def load_model(self, device: Any = None) -> None:

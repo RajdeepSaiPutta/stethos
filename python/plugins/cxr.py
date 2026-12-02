@@ -73,14 +73,16 @@ class CXRPlugin(ModalityPlugin):
             display_name="Chest X-Ray Analysis",
             version="1.0.0",
             description=(
-                "Pathology classification (14 CheXNet labels), lung/heart "
-                "segmentation, and cardiothoracic ratio measurement"
+                "Pathology classification (14 CheXNet labels) and lung/heart "
+                "segmentation, and the cardiothoracic ratio when both lungs "
+                "were segmented. Both models were trained on synthetic "
+                "radiographs and have never seen a patient."
             ),
             input_types=["image/dicom", "image/png", "image/jpeg"],
             output_types=["application/json", "image/png"],
             gpu_memory_mb=768,
             supported_devices=["cuda", "rocm", "cpu"],
-            tags=["radiology", "chest-xray", "classification", "segmentation", "chexnet"],
+            tags=["radiology", "chest-xray", "classification", "segmentation", "synthetic-training-data"],
         )
 
     def load_model(self, device: Any = None) -> None:

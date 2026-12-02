@@ -215,7 +215,8 @@ class SpirometryPlugin(ModalityPlugin):
             description=(
                 "Pulmonary function test interpretation: the measured values "
                 "of the spirometer, the obstructive/restrictive pattern and "
-                "the GOLD stage"
+                "the GOLD stage. The pattern comes from a model trained on "
+                "synthetic traces and is not clinically validated."
             ),
             input_types=["application/json", "text/csv"],
             output_types=["application/json"],

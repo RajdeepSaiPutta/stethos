@@ -91,10 +91,12 @@ class PrognosticationPlugin(ModalityPlugin):
             display_name="Survival Risk Stratification",
             version="1.0",
             description=(
-                "Estimates the risk of death from the planning CT, the "
-                "radiotherapy gross tumour volume and the clinical table, "
-                "and reports the estimated survival probability at one, two "
-                "and five years."
+                "Places the patient in the training cohort from the planning "
+                "CT, the radiotherapy gross tumour volume and the clinical "
+                "table, and reports the survival probability at one, two and "
+                "five years. Without the structure set the gross tumour "
+                "volume was never measured, so the model refuses and reports "
+                "no risk."
             ),
             input_types=["application/dicom", "application/zip", "application/x-npy"],
             output_types=["application/json"],

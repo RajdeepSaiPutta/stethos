@@ -91,14 +91,15 @@ class FusionPlugin(ModalityPlugin):
             display_name="Multimodal Fusion",
             version="1.0.0",
             description=(
-                "Cross-attention fusion of breath sounds, chest X-ray, "
-                "spirometry, and clinical data for unified risk assessment"
+                "Cross-attention fusion of breath sounds, chest X-ray and "
+                "spirometry. The head was never trained, so it reports no "
+                "finding and no risk level."
             ),
             input_types=["application/json"],
             output_types=["application/json"],
             gpu_memory_mb=256,
             supported_devices=["cuda", "rocm", "cpu"],
-            tags=["fusion", "multimodal", "risk-assessment", "clinical-decision-support"],
+            tags=["fusion", "multimodal", "untrained"],
         )
 
     def load_model(self, device: Any = None) -> None:

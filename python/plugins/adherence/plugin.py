@@ -113,8 +113,9 @@ class AdherencePlugin(ModalityPlugin):
             description=(
                 "Analyses a recording of an inhaler session: detects the "
                 "actuation, inhalation and exhalation events, reports whether "
-                "a dose was taken and estimates the peak inspiratory flow of "
-                "every inhalation."
+                "a dose was taken and the relative strength of every "
+                "inhalation. The absolute peak flow is reported only for a "
+                "calibrated recording."
             ),
             input_types=["audio/wav", "application/x-npy"],
             output_types=["application/json"],
