@@ -232,8 +232,8 @@ export function StreamingInference({
               <span className="font-mono text-lg capitalize">{lastResult.prediction}</span>
               <span className="text-sm text-[var(--text-faint)]">
                 {lastResult.probabilities?.[lastResult.prediction] != null
-                  ? `${Math.round(lastResult.probabilities[lastResult.prediction] * 100)} %`
-                  : 'no confidence'}
+                  ? `${Math.round(lastResult.probabilities[lastResult.prediction] * 100)} % probability`
+                  : 'no probability'}
               </span>
             </div>
             <div className="mt-2 space-y-1">

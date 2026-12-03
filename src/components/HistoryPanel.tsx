@@ -234,7 +234,9 @@ function HistoryRow({
             }`}
             title={rep.detail}
           >
-            {rep.level === 'strong' ? 'strong' : rep.level === 'fair' ? 'fair' : 'low'}
+            {/* The shape of the distribution, not a confidence about
+                the label: nothing here is calibrated. */}
+            {rep.level === 'strong' ? 'peaked' : rep.level === 'fair' ? 'soft' : 'flat'}
           </span>
         )}
         {study.duration_ms != null && (

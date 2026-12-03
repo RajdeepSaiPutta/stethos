@@ -1,7 +1,19 @@
-// confidence quality assessment. honest about what the numbers are: entropy
-// and margin of the returned distribution. no invented calibration constants —
-// with synthetic-trained checkpoints the important job is flagging when the
-// label is uninformative rather than dressing it up as a real confidence.
+// The shape of the output distribution.
+//
+// The badge that shows this does **not** say how likely the label is to
+// be right: nothing here was calibrated against a clinical outcome, and
+// a model that was trained on synthetic data cannot be calibrated on
+// this machine.  What it measures is how *peaked* the distribution is -
+// one class far above the others, or a flat smear in which the top two
+// classes are almost equal.
+//
+// The thresholds below are therefore thresholds of the **shape**, not of
+// a probability: they say "the distribution is peaked" or "the
+// distribution is flat", and the tooltip says so too.  A badge that read
+// "strong confidence" would be a claim about the accuracy of the model
+// that nothing here supports.
+//
+//     npm run test:frontend
 
 export interface ConfidenceReport {
   level: 'strong' | 'fair' | 'low-signal'
@@ -70,9 +82,10 @@ export function assessConfidence(probs: Record<string, number>): ConfidenceRepor
 
   const pct = (x: number) => `${Math.round(x * 100)}%`
   const detail =
-    `top class ${pct(top1)}, runner-up gap ${pct(margin)}, distribution entropy ${entropy.toFixed(2)}/1.` +
+    `The shape of the output distribution: top class ${pct(top1)}, runner-up gap ${pct(margin)}, distribution entropy ${entropy.toFixed(2)}/1. ` +
+    `It says how peaked the distribution is, not how likely the label is to be right.` +
     (level === 'low-signal'
-      ? ' the model is not meaningfully confident in this label — treat it as uninformative.'
+      ? ' The distribution is flat: the model is not meaningfully separating the classes here - treat the label as uninformative.'
       : '')
 
   return { level, top1, margin, entropy, detail }

@@ -173,11 +173,11 @@ export function FusionPanel({ results, fusionResult, patientContext: _patientCon
                     {mod === 'breath' && r.results && (
                       <>
                         <p><span className="text-[var(--text-faint)]">prediction</span> <span className="mono text-[var(--text)]">{r.results.prediction}</span></p>
-                        {/* The confidence that was not computed is
-                            absent: a confidence of zero is a statement
+                        {/* The probability that was not computed is
+                            absent: a probability of zero is a statement
                             about the model. */}
                         <p>
-                          <span className="text-[var(--text-faint)]">confidence</span>{' '}
+                          <span className="text-[var(--text-faint)]">probability</span>{' '}
                           <span className="mono">
                             {typeof r.results.probabilities?.[r.results.prediction] === 'number'
                               ? `${Math.round(r.results.probabilities[r.results.prediction] * 100)}%`
@@ -315,11 +315,11 @@ export function FusionPanel({ results, fusionResult, patientContext: _patientCon
                   {mod === 'breath' && r.results && (
                     <>
                       <p><span className="text-[var(--text-faint)]">prediction</span> <span className="mono text-[var(--text)]">{r.results.prediction}</span></p>
-                      {/* The confidence that was not computed is
-                          absent: a confidence of zero is a statement
+                      {/* The probability that was not computed is
+                          absent: a probability of zero is a statement
                           about the model. */}
                       <p>
-                        <span className="text-[var(--text-faint)]">confidence</span>{' '}
+                        <span className="text-[var(--text-faint)]">probability</span>{' '}
                         <span className="mono">
                           {typeof r.results.probabilities?.[r.results.prediction] === 'number'
                             ? `${Math.round(r.results.probabilities[r.results.prediction] * 100)}%`

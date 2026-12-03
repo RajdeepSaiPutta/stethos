@@ -147,7 +147,15 @@ export function CtEmphysemaResult({ result }: { result: ModalityResult }) {
               <span className="badge badge-warning">severity {r.severity_label}</span>
             )}
             {typeof r.confidence === 'number' && (
-              <span className="badge">{(r.confidence * 100).toFixed(1)}%</span>
+              // The model's own probability for the class it chose.
+              // Nothing on this machine calibrated it, so it is not a
+              // confidence about the patient.
+              <span
+                className="badge"
+                title="The model's own probability for the class it chose. It is not a clinical confidence."
+              >
+                {(r.confidence * 100).toFixed(1)}% probability
+              </span>
             )}
           </>
         }
@@ -250,7 +258,14 @@ export function SleepStagingResult({ result }: { result: ModalityResult }) {
         }
         badges={
           r.stage && typeof r.confidence === 'number' ? (
-            <span className="badge">{(r.confidence * 100).toFixed(1)}%</span>
+            // The model's own probability for the stage it chose; it is
+            // not a clinical confidence.
+            <span
+              className="badge"
+              title="The model's own probability for the stage it chose. It is not a clinical confidence."
+            >
+              {(r.confidence * 100).toFixed(1)}% probability
+            </span>
           ) : null
         }
         result={result}

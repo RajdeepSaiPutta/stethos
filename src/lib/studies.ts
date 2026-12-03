@@ -71,7 +71,7 @@ export function summarizeResult(modality: string, result: any): string {
       return `${r.lung_volume_ml != null ? `${r.lung_volume_ml.toFixed(0)} ml lung` : 'partial scan'} · lav ${r.lav_percent?.toFixed(1) ?? '—'}% · gg ${r.gg_percent?.toFixed(1) ?? '—'}%`
     case 'sleep_staging':
       return r.stage
-        ? `${r.stage_label ?? r.stage}${r.confidence != null ? ` ${Math.round(r.confidence * 100)}%` : ''}`
+        ? `${r.stage_label ?? r.stage}${r.confidence != null ? ` ${Math.round(r.confidence * 100)}% probability` : ''}`
         : // The share of a recording that was never made is absent, not
           // zero: "efficiency —%" reads like a measurement of nothing.
           `${

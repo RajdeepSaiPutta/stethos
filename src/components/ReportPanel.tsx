@@ -201,10 +201,11 @@ export function ReportPanel({ patientContext, modalityResults, fusionResult, onE
   // one line per modality — the summary the report shows next to the name
   const FINDING_LINE: Record<string, string> = {
     breath: (() => {
-      // The confidence of the breath classifier is the probability of the
-      // class it chose - a fraction, and not a percentage.
+      // The percentage is the model's own probability for the class it
+      // chose - not a clinical confidence, and nothing on this machine
+      // calibrated it.
       const probability = breath?.probabilities?.[breath?.prediction]
-      return `Prediction: ${breath?.prediction ?? '—'}${typeof probability === 'number' ? ` · ${Math.round(probability * 100)}% confidence` : ''} · trained on a paediatric corpus, not clinically validated`
+      return `Prediction: ${breath?.prediction ?? '—'}${typeof probability === 'number' ? ` · ${Math.round(probability * 100)}% probability` : ''} · trained on a paediatric corpus, not clinically validated`
     })(),
     cxr: (() => {
       // A list of findings that was not computed is not an empty list:

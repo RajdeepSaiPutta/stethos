@@ -40,8 +40,9 @@ export function survivalPercentNumber(value: unknown, digits = 0): string {
 
 /** A probability in [0, 1] as a percentage with one decimal.
  *
- * The class probabilities of every classifier are fractions; the
- * confidence badge and the probability bars show them as percentages.
+ * The class probabilities of every classifier are fractions; the badge
+ * of the shape of the distribution and the probability bars show them
+ * as percentages.
  */
 export function probabilityPercent(value: unknown, digits = 1): string {
   if (typeof value !== 'number' || !isFinite(value)) return '—'
