@@ -42,3 +42,35 @@ test('a result without any content is an em dash', () => {
   assert.equal(summarizeResult('spirometry', {}), '—')
   assert.equal(summarizeResult('spirometry', { results: null }), '—')
 })
+
+test('the CT summary says that the scan is partial when there is no lung volume', () => {
+  // The lung volume is absent when the scan cuts the lung. The row used
+  // to print "— ml lung", which reads as a measurement of nothing.
+  const summary = summarizeResult('ct_quant', {
+    results: { lung_volume_complete: false, lav_percent: 5.43, gg_percent: 12.7 },
+  })
+  assert.ok(summary.includes('partial scan'), summary)
+  assert.ok(!summary.includes('— ml'), summary)
+})
+
+test('the inhaler summary does not print a dose count of zero', () => {
+  // "0/0 doses" reads as a session in which nothing happened. A count
+  // that was not measured is absent, not zero.
+  const summary = summarizeResult('adherence', { results: { adherence_status: 'recorded' } })
+  assert.ok(!summary.includes('0/0'), summary)
+  assert.ok(!summary.includes('doses'), summary)
+})
+
+test('the nodule summary does not print a count of zero', () => {
+  const summary = summarizeResult('classical_cv', { results: { analysis: 'nodule' } })
+  assert.ok(!summary.includes('0 nodules'), summary)
+  assert.ok(summary.includes('not measured'), summary)
+})
+
+test('the sleep summary does not print an efficiency of zero', () => {
+  // A recording that was never made has no efficiency. The row used to
+  // print "efficiency —%", which reads like a measurement of nothing.
+  const summary = summarizeResult('sleep_staging', { results: { summary: {} } })
+  assert.ok(!summary.includes('0%'), summary)
+  assert.ok(summary.includes('no sleep summary'), summary)
+})

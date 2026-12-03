@@ -47,9 +47,14 @@ export function summarizeResult(modality: string, result: any): string {
       return `${r.prediction}${p != null ? ` ${Math.round(p * 100)}%` : ''}`
     }
     case 'cxr': {
-      const findings = r.positive_findings?.length
-        ? `${r.positive_findings.length} finding${r.positive_findings.length > 1 ? 's' : ''}: ${r.positive_findings.slice(0, 3).join(', ')}`
-        : 'no positive findings'
+      // A list of findings that was not computed is not an empty list:
+      // "no positive findings" says the film is normal.
+      const list = r.positive_findings
+      const findings = Array.isArray(list)
+        ? list.length
+          ? `${list.length} finding${list.length > 1 ? 's' : ''}: ${list.slice(0, 3).join(', ')}`
+          : 'no positive findings'
+        : 'findings not measured'
       const ctr = r.measurements?.cardiothoracic_ratio
       return ctr != null ? `${findings} · ctr ${ctr.toFixed(2)}` : findings
     }
@@ -60,13 +65,32 @@ export function summarizeResult(modality: string, result: any): string {
     case 'ct_emphysema':
       return `${r.pattern ?? '—'}${r.severity_label ? ` · ${r.severity_label}` : ''}`
     case 'ct_quant':
-      return `${r.lung_volume_ml?.toFixed(0) ?? '—'} ml lung · lav ${r.lav_percent?.toFixed(1) ?? '—'}% · gg ${r.gg_percent?.toFixed(1) ?? '—'}%`
+      // The lung volume is absent when the scan cuts the lung: the line
+      // says so instead of printing an em dash with a unit after it.
+      return `${r.lung_volume_ml != null ? `${r.lung_volume_ml.toFixed(0)} ml lung` : 'partial scan'} · lav ${r.lav_percent?.toFixed(1) ?? '—'}% · gg ${r.gg_percent?.toFixed(1) ?? '—'}%`
     case 'sleep_staging':
       return r.stage
         ? `${r.stage_label ?? r.stage}${r.confidence != null ? ` ${Math.round(r.confidence * 100)}%` : ''}`
-        : `efficiency ${r.summary?.sleep_efficiency_percent?.toFixed(1) ?? '—'}% · ${r.summary?.total_sleep_time_minutes?.toFixed(0) ?? '—'} min asleep`
-    case 'adherence':
-      return `${r.adherence_status ?? '—'} · ${r.doses_taken ?? 0}/${r.doses_detected ?? 0} doses${r.mean_peak_flow_lpm != null ? ` · ${r.mean_peak_flow_lpm.toFixed(0)} L/min` : ''}`
+        : // The share of a recording that was never made is absent, not
+          // zero: "efficiency —%" reads like a measurement of nothing.
+          `${
+            r.summary?.sleep_efficiency_percent != null
+              ? `efficiency ${r.summary.sleep_efficiency_percent.toFixed(1)}%`
+              : 'no sleep summary'
+          }${
+            r.summary?.total_sleep_time_minutes != null
+              ? ` · ${r.summary.total_sleep_time_minutes.toFixed(0)} min asleep`
+              : ''
+          }`
+    case 'adherence': {
+      // A dose count that was not measured is absent, not zero: a "0/0"
+      // reads as a session in which nothing happened.
+      const doses =
+        r.doses_taken != null || r.doses_detected != null
+          ? ` · ${r.doses_taken ?? '—'}/${r.doses_detected ?? '—'} doses`
+          : ''
+      return `${r.adherence_status ?? '—'}${doses}${r.mean_peak_flow_lpm != null ? ` · ${r.mean_peak_flow_lpm.toFixed(0)} L/min` : ''}`
+    }
     case 'prognostication':
       // The model could not answer: the timeline says so instead of
       // printing a band that was never computed.
@@ -74,7 +98,13 @@ export function summarizeResult(modality: string, result: any): string {
     case 'classical_cv':
       if (r.analysis === 'nodule') {
         const largest = r.nodules?.[0]?.diameter_mm
-        return `${r.nodule_count ?? 0} nodule${r.nodule_count === 1 ? '' : 's'}${largest != null ? ` · largest ${largest} mm` : ''}`
+        // A count that was not measured is absent, not zero: "0 nodules"
+        // is a finding, and the rule did not make one.
+        const count =
+          r.nodule_count != null
+            ? `${r.nodule_count} nodule${r.nodule_count === 1 ? '' : 's'}`
+            : 'nodule count not measured'
+        return `${count}${largest != null ? ` · largest ${largest} mm` : ''}`
       }
       if (r.analysis === 'airway') {
         return `pi10 ${r.pi10?.toFixed(2) ?? '—'} mm · wall ${r.wall_thickness_mm?.toFixed(2) ?? '—'} mm`

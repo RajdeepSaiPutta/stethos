@@ -88,7 +88,16 @@ export function FusionPanel({ results, fusionResult, patientContext: _patientCon
               <div key={mod} className="flex items-center justify-between px-3.5 py-2.5" style={i > 0 ? { borderTop: '1px solid var(--border-soft)' } : undefined}>
                 <span className="text-[12px] text-[var(--text-muted)]">{MOD_LABELS[mod] ?? mod}</span>
                 <span className="mono text-[11px] text-[var(--text)]">
-                  {mod === 'breath' ? r.results?.prediction : mod === 'cxr' ? `${r.results?.positive_findings?.length || 0} findings` : r.results?.pattern}
+                  {mod === 'breath'
+                    ? r.results?.prediction
+                    : mod === 'cxr'
+                      // A count of findings that was not made is not a
+                      // count of zero: "0 findings" says the film is
+                      // normal.
+                      ? Array.isArray(r.results?.positive_findings)
+                        ? `${r.results.positive_findings.length} finding${r.results.positive_findings.length === 1 ? '' : 's'}`
+                        : 'findings not measured'
+                      : r.results?.pattern}
                 </span>
               </div>
             )
@@ -161,13 +170,32 @@ export function FusionPanel({ results, fusionResult, patientContext: _patientCon
                     {mod === 'breath' && r.results && (
                       <>
                         <p><span className="text-[var(--text-faint)]">prediction</span> <span className="mono text-[var(--text)]">{r.results.prediction}</span></p>
-                        <p><span className="text-[var(--text-faint)]">confidence</span> <span className="mono">{Math.round((r.results.probabilities?.[r.results.prediction] || 0) * 100)}%</span></p>
+                        {/* The confidence that was not computed is
+                            absent: a confidence of zero is a statement
+                            about the model. */}
+                        <p>
+                          <span className="text-[var(--text-faint)]">confidence</span>{' '}
+                          <span className="mono">
+                            {typeof r.results.probabilities?.[r.results.prediction] === 'number'
+                              ? `${Math.round(r.results.probabilities[r.results.prediction] * 100)}%`
+                              : 'not computed'}
+                          </span>
+                        </p>
                       </>
                     )}
                     {mod === 'cxr' && r.results && (
                       <>
-                        <p><span className="text-[var(--text-faint)]">findings</span> <span>{r.results.positive_findings?.length || 0}</span></p>
-                        {r.results.measurements?.cardiothoracic_ratio && (
+                        {/* A count of findings that was not made is
+                            not a count of zero. */}
+                        <p>
+                          <span className="text-[var(--text-faint)]">findings</span>{' '}
+                          <span>
+                            {Array.isArray(r.results.positive_findings)
+                              ? r.results.positive_findings.length
+                              : 'not measured'}
+                          </span>
+                        </p>
+                        {r.results.measurements?.cardiothoracic_ratio != null && (
                           <p><span className="text-[var(--text-faint)]">ctr</span> <span className="mono">{r.results.measurements.cardiothoracic_ratio.toFixed(2)}</span></p>
                         )}
                       </>
@@ -281,13 +309,32 @@ export function FusionPanel({ results, fusionResult, patientContext: _patientCon
                   {mod === 'breath' && r.results && (
                     <>
                       <p><span className="text-[var(--text-faint)]">prediction</span> <span className="mono text-[var(--text)]">{r.results.prediction}</span></p>
-                      <p><span className="text-[var(--text-faint)]">confidence</span> <span className="mono">{Math.round((r.results.probabilities?.[r.results.prediction] || 0) * 100)}%</span></p>
+                      {/* The confidence that was not computed is
+                          absent: a confidence of zero is a statement
+                          about the model. */}
+                      <p>
+                        <span className="text-[var(--text-faint)]">confidence</span>{' '}
+                        <span className="mono">
+                          {typeof r.results.probabilities?.[r.results.prediction] === 'number'
+                            ? `${Math.round(r.results.probabilities[r.results.prediction] * 100)}%`
+                            : 'not computed'}
+                        </span>
+                      </p>
                     </>
                   )}
                   {mod === 'cxr' && r.results && (
                     <>
-                      <p><span className="text-[var(--text-faint)]">findings</span> <span>{r.results.positive_findings?.length || 0}</span></p>
-                      {r.results.measurements?.cardiothoracic_ratio && (
+                      {/* A count of findings that was not made is
+                          not a count of zero. */}
+                      <p>
+                        <span className="text-[var(--text-faint)]">findings</span>{' '}
+                        <span>
+                          {Array.isArray(r.results.positive_findings)
+                            ? r.results.positive_findings.length
+                            : 'not measured'}
+                        </span>
+                      </p>
+                      {r.results.measurements?.cardiothoracic_ratio != null && (
                         <p><span className="text-[var(--text-faint)]">ctr</span> <span className="mono">{r.results.measurements.cardiothoracic_ratio.toFixed(2)}</span></p>
                       )}
                     </>

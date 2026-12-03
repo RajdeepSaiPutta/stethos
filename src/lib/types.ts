@@ -23,7 +23,8 @@ export interface FusionResult {
   success: boolean
   fused_results?: Record<string, any>
   modality_contributions?: Record<string, number>
-  confidence?: number
+  /** Absent when the head cannot answer - it was never trained. */
+  confidence?: number | null
   explanation?: string
   error?: string
   /** False when the head cannot answer - it was never trained. */

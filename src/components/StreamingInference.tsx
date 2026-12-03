@@ -231,7 +231,9 @@ export function StreamingInference({
             <div className="flex items-baseline justify-between">
               <span className="font-mono text-lg capitalize">{lastResult.prediction}</span>
               <span className="text-sm text-[var(--text-faint)]">
-                {Math.round((lastResult.probabilities[lastResult.prediction] ?? 0) * 100)} %
+                {lastResult.probabilities?.[lastResult.prediction] != null
+                  ? `${Math.round(lastResult.probabilities[lastResult.prediction] * 100)} %`
+                  : 'no confidence'}
               </span>
             </div>
             <div className="mt-2 space-y-1">

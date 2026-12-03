@@ -631,12 +631,28 @@ export function App() {
     }
   }
 
+  /**
+   * The options of a run, with the patient of the record.
+   *
+   * The sidecar reports a change over time by comparing the visits of
+   * the **same** patient, and it can only know that when the request
+   * names the patient - the machine serves one patient at a time, but
+   * it serves many of them in a row.  The id travels in the options,
+   * so that the native path and the sidecar path carry it alike.
+   */
+  const optionsForPatient = (options: Record<string, any>) => {
+    const id = patientContext.patient_id?.trim()
+    if (!id) return options
+    return { ...options, patient_id: id }
+  }
+
   const handleFileSelect = async (
     modality: string,
     filePath?: string,
     options: Record<string, any> = {}
   ) => {
     console.log('[handleFileSelect] called with modality:', modality, 'filePath:', filePath)
+    options = optionsForPatient(options)
     // dropped files arrive with an absolute path (tauri injects it) — skip the
     // dialog and run directly on them
     if (filePath) {
@@ -672,7 +688,7 @@ export function App() {
     options: Record<string, any> = {},
     label = 'live session',
   ) => {
-    await runModalityInferenceData(modality, data, options, label)
+    await runModalityInferenceData(modality, data, optionsForPatient(options), label)
   }
 
   const exportReport = async (format: 'pdf' | 'fhir' | 'dicom-sr' | 'json') => {
@@ -1008,7 +1024,7 @@ export function App() {
               modality="spirometry"
               icon={Activity}
               title="Spirometry Analysis"
-              description="Flow-volume data → the measured values, the pattern and the GOLD stage."
+              description="Flow-volume data → the measured values, the pattern of the model and the GOLD stage (the measured FEV₁ against the reference value of the GLI-2012 equations)."
               result={modalityResults.spirometry}
               patientContext={patientContext}
               onRun={handleFileSelect}
@@ -1390,8 +1406,8 @@ function ModalityPreview({ modality, result }: { modality: string; result: Modal
     case 'breath':
       return (
         <span className="font-mono">
-          <span>{r.prediction}</span>
-          {r.probabilities?.[r.prediction] && (
+          <span>{r.prediction ?? 'no prediction'}</span>
+          {r.probabilities?.[r.prediction] != null && (
             <span className="text-[var(--text-faint)]"> {Math.round(r.probabilities[r.prediction] * 100)}%</span>
           )}
         </span>
@@ -1399,10 +1415,14 @@ function ModalityPreview({ modality, result }: { modality: string; result: Modal
     case 'cxr':
       return (
         <span>
-          {r.positive_findings?.length
-            ? `${r.positive_findings.length} finding${r.positive_findings.length > 1 ? 's' : ''}: ${r.positive_findings.join(', ')}`
-            : 'no positive findings'}
-          {r.measurements?.cardiothoracic_ratio && (
+          {/* A list of findings that was not computed is not an empty
+              list: "no positive findings" says the film is normal. */}
+          {Array.isArray(r.positive_findings)
+            ? r.positive_findings.length
+              ? `${r.positive_findings.length} finding${r.positive_findings.length > 1 ? 's' : ''}: ${r.positive_findings.join(', ')}`
+              : 'no positive findings'
+            : 'findings not measured'}
+          {r.measurements?.cardiothoracic_ratio != null && (
             <span className="font-mono text-[var(--text-faint)]"> · ctr {r.measurements.cardiothoracic_ratio.toFixed(2)}</span>
           )}
           {/* Both chest X-ray models were trained on synthetic
@@ -1414,12 +1434,17 @@ function ModalityPreview({ modality, result }: { modality: string; result: Modal
     case 'spirometry':
       return (
         <span>
-          {r.pattern}
+          {r.pattern ?? 'no pattern'}
           {r.gold_stage && <span className="font-mono text-[var(--text-faint)]"> · {r.gold_stage}</span>}
-          <span className="font-mono text-[var(--text-faint)]">
-            {' · fev1/fvc '}
-            {spirometryValue('FEV1_FVC', r.fev1_fvc_ratio)}
-          </span>
+          {/* The ratio is the measured one.  When the record holds no
+              ratio the row says nothing about it: an em dash next to a
+              label reads like a measurement of zero. */}
+          {r.fev1_fvc_ratio != null && (
+            <span className="font-mono text-[var(--text-faint)]">
+              {' · fev1/fvc measured '}
+              {spirometryValue('FEV1_FVC', r.fev1_fvc_ratio)}
+            </span>
+          )}
         </span>
       )
     case 'ct_emphysema':
@@ -1432,9 +1457,13 @@ function ModalityPreview({ modality, result }: { modality: string; result: Modal
     case 'ct_quant':
       return (
         <span>
-          <span className="font-mono">{r.lung_volume_ml?.toFixed(0)} ml</span>
-          <span className="font-mono text-[var(--text-faint)]"> · lav {r.lav_percent?.toFixed(1)}%</span>
-          <span className="font-mono text-[var(--text-faint)]"> · gg {r.gg_percent?.toFixed(1)}%</span>
+          {/* The lung volume is absent when the scan cuts the lung: the
+              row says that instead of printing a bare unit. */}
+          <span className="font-mono">
+            {r.lung_volume_ml != null ? `${r.lung_volume_ml.toFixed(0)} ml` : 'partial scan'}
+          </span>
+          <span className="font-mono text-[var(--text-faint)]"> · lav {r.lav_percent != null ? `${r.lav_percent.toFixed(1)}%` : '—'}</span>
+          <span className="font-mono text-[var(--text-faint)]"> · gg {r.gg_percent != null ? `${r.gg_percent.toFixed(1)}%` : '—'}</span>
         </span>
       )
     case 'sleep_staging':
@@ -1442,7 +1471,9 @@ function ModalityPreview({ modality, result }: { modality: string; result: Modal
         <span>
           {r.stage
             ? `${r.stage_label ?? r.stage}`
-            : `efficiency ${r.summary?.sleep_efficiency_percent?.toFixed(1)}%`}
+            : r.summary?.sleep_efficiency_percent != null
+              ? `efficiency ${r.summary.sleep_efficiency_percent.toFixed(1)}%`
+              : 'no stage summary'}
           {r.summary?.total_sleep_time_minutes != null && (
             <span className="font-mono text-[var(--text-faint)]"> · {r.summary.total_sleep_time_minutes.toFixed(0)} min asleep</span>
           )}
@@ -1452,9 +1483,13 @@ function ModalityPreview({ modality, result }: { modality: string; result: Modal
       return (
         <span>
           {r.adherence_status ?? '—'}
-          <span className="font-mono text-[var(--text-faint)]">
-            {' '}· {r.doses_taken ?? 0}/{r.doses_detected ?? 0} doses
-          </span>
+          {/* A dose count that was not measured is absent, not zero: a
+              "0/0" row reads as a session in which nothing happened. */}
+          {(r.doses_taken != null || r.doses_detected != null) && (
+            <span className="font-mono text-[var(--text-faint)]">
+              {' '}· {r.doses_taken ?? '—'}/{r.doses_detected ?? '—'} doses
+            </span>
+          )}
           {r.mean_peak_flow_lpm != null && (
             <span className="font-mono text-[var(--text-faint)]"> · {r.mean_peak_flow_lpm.toFixed(0)} L/min</span>
           )}
@@ -1478,9 +1513,9 @@ function ModalityPreview({ modality, result }: { modality: string; result: Modal
             <span className="font-mono text-[var(--text-faint)]">
               {' '}· {prognosticationPercentileLabel(r)}
             </span>
-          ) : (
-            <span className="font-mono text-[var(--text-faint)]"> · score {r.risk_score?.toFixed(3)}</span>
-          )}
+          ) : typeof r.risk_score === 'number' ? (
+            <span className="font-mono text-[var(--text-faint)]"> · score {r.risk_score.toFixed(3)}</span>
+          ) : null}
           {r.survival_probability?.['1_year'] != null && (
             <span className="font-mono text-[var(--text-faint)]">
               {' '}· 1 y {Math.round(r.survival_probability['1_year'] * 100)}%
@@ -1492,8 +1527,8 @@ function ModalityPreview({ modality, result }: { modality: string; result: Modal
       return (
         <span>
           <span className="font-mono">{r.analysis ?? '—'}</span>
-          {r.analysis === 'nodule' && (
-            <span className="font-mono text-[var(--text-faint)]"> · {r.nodule_count ?? 0} nodules</span>
+          {r.analysis === 'nodule' && r.nodule_count != null && (
+            <span className="font-mono text-[var(--text-faint)]"> · {r.nodule_count} nodules</span>
           )}
           {r.analysis === 'airway' && r.pi10 != null && (
             <span className="font-mono text-[var(--text-faint)]"> · pi10 {r.pi10.toFixed(2)}</span>

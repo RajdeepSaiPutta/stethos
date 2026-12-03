@@ -29,6 +29,11 @@ import {
   referenceRows as buildReferenceRows,
   type ReferenceBlock,
 } from '../lib/spirometry/reference'
+import {
+  changeSentence,
+  changeSummary,
+  type ChangeBlock,
+} from '../lib/spirometry/change'
 
 interface ModalityPanelProps {
   modality: string
@@ -241,7 +246,10 @@ export function ModalityPanel({ modality, icon: Icon, title, description, result
     console.log('[ModalityPanel.handleFile] browser preview: no Tauri bridge, file not runnable')
   }
 
-  const formatTime = (ms: number) => `${ms.toFixed(0)} ms`
+  // The time the inference took.  A time that was not measured is
+  // absent: "0 ms" says the model was instant.
+  const formatTime = (ms?: number) =>
+    typeof ms === 'number' && isFinite(ms) ? `${ms.toFixed(0)} ms` : '—'
 
   const renderResult = () => {
     if (!result?.success) return null
@@ -267,13 +275,18 @@ export function ModalityPanel({ modality, icon: Icon, title, description, result
     const reference = (r.reference_values ?? null) as ReferenceBlock | null
     const referenceRows = buildReferenceRows(reference)
 
+    // The change since the last measured visit.  It is absent when
+    // there is no previous visit: the first visit of a patient has no
+    // change, and the panel does not call it "stable".
+    const change = changeSummary((r.change ?? null) as ChangeBlock | null)
+
     switch (modality) {
       case 'breath':
         return (
           <div className="space-y-4 animate-fade-in">
             <div className="flex items-baseline gap-3 flex-wrap">
               <span className="mono text-sm text-white">{r.prediction}</span>
-              <span className="badge">{formatTime(result.inference_time_ms || 0)}</span>
+              <span className="badge">{formatTime(result.inference_time_ms)}</span>
               <ConfidenceBadge modality={modality} result={result} />
             </div>
             <div className="space-y-2.5">
@@ -304,11 +317,19 @@ export function ModalityPanel({ modality, icon: Icon, title, description, result
         return (
           <div className="space-y-4 animate-fade-in">
             <div className="flex items-baseline gap-3 flex-wrap">
-              <span className="mono text-sm text-white">{r.positive_findings?.length ? `${r.positive_findings.length} findings` : 'no positive findings'}</span>
-              <span className="badge">{formatTime(result.inference_time_ms || 0)}</span>
+              {/* A count of findings that was not made is not a count of
+                  zero: "no positive findings" says the film is normal. */}
+              <span className="mono text-sm text-white">
+                {Array.isArray(r.positive_findings)
+                  ? r.positive_findings.length
+                    ? `${r.positive_findings.length} findings`
+                    : 'no positive findings'
+                  : 'findings not measured'}
+              </span>
+              <span className="badge">{formatTime(result.inference_time_ms)}</span>
               <ConfidenceBadge modality={modality} result={result} />
             </div>
-            {r.positive_findings?.length && (
+            {r.positive_findings?.length > 0 && (
               <div className="flex flex-wrap gap-1.5">
                 {r.positive_findings.map((f: string, i: number) => (
                   <span key={i} className="badge">{f}</span>
@@ -389,9 +410,9 @@ export function ModalityPanel({ modality, icon: Icon, title, description, result
             <div className="flex items-baseline gap-3 flex-wrap">
               <span className="mono text-sm text-white">{r.pattern}</span>
               {r.gold_stage && <span className="badge">{r.gold_stage}</span>}
-              <span className="badge">{formatTime(result.inference_time_ms || 0)}</span>
+              <span className="badge">{formatTime(result.inference_time_ms)}</span>
               <ConfidenceBadge modality={modality} result={result} />
-              {patientContext?.bmi && (
+              {patientContext?.bmi != null && (
                 <span className="badge" style={{ background: 'var(--accent-dim)', color: 'var(--accent)' }}>
                   bmi {patientContext.bmi.toFixed(1)}
                 </span>
@@ -514,17 +535,48 @@ export function ModalityPanel({ modality, icon: Icon, title, description, result
             )}
 
             <div className="p-3 inset-well">
-              <p className="text-[12px] text-[var(--text-muted)]">
-                <span className="text-[var(--text-faint)]">trend</span> {r.trend}
-                <span className="text-[var(--text-faint)]"> · fev1/fvc</span>{' '}
-                <span className="mono">{spirometryValue('FEV1_FVC', r.fev1_fvc_ratio)}</span>
-                {patientContext?.bmi && (
-                  <>
-                    <span className="text-[var(--text-faint)]"> · bmi</span> <span className="mono">{patientContext.bmi.toFixed(1)}</span>
-                  </>
+              <p className="text-[12px] text-[var(--text-muted)] flex flex-wrap gap-x-4 gap-y-1">
+                {/* The ratio is the **measured** one.  The estimate of
+                    the model is in the table above, under the name of an
+                    estimate, so it is not repeated here under the name of
+                    a measurement. */}
+                {r.fev1_fvc_ratio != null && (
+                  <span>
+                    <span className="text-[var(--text-faint)]">fev1/fvc measured</span>{' '}
+                    <span className="mono">{spirometryValue('FEV1_FVC', r.fev1_fvc_ratio)}</span>
+                  </span>
+                )}
+                {patientContext?.bmi != null && (
+                  <span>
+                    <span className="text-[var(--text-faint)]">bmi</span>{' '}
+                    <span className="mono">{patientContext.bmi.toFixed(1)}</span>
+                  </span>
                 )}
               </p>
             </div>
+
+            {/* The change since the last measured visit.
+              *
+              * The standard of 2022 has no number below which a change
+              * is significant, so the panel shows the change and its
+              * direction - and never a verdict about it. */}
+            {change && (
+              <section aria-label="Change since the last measured visit">
+                <h4 className="text-[10px] uppercase tracking-wider text-[var(--text-faint)] mb-1.5">
+                  since the last measured visit
+                </h4>
+                <p className="text-[12px] text-[var(--text-muted)]">{changeSentence(change)}</p>
+                <p className="text-[10.5px] text-[var(--text-faint)] mt-0.5">
+                  FEV1Q {change.fev1q} · the index of the ERS/ATS standard of 2022; it has no
+                  threshold below which a change is significant, so the interpretation is yours.
+                </p>
+                {change.citation && (
+                  <p className="text-[9.5px] leading-relaxed text-[var(--text-faint)] mt-1">
+                    {change.citation}
+                  </p>
+                )}
+              </section>
+            )}
 
             {r.clinical_note && (
               <p

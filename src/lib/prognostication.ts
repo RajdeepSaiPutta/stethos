@@ -61,6 +61,28 @@ export function prognosticationPercentileLabel(result: any): string {
   return `${ordinal(r.risk_percentile * 100)} percentile`
 }
 
+/**
+ * The clinical values that were **not measured**.
+ *
+ * The survival model fills a clinical value the caller did not give with
+ * the median of the training cohort, so that the patient is scored the
+ * way the training data was imputed.  That number is not a measurement
+ * of the patient, and the panel has to say so next to it.
+ */
+export function prognosticationImputed(result: any): string[] {
+  const r = prognosticationResults(result)
+  const list = r?.imputed_features
+  if (!Array.isArray(list)) return []
+  return list.filter((name: unknown): name is string => typeof name === 'string')
+}
+
+/** The hint of a clinical value: measured, or the median of the cohort. */
+export function prognosticationValueHint(result: any, name: string): string {
+  return prognosticationImputed(result).includes(name)
+    ? 'cohort median — not measured'
+    : 'measured'
+}
+
 /** The English ordinal of a number: 1st, 2nd, 3rd, 4th, 11th, 21st. */
 export function ordinal(value: number): string {
   const n = Math.round(value)

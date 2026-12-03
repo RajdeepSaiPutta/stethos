@@ -16,8 +16,10 @@ import {
   prognosticationAvailable,
   prognosticationBand,
   prognosticationHeadline,
+  prognosticationImputed,
   prognosticationReason,
   prognosticationSummary,
+  prognosticationValueHint,
 } from './prognostication.ts'
 import { summarizeResult } from './studies.ts'
 
@@ -121,4 +123,31 @@ test('the timeline row of an answer carries the band and the percentile', () => 
   const summary = summarizeResult('prognostication', AVAILABLE)
   assert.ok(summary.includes('intermediate risk'), summary)
   assert.ok(summary.includes('53rd percentile'), summary)
+})
+
+test('a clinical value the sidecar filled in is not a measurement', () => {
+  // The sidecar fills a value the caller did not give with the median of
+  // the training cohort, and names the ones it filled in.  The panel has
+  // to say so next to the number: a stage of "3" that nobody stated is
+  // not the stage of the patient.
+  const imputed = {
+    success: true,
+    results: { ...AVAILABLE.results, imputed_features: ['age', 'stage_group'] },
+  }
+  assert.deepEqual(prognosticationImputed(imputed as any), ['age', 'stage_group'])
+  assert.ok(
+    prognosticationValueHint(imputed as any, 'age').includes('not measured'),
+    prognosticationValueHint(imputed as any, 'age')
+  )
+  assert.ok(
+    prognosticationValueHint(imputed as any, 'stage_group').includes('not measured'),
+    prognosticationValueHint(imputed as any, 'stage_group')
+  )
+  // A value that was given is a measurement.
+  assert.equal(prognosticationValueHint(imputed as any, 'gtv_volume_ml'), 'measured')
+})
+
+test('an answer without the flag names nothing as imputed', () => {
+  assert.deepEqual(prognosticationImputed(AVAILABLE as any), [])
+  assert.equal(prognosticationValueHint(AVAILABLE as any, 'age'), 'measured')
 })

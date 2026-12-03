@@ -286,7 +286,7 @@ const FUSION_WITHOUT_A_FINDING = {
     'The fusion head shipped with Stethos was never trained: it carries the initial weights of its architecture, so its risk level, its probabilities and its per-modality contributions carry no information about the patient. The sidecar runs the graph so that the workstation path stays exercised, but it reports no finding. Use the individual modalities for the assessment.',
   fused_results: {},
   modality_contributions: {},
-  confidence: 0,
+  confidence: null,
   explanation:
     'No fusion finding: the multimodal head was never trained, so it cannot assess risk. The individual modalities stand on their own - read them rather than this panel.',
 }

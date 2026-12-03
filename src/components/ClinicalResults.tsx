@@ -20,6 +20,7 @@ import {
   prognosticationBand,
   prognosticationHeadline,
   prognosticationReason,
+  prognosticationValueHint,
 } from '../lib/prognostication'
 import { stageColor } from '../lib/sleep/hypnogram'
 import { SleepHypnogram } from './SleepHypnogram'
@@ -389,7 +390,9 @@ export function AdherenceResult({ result }: { result: ModalityResult }) {
               <span key={index} className="badge">
                 {technique.band
                   ? `${technique.band} · ${technique.peak_flow_lpm} L/min`
-                  : `relative ${Math.round((technique.envelope_peak_relative ?? 0) * 100)} %`}
+                  : technique.envelope_peak_relative != null
+                    ? `relative ${Math.round(technique.envelope_peak_relative * 100)} %`
+                    : 'strength not measured'}
               </span>
             ))}
           </div>
@@ -483,13 +486,17 @@ export function PrognosticationResult({ result }: { result: ModalityResult }) {
           { label: '1-year survival', value: survivalPercent(survival['1_year']), hint: 'model estimate' },
           { label: '2-year survival', value: survivalPercent(survival['2_year']), hint: 'model estimate' },
           { label: '5-year survival', value: survivalPercent(survival['5_year']), hint: 'model estimate' },
-          { label: 'age used', value: fmt(r.age, 0, ' yr'), hint: 'median if missing' },
+          { label: 'age used', value: fmt(r.age, 0, ' yr'), hint: prognosticationValueHint(result, 'age') },
         ]}
       />
       <StatGrid
         items={[
-          { label: 'stage group', value: fmt(r.stage_group, 0) },
-          { label: 'tumour volume', value: fmt(r.gtv_volume_ml, 0, ' ml') },
+          {
+            label: 'stage group',
+            value: fmt(r.stage_group, 0),
+            hint: prognosticationValueHint(result, 'stage_group'),
+          },
+          { label: 'tumour volume', value: fmt(r.gtv_volume_ml, 0, ' ml'), hint: 'from the structure set' },
           { label: 'cox risk', value: fmt(r.cox_ph_log_risk, 3) },
           { label: 'deepsurv risk', value: fmt(r.deep_surv_log_risk, 3) },
         ]}
@@ -514,7 +521,9 @@ export function ClassicalCvResult({ result }: { result: ModalityResult }) {
 
   const headline =
     analysis === 'nodule'
-      ? `${r.nodule_count ?? 0} nodule${r.nodule_count === 1 ? '' : 's'}`
+      ? r.nodule_count != null
+        ? `${r.nodule_count} nodule${r.nodule_count === 1 ? '' : 's'}`
+        : 'nodule count not measured'
       : analysis === 'airway'
         ? `Pi10 ${fmt(r.pi10, 2, ' mm')}`
         : `RV/LV ${fmt(r.rv_lv_ratio, 2)}`

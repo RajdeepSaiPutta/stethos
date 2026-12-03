@@ -183,11 +183,36 @@ export function ReportPanel({ patientContext, modalityResults, fusionResult, onE
 
   // one line per modality — the summary the report shows next to the name
   const FINDING_LINE: Record<string, string> = {
-    breath: `Prediction: ${breath?.prediction ?? '—'}${typeof breath?.confidence === 'number' ? ` · ${Math.round(breath.confidence)}% confidence` : ''}`,
-    cxr: `Findings: ${cxr?.positive_findings?.length ? cxr.positive_findings.join(', ') : 'none significant'} · synthetic model, not a clinical finding`,
+    breath: (() => {
+      // The confidence of the breath classifier is the probability of the
+      // class it chose - a fraction, and not a percentage.
+      const probability = breath?.probabilities?.[breath?.prediction]
+      return `Prediction: ${breath?.prediction ?? '—'}${typeof probability === 'number' ? ` · ${Math.round(probability * 100)}% confidence` : ''}`
+    })(),
+    cxr: (() => {
+      // A list of findings that was not computed is not an empty list:
+      // "none significant" says the film is normal.
+      const findings = cxr?.positive_findings
+      const text = Array.isArray(findings)
+        ? findings.length
+          ? findings.join(', ')
+          : 'none significant'
+        : 'not measured'
+      return `Findings: ${text} · synthetic model, not a clinical finding`
+    })(),
     spirometry: `Pattern: ${spiro?.pattern ?? '—'}${spiro?.gold_stage ? ` · ${spiro.gold_stage}` : ''}`,
     ct_emphysema: `Pattern: ${modalityResults.ct_emphysema?.results?.pattern ?? '—'}${modalityResults.ct_emphysema?.results?.severity_label ? ` · ${modalityResults.ct_emphysema.results.severity_label}` : ''}`,
-    ct_quant: `Lung volume: ${modalityResults.ct_quant?.results?.lung_volume_ml?.toFixed(0) ?? '—'} ml · LAV ${modalityResults.ct_quant?.results?.lav_percent?.toFixed(1) ?? '—'}% · GG ${modalityResults.ct_quant?.results?.gg_percent?.toFixed(1) ?? '—'}% · mean ${modalityResults.ct_quant?.results?.mean_hu?.toFixed(0) ?? '—'} HU`,
+    ct_quant: (() => {
+      const r = modalityResults.ct_quant?.results
+      if (!r) return 'Lung volume: — · LAV —% · GG —% · mean — HU'
+      // The lung volume is absent when the scan cuts the lung: the line
+      // says so instead of printing an em dash with a unit after it.
+      const volume =
+        r.lung_volume_ml != null
+          ? `Lung volume: ${r.lung_volume_ml.toFixed(0)} ml`
+          : 'Lung volume: not reported (the scan cuts the lung)'
+      return `${volume} · LAV ${r.lav_percent?.toFixed(1) ?? '—'}% · GG ${r.gg_percent?.toFixed(1) ?? '—'}% · mean ${r.mean_hu?.toFixed(0) ?? '—'} HU`
+    })(),
     sleep_staging: modalityResults.sleep_staging?.results?.stage
       ? `Stage: ${modalityResults.sleep_staging.results.stage_label ?? modalityResults.sleep_staging.results.stage}`
       : `Sleep efficiency: ${modalityResults.sleep_staging?.results?.summary?.sleep_efficiency_percent?.toFixed(1) ?? '—'}% · ${modalityResults.sleep_staging?.results?.summary?.total_sleep_time_minutes?.toFixed(0) ?? '—'} min asleep`,
@@ -206,7 +231,13 @@ export function ReportPanel({ patientContext, modalityResults, fusionResult, onE
       if (!r) return 'Measurement: —'
       if (r.analysis === 'nodule') {
         const largest = r.nodules?.[0]?.diameter_mm
-        return `Measurement: ${r.nodule_count ?? 0} nodule${r.nodule_count === 1 ? '' : 's'}${largest != null ? ` · largest ${largest} mm` : ''}`
+        // A count that was not measured is absent, not zero: "0 nodules"
+        // is a finding, and the rule did not make one.
+        const count =
+          r.nodule_count != null
+            ? `${r.nodule_count} nodule${r.nodule_count === 1 ? '' : 's'}`
+            : 'nodule count not measured'
+        return `Measurement: ${count}${largest != null ? ` · largest ${largest} mm` : ''}`
       }
       if (r.analysis === 'airway') {
         return `Measurement: Pi10 ${r.pi10?.toFixed(2) ?? '—'} mm · wall thickness ${r.wall_thickness_mm?.toFixed(2) ?? '—'} mm`
@@ -221,7 +252,7 @@ export function ReportPanel({ patientContext, modalityResults, fusionResult, onE
         <div className="panel-header">
           <h3 className="panel-title">Report Summary</h3>
           <span className="badge">
-            {completed.length} modality{completed.length === 1 ? '' : 's'} complete
+            {completed.length} {completed.length === 1 ? 'modality' : 'modalities'} complete
           </span>
         </div>
 

@@ -25,7 +25,7 @@ const UNAVAILABLE = {
   reason: 'The fusion head shipped with Stethos was never trained.',
   fused_results: {},
   modality_contributions: {},
-  confidence: 0,
+  confidence: null,
   explanation: 'No fusion finding: the multimodal head was never trained, so it cannot assess risk.',
 }
 
