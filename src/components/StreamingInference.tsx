@@ -262,7 +262,7 @@ export function StreamingInference({
           <p className="text-[10.5px] text-[var(--text-faint)] leading-relaxed">
             {/* The same sentence the file panel says, from the same
              * place: the classifier was trained on paediatric recordings,
-             * so its finding on an adult is not a clinical one. */}
+             * so its finding on an adult is not clinically validated. */}
             {breathInterpretation(lastResult.interpretation, lastResult.clinicalNote)}
           </p>
         </div>

@@ -303,7 +303,7 @@ export function ModalityPanel({ modality, icon: Icon, title, description, result
             <div className="p-3 inset-well">
               {/* The interpretation of the model and the caveat behind
                * it: the classifier was trained on paediatric recordings,
-               * so its finding on an adult is not a clinical one. The
+               * so its finding on an adult is not clinically validated. The
                * sentence lives in `src/lib/breath.ts`, because the live
                * panel says the same thing and the two must not drift. */}
               <p className="text-[12px] text-[var(--text-muted)]">
