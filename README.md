@@ -31,9 +31,10 @@ installed on — no account, no API key, no network call at inference time.
 
 The five clinical workstations are the ones with a clinical validation
 behind them. The breath classifier is trained on real recordings now, but it
-is **not clinically validated** and it was trained on children; the other
-three legacy models exercise the pipeline on synthetic data. Every card says
-so plainly — see [`MODEL_CARDS.md`](MODEL_CARDS.md), which is generated from
+is **not clinically validated** and it was trained on children; the chest
+X-ray and the spirometry pattern were trained on synthetic data, and the
+fusion head was never trained. Every card says so plainly — see
+[`MODEL_CARDS.md`](MODEL_CARDS.md), which is generated from
 the weights themselves and cannot drift away from them.
 
 ### The train/serve parity audit
