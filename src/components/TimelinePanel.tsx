@@ -431,7 +431,7 @@ function StudyList({ studies }: { studies: StoredStudy[] }) {
             {MODALITY_LABEL[study.modality] ?? study.modality}
           </span>
           <span className="flex-1 min-w-0 text-[11.5px] text-[var(--text-muted)] truncate">
-            {study.summary ?? '—'}
+            {study.summary ?? 'summary not recorded'}
           </span>
         </div>
       ))}

@@ -367,7 +367,8 @@ export function ReportPanel({ patientContext, modalityResults, fusionResult, onE
                   </p>
                   <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
                     {fusionAvailable(fusionResult)
-                      ? fusionResult.explanation || `Risk level: ${fusion.risk_level ?? '—'}`
+                      ? fusionResult.explanation ||
+                        `Risk level: ${fusion.risk_level ?? 'not reported'}`
                       : fusionResult.explanation ||
                         'The fusion head was never trained, so it reports no finding.'}
                   </p>

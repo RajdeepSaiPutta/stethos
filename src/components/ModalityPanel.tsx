@@ -285,7 +285,7 @@ export function ModalityPanel({ modality, icon: Icon, title, description, result
         return (
           <div className="space-y-4 animate-fade-in">
             <div className="flex items-baseline gap-3 flex-wrap">
-              <span className="mono text-sm text-white">{r.prediction}</span>
+              <span className="mono text-sm text-white">{r.prediction ?? 'not predicted'}</span>
               <span className="badge">{formatTime(result.inference_time_ms)}</span>
               <ConfidenceBadge modality={modality} result={result} />
             </div>
@@ -322,7 +322,7 @@ export function ModalityPanel({ modality, icon: Icon, title, description, result
               <span className="mono text-sm text-white">
                 {Array.isArray(r.positive_findings)
                   ? r.positive_findings.length
-                    ? `${r.positive_findings.length} findings`
+                    ? `${r.positive_findings.length} finding${r.positive_findings.length === 1 ? '' : 's'}`
                     : 'no positive findings'
                   : 'findings not measured'}
               </span>

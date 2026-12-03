@@ -91,7 +91,7 @@ export function StreamingInference({
       }
       const results = answer.results ?? {}
       const result: WindowResult = {
-        prediction: String(results.prediction ?? '—'),
+        prediction: String(results.prediction ?? 'not predicted'),
         probabilities: results.probabilities ?? {},
         interpretation: results.interpretation,
         clinicalNote: results.clinical_note,

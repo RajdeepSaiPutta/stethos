@@ -1353,7 +1353,10 @@ function SessionView({
             {hasFusion ? (
               fusionAvailable(fusionResult) ? (
                 <span>
-                  {fusionResult.fused_results?.risk_level ?? '—'} risk ·{' '}
+                  {fusionResult.fused_results?.risk_level
+                    ? `${fusionResult.fused_results.risk_level} risk`
+                    : 'risk level not reported'}{' '}
+                  ·{' '}
                   {Object.entries(fusionResult.modality_contributions || {})
                     .map(([m, v]) => `${m.replace('_', ' ')} ${Math.round(v * 100)}%`)
                     .join(' · ')}
@@ -1392,10 +1395,15 @@ function SessionView({
             </span>
             {fusionAvailable(fusionResult) ? (
               <span className={`badge ${
-                ['Very High', 'High'].includes(fusionResult.fused_results?.risk_level) ? 'badge-danger'
-                : fusionResult.fused_results?.risk_level === 'Moderate' ? 'badge-warning'
+                !fusionResult.fused_results?.risk_level ? 'badge-neutral'
+                : ['Very High', 'High'].includes(fusionResult.fused_results.risk_level) ? 'badge-danger'
+                : fusionResult.fused_results.risk_level === 'Moderate' ? 'badge-warning'
                 : 'badge-success'
-              }`}>{fusionResult.fused_results?.risk_level} risk</span>
+              }`}>
+                {fusionResult.fused_results?.risk_level
+                  ? `${fusionResult.fused_results.risk_level} risk`
+                  : 'risk level not reported'}
+              </span>
             ) : (
               <span className="badge badge-neutral">not available</span>
             )}
@@ -1425,7 +1433,7 @@ function ModalityPreview({ modality, result }: { modality: string; result: Modal
     case 'breath':
       return (
         <span className="font-mono">
-          <span>{r.prediction ?? 'no prediction'}</span>
+          <span>{r.prediction ?? 'not predicted'}</span>
           {r.probabilities?.[r.prediction] != null && (
             <span className="text-[var(--text-faint)]"> {Math.round(r.probabilities[r.prediction] * 100)}%</span>
           )}
@@ -1449,7 +1457,7 @@ function ModalityPreview({ modality, result }: { modality: string; result: Modal
     case 'spirometry':
       return (
         <span>
-          {r.pattern ?? 'no pattern'}
+          {r.pattern ?? 'pattern not predicted'}
           {r.gold_stage && <span className="font-mono text-[var(--text-faint)]"> · {r.gold_stage}</span>}
           {/* The ratio is the measured one.  When the record holds no
               ratio the row says nothing about it: an em dash next to a
@@ -1465,7 +1473,7 @@ function ModalityPreview({ modality, result }: { modality: string; result: Modal
     case 'ct_emphysema':
       return (
         <span>
-          {r.pattern ?? '—'}
+          {r.pattern ?? 'not measured'}
           {r.severity_label && <span className="font-mono text-[var(--text-faint)]"> · {r.severity_label}</span>}
         </span>
       )
@@ -1477,8 +1485,8 @@ function ModalityPreview({ modality, result }: { modality: string; result: Modal
           <span className="font-mono">
             {r.lung_volume_ml != null ? `${r.lung_volume_ml.toFixed(0)} ml` : 'partial scan'}
           </span>
-          <span className="font-mono text-[var(--text-faint)]"> · lav {r.lav_percent != null ? `${r.lav_percent.toFixed(1)}%` : '—'}</span>
-          <span className="font-mono text-[var(--text-faint)]"> · gg {r.gg_percent != null ? `${r.gg_percent.toFixed(1)}%` : '—'}</span>
+          <span className="font-mono text-[var(--text-faint)]"> · lav {r.lav_percent != null ? `${r.lav_percent.toFixed(1)}%` : 'not measured'}</span>
+          <span className="font-mono text-[var(--text-faint)]"> · gg {r.gg_percent != null ? `${r.gg_percent.toFixed(1)}%` : 'not measured'}</span>
         </span>
       )
     case 'sleep_staging':
@@ -1518,7 +1526,9 @@ function ModalityPreview({ modality, result }: { modality: string; result: Modal
       }
       return (
         <span>
-          <span className="font-mono">{r.risk_band ?? '—'} risk</span>
+          <span className="font-mono">
+            {r.risk_band ? `${r.risk_band} risk` : 'risk band not reported'}
+          </span>
           {typeof r.risk_percentile === 'number' ? (
             <span className="font-mono text-[var(--text-faint)]">
               {' '}· {prognosticationPercentileLabel(r)}
@@ -1536,9 +1546,11 @@ function ModalityPreview({ modality, result }: { modality: string; result: Modal
     case 'classical_cv':
       return (
         <span>
-          <span className="font-mono">{r.analysis ?? '—'}</span>
+          <span className="font-mono">{r.analysis ?? 'analysis not reported'}</span>
           {r.analysis === 'nodule' && r.nodule_count != null && (
-            <span className="font-mono text-[var(--text-faint)]"> · {r.nodule_count} nodules</span>
+            <span className="font-mono text-[var(--text-faint)]">
+              {' '}· {r.nodule_count} nodule{r.nodule_count === 1 ? '' : 's'}
+            </span>
           )}
           {r.analysis === 'airway' && r.pi10 != null && (
             <span className="font-mono text-[var(--text-faint)]"> · pi10 {r.pi10.toFixed(2)}</span>

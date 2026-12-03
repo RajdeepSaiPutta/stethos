@@ -119,6 +119,19 @@ test('the summary of an answer carries the band and the percentile', () => {
   assert.ok(summary.includes('1 y 63%'), summary)
 })
 
+test('an answer without a band does not print an em dash as its risk', () => {
+  // "— risk" reads like a risk level that failed to render.  The answer
+  // is still an answer — it carries the score and the percentile — but
+  // the band is absent, and the summary says so in words.
+  const noBand = {
+    success: true,
+    results: { ...AVAILABLE.results, risk_band: undefined },
+  }
+  const summary = prognosticationSummary(noBand as any)
+  assert.ok(!summary.includes('—'), summary)
+  assert.ok(summary.includes('risk band not reported'), summary)
+})
+
 test('the timeline row of an answer carries the band and the percentile', () => {
   const summary = summarizeResult('prognostication', AVAILABLE)
   assert.ok(summary.includes('intermediate risk'), summary)

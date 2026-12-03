@@ -140,7 +140,7 @@ export function CtEmphysemaResult({ result }: { result: ModalityResult }) {
   return (
     <div className="space-y-4 animate-fade-in">
       <Header
-        headline={r.pattern ?? '—'}
+        headline={r.pattern ?? 'pattern not measured'}
         badges={
           <>
             {r.severity_label && (
@@ -165,8 +165,8 @@ export function CtEmphysemaResult({ result }: { result: ModalityResult }) {
       <ProbabilityBars probabilities={r.probabilities} highlight={r.pattern} />
       <StatGrid
         items={[
-          { label: 'pattern', value: String(r.pattern ?? '—') },
-          { label: 'severity', value: severity != null ? severity.toFixed(2) : '—', hint: '0 – 5 scale' },
+          { label: 'pattern', value: String(r.pattern ?? 'not measured') },
+          { label: 'severity', value: severity != null ? severity.toFixed(2) : 'not measured', hint: '0 – 5 scale' },
         ]}
       />
       <Note text={r.clinical_note} />
@@ -552,16 +552,19 @@ export function PrognosticationResult({ result }: { result: ModalityResult }) {
 
 export function ClassicalCvResult({ result }: { result: ModalityResult }) {
   const r = result.results || {}
-  const analysis = r.analysis ?? '—'
+  const analysis =
+    typeof r.analysis === 'string' && r.analysis ? r.analysis : null
 
   const headline =
-    analysis === 'nodule'
-      ? r.nodule_count != null
-        ? `${r.nodule_count} nodule${r.nodule_count === 1 ? '' : 's'}`
-        : 'nodule count not measured'
-      : analysis === 'airway'
-        ? `Pi10 ${fmt(r.pi10, 2, ' mm')}`
-        : `RV/LV ${fmt(r.rv_lv_ratio, 2)}`
+    analysis === null
+      ? 'analysis not reported'
+      : analysis === 'nodule'
+        ? r.nodule_count != null
+          ? `${r.nodule_count} nodule${r.nodule_count === 1 ? '' : 's'}`
+          : 'nodule count not measured'
+        : analysis === 'airway'
+          ? `Pi10 ${fmt(r.pi10, 2, ' mm')}`
+          : `RV/LV ${fmt(r.rv_lv_ratio, 2)}`
 
   return (
     <div className="space-y-4 animate-fade-in">
@@ -569,7 +572,7 @@ export function ClassicalCvResult({ result }: { result: ModalityResult }) {
         headline={headline}
         badges={
           <>
-            <span className="badge badge-info">{analysis}</span>
+            {analysis && <span className="badge badge-info">{analysis}</span>}
             {analysis === 'embolism' && r.rv_overloaded === true && (
               <span className="badge badge-danger">RV overloaded</span>
             )}
@@ -649,7 +652,7 @@ export function ClassicalCvResult({ result }: { result: ModalityResult }) {
         <>
           <StatGrid
             items={[
-              { label: 'RV/LV ratio', value: fmt(r.rv_lv_ratio, 3), hint: `threshold ${r.threshold ?? '—'}` },
+              { label: 'RV/LV ratio', value: fmt(r.rv_lv_ratio, 3), hint: r.threshold != null ? `threshold ${r.threshold}` : 'no threshold reported' },
               { label: 'RV area', value: fmt(r.rv_area_cm2, 1, ' cm²') },
               { label: 'LV area', value: fmt(r.lv_area_cm2, 1, ' cm²') },
               { label: 'RV diameter', value: fmt(r.rv_diameter_mm, 1, ' mm') },

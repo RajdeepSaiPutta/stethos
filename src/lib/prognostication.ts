@@ -128,9 +128,9 @@ export function prognosticationSummary(result: any): string {
   const r = prognosticationResults(result)
   if (!r || Object.keys(r).length === 0) return '—'
   if (!prognosticationAvailable(result)) return 'not available · no risk reported'
-  const band = r.risk_band ?? '—'
+  const band = r.risk_band ? `${r.risk_band} risk` : 'risk band not reported'
   const percentile = prognosticationPercentileLabel(result)
   const score = percentile ? '' : ` · score ${Number(r.risk_score).toFixed(3)}`
   const survival = r.survival_probability?.['1_year']
-  return `${band} risk${percentile ? ` · ${percentile}` : score}${survival != null ? ` · 1 y ${Math.round(survival * 100)}%` : ''}`
+  return `${band}${percentile ? ` · ${percentile}` : score}${survival != null ? ` · 1 y ${Math.round(survival * 100)}%` : ''}`
 }
