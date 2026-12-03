@@ -153,12 +153,12 @@ def export_report(format: str, data: Dict[str, Any], output_path: str) -> str:
             patient = data.get("patient_context", {})
             story.append(Paragraph("Patient Information", styles['Heading2']))
             patient_data = [
-                ["Patient ID", patient.get("patient_id", "N/A")],
-                ["Age", str(patient.get("age", "N/A"))],
-                ["Sex", patient.get("sex", "N/A")],
-                ["Height (cm)", str(patient.get("height_cm", "N/A"))],
-                ["Weight (kg)", str(patient.get("weight_kg", "N/A"))],
-                ["BMI", str(patient.get("bmi", "N/A"))]
+                ["Patient ID", str(patient.get("patient_id") or "not recorded")],
+                ["Age", str(patient.get("age", "not recorded"))],
+                ["Sex", str(patient.get("sex") or "not recorded")],
+                ["Height (cm)", str(patient.get("height_cm", "not recorded"))],
+                ["Weight (kg)", str(patient.get("weight_kg", "not recorded"))],
+                ["BMI", str(patient.get("bmi", "not recorded"))]
             ]
             table = Table(patient_data, colWidths=[2*inch, 4*inch])
             table.setStyle(TableStyle([
@@ -236,7 +236,9 @@ def _add_modality_to_pdf(story, modality: str, result: Dict[str, Any], styles):
     r = result.get("results", {})
 
     if modality == "breath":
-        pred = r.get("prediction", "N/A")
+        pred = r.get("prediction")
+        if not isinstance(pred, str) or not pred.strip():
+            pred = "not predicted"
         probs = r.get("probabilities", {})
         interp = r.get("interpretation", "")
 
@@ -293,7 +295,7 @@ def _add_modality_to_pdf(story, modality: str, result: Dict[str, Any], styles):
             story.append(table)
 
     elif modality == "spirometry":
-        pattern = r.get("pattern", "N/A")
+        pattern = r.get("pattern") or "not predicted"
         gold = r.get("gold_stage")
         story.append(Paragraph(f"Pattern: <b>{pattern}</b>", styles['Normal']))
         # The stage is the measured FEV1 against the reference value of
@@ -370,48 +372,61 @@ def _add_modality_to_pdf(story, modality: str, result: Dict[str, Any], styles):
 
                 def _number(value, digits=2):
                     if not isinstance(value, (int, float)) or isinstance(value, bool):
-                        return "N/A"
+                        return "not measured"
                     return f"{value:.{digits}f}"
+
+                # The unit only goes on a number: "not measured L" is
+                # nonsense, and "N/A L" reads like a measurement of
+                # nothing.
+                def _with_unit(text: str, unit: str) -> str:
+                    if not unit or text == "not measured":
+                        return text
+                    return f"{text} {unit}"
 
                 # The ratio is a fraction in the answer and a percentage
                 # in the report, which is how the standard reports it.
                 ratio = unit == "ratio"
                 if ratio:
-                    measured_text = _number(
-                        measured * 100 if isinstance(measured, (int, float)) else measured,
-                        1,
+                    measured_text = _with_unit(
+                        _number(
+                            measured * 100 if isinstance(measured, (int, float)) else measured,
+                            1,
+                        ),
+                        "%",
                     )
-                    predicted_text = _number(
-                        predicted * 100 if isinstance(predicted, (int, float)) else predicted,
-                        1,
+                    predicted_text = _with_unit(
+                        _number(
+                            predicted * 100 if isinstance(predicted, (int, float)) else predicted,
+                            1,
+                        ),
+                        "%",
                     )
-                    lower_text = _number(
-                        lower * 100 if isinstance(lower, (int, float)) else lower, 1
+                    lower_text = _with_unit(
+                        _number(
+                            lower * 100 if isinstance(lower, (int, float)) else lower, 1
+                        ),
+                        "%",
                     )
-                    upper_text = _number(
-                        upper * 100 if isinstance(upper, (int, float)) else upper, 1
+                    upper_text = _with_unit(
+                        _number(
+                            upper * 100 if isinstance(upper, (int, float)) else upper, 1
+                        ),
+                        "%",
                     )
-                else:
-                    measured_text = _number(measured)
-                    predicted_text = _number(predicted)
-                    lower_text = _number(lower)
-                    upper_text = _number(upper)
-
-                if ratio:
-                    measured_text += " %"
-                    predicted_text += " %"
-                    lower_text += " %"
-                    upper_text += " %"
                     suffix = ""
                 else:
-                    suffix = f" {unit}".rstrip()
+                    measured_text = _with_unit(_number(measured), unit)
+                    predicted_text = _with_unit(_number(predicted), unit)
+                    lower_text = _with_unit(_number(lower), unit)
+                    upper_text = _with_unit(_number(upper), unit)
+                    suffix = ""
 
                 ref_data.append(
                     [
                         _xml_escape(str(name).replace("_", "/") if name == "FEV1_FVC" else str(name)),
                         measured_text + suffix,
                         predicted_text + suffix,
-                        f"{percent:.1f} %" if isinstance(percent, (int, float)) else "N/A",
+                        f"{percent:.1f} %" if isinstance(percent, (int, float)) else "not measured",
                         _number(z),
                         f"{lower_text} – {upper_text}" + suffix,
                     ]
@@ -500,8 +515,8 @@ def _add_modality_to_pdf(story, modality: str, result: Dict[str, Any], styles):
             story.append(Paragraph(f"Explanation: {explanation}", styles['Normal']))
 
     elif modality == "ct_emphysema":
-        story.append(Paragraph(f"Pattern: <b>{r.get('pattern', 'N/A')}</b>", styles['Normal']))
-        story.append(Paragraph(f"Severity: {r.get('severity_label', 'N/A')}", styles['Normal']))
+        story.append(Paragraph(f"Pattern: <b>{r.get('pattern') or 'not measured'}</b>", styles['Normal']))
+        story.append(Paragraph(f"Severity: {r.get('severity_label') or 'not measured'}", styles['Normal']))
         confidence = r.get("confidence")
         if isinstance(confidence, (int, float)):
             story.append(Paragraph(f"Confidence: {confidence:.1%}", styles['Normal']))
@@ -536,7 +551,13 @@ def _add_modality_to_pdf(story, modality: str, result: Dict[str, Any], styles):
 
     elif modality == "sleep_staging":
         summary = r.get("summary") or {}
-        story.append(Paragraph(f"Stage: <b>{r.get('stage_label', r.get('stage', 'N/A'))}</b>", styles['Normal']))
+        stage = r.get("stage_label") or r.get("stage")
+        story.append(
+            Paragraph(
+                f"Stage: <b>{stage}</b>" if stage else "Stage: not measured",
+                styles['Normal'],
+            )
+        )
         if summary:
             story.append(_pdf_table(
                 [["Measure", "Value"],
@@ -590,7 +611,7 @@ def _add_modality_to_pdf(story, modality: str, result: Dict[str, Any], styles):
             if reason:
                 story.append(Paragraph(str(reason), styles['Normal']))
         else:
-            story.append(Paragraph(f"Risk band: <b>{r.get('risk_band', 'N/A')}</b>", styles['Normal']))
+            story.append(Paragraph(f"Risk band: <b>{r.get('risk_band') or 'not measured'}</b>", styles['Normal']))
             story.append(Paragraph(f"Risk score: {_fmt(r.get('risk_score'), '', 4)}", styles['Normal']))
             percentile = r.get("risk_percentile")
             if percentile is not None:
@@ -611,7 +632,7 @@ def _add_modality_to_pdf(story, modality: str, result: Dict[str, Any], styles):
                 ))
 
     elif modality == "classical_cv":
-        analysis = r.get("analysis", "N/A")
+        analysis = r.get("analysis") or "not measured"
         story.append(Paragraph(f"Measurement: <b>{analysis}</b>", styles['Normal']))
         if analysis == "nodule":
             # A count that was never measured is absent, not zero: "0

@@ -324,6 +324,53 @@ def test_the_pdf_does_not_print_a_count_of_zero(tmp_path):
     assert b"Nodules detected: 0" not in raw
 
 
+def test_the_pdf_never_prints_na(tmp_path):
+    """A value that was not measured is absent, and it says so in words.
+
+    "N/A L" and "N/A %" in a report are a measurement of nothing with a
+    unit after it, and "N/A" says nothing about whether the number was
+    measured, refused or never computed.  The report says "not measured"
+    or "not recorded" instead, and the unit only ever goes on a number.
+    """
+    from reportlab import rl_config
+
+    session = _session_without_counts()
+    # A patient without demographics, a pattern nobody predicted and a
+    # reference value that was never computed.
+    session["patient_context"] = {}
+    session["results"]["spirometry"]["results"].pop("pattern", None)
+    session["results"]["spirometry"]["results"]["reference_values"] = {
+        "available": True,
+        "equations": "GLI-2012",
+        "values": {
+            "FEV1": {
+                "measured": None,
+                "predicted": 2.44,
+                "percent_predicted": None,
+                "z_score": None,
+                "lower_limit_of_normal": 1.86,
+                "upper_limit_of_normal": 3.05,
+                "unit": "L",
+            }
+        },
+    }
+
+    rl_config.pageCompression = 0
+    try:
+        out = tmp_path / "report.pdf"
+        export_report("pdf", session, str(out))
+        raw = out.read_bytes()
+    finally:
+        rl_config.pageCompression = 1
+
+    assert b"N/A" not in raw
+    assert b"not measured" in raw
+    assert b"not recorded" in raw
+    # A unit never follows the words that stand for an absent number.
+    assert b"not measured L" not in raw
+    assert b"not measured %" not in raw
+
+
 def test_the_fhir_bundle_does_not_print_a_count_of_zero(tmp_path):
     import json
 
