@@ -154,11 +154,11 @@ def export_report(format: str, data: Dict[str, Any], output_path: str) -> str:
             story.append(Paragraph("Patient Information", styles['Heading2']))
             patient_data = [
                 ["Patient ID", str(patient.get("patient_id") or "not recorded")],
-                ["Age", str(patient.get("age", "not recorded"))],
+                ["Age", str(patient.get("age") or "not recorded")],
                 ["Sex", str(patient.get("sex") or "not recorded")],
-                ["Height (cm)", str(patient.get("height_cm", "not recorded"))],
-                ["Weight (kg)", str(patient.get("weight_kg", "not recorded"))],
-                ["BMI", str(patient.get("bmi", "not recorded"))]
+                ["Height (cm)", str(patient.get("height_cm") or "not recorded")],
+                ["Weight (kg)", str(patient.get("weight_kg") or "not recorded")],
+                ["BMI", str(patient.get("bmi") or "not recorded")]
             ]
             table = Table(patient_data, colWidths=[2*inch, 4*inch])
             table.setStyle(TableStyle([
@@ -658,26 +658,30 @@ def _add_modality_to_pdf(story, modality: str, result: Dict[str, Any], styles):
                             _fmt(n.get("diameter_mm"), "", 1),
                             _fmt(n.get("mean_hu"), "", 0),
                             _fmt(n.get("volume_ml"), "", 1),
-                            str(n.get("classification", "—")),
+                            str(n.get("classification") or "not classified"),
                         ]
                         for n in nodules
                     ],
                     styles,
                 ))
         elif analysis == "airway":
+            criterion = r.get("bronchiectasis_criterion_met")
             story.append(_pdf_table(
                 [["Measure", "Value"],
                  ["Pi10", _fmt(r.get("pi10"), "mm", 2)],
                  ["Wall thickness", _fmt(r.get("wall_thickness_mm"), "mm", 2)],
-                 ["Bronchiectasis criterion met", str(r.get("bronchiectasis_criterion_met", False))]],
+                 ["Bronchiectasis criterion met",
+                  "not measured" if criterion is None else str(criterion)]],
                 styles,
             ))
         elif analysis == "embolism":
+            overloaded = r.get("rv_overloaded")
             story.append(_pdf_table(
                 [["Measure", "Value"],
                  ["RV/LV ratio", _fmt(r.get("rv_lv_ratio"), "", 3)],
                  ["Threshold", _fmt(r.get("threshold"), "", 2)],
-                 ["Right ventricle overloaded", str(r.get("rv_overloaded", False))]],
+                 ["Right ventricle overloaded",
+                  "not measured" if overloaded is None else str(overloaded)]],
                 styles,
             ))
         if r.get("reason"):

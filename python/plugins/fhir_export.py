@@ -353,7 +353,7 @@ class FHIRBundleBuilder:
                 unit = str(result.get("score_unit") or "points")
                 value_quantity = self._quantity(float(score_value), unit, unit)
             else:
-                value_string = band or "—"
+                value_string = band or "not recorded"
 
             note_parts = [
                 str(result.get("detail") or ""),
@@ -1090,8 +1090,9 @@ class FHIRBundleBuilder:
                         ),
                         note=(
                             f"Equivalent-sphere diameter of a detected nodule; "
-                            f"mean attenuation {nodule.get('mean_hu', '—')} HU, "
-                            f"volume {nodule.get('volume_ml', '—')} ml."
+                            f"mean attenuation "
+                            f"{_measured(nodule.get('mean_hu'), ' HU', 0)}, "
+                            f"volume {_measured(nodule.get('volume_ml'), ' ml', 1)}."
                         ),
                         method=method,
                     )
