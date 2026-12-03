@@ -14,6 +14,7 @@ import {
   MODALITY_CONDITION,
   modalityCondition,
   modalityMarker,
+  modalityValidation,
 } from './provenance.ts'
 
 const MODALITIES = [
@@ -100,4 +101,43 @@ test('the prognostication condition names the cohort and the refusal', () => {
 
 test('the fusion condition says that the head was never trained', () => {
   assert.ok(MODALITY_CONDITION.fusion.includes('never trained'), MODALITY_CONDITION.fusion)
+})
+
+test('every modality says whether it was validated', () => {
+  for (const modality of MODALITIES) {
+    const validation = modalityValidation(modality)
+    assert.ok(validation.length > 10, `${modality}: ${validation}`)
+    assert.ok(
+      !validation.includes('not recorded'),
+      `${modality} has no validation statement`,
+    )
+  }
+})
+
+test('the models without a validation say so plainly', () => {
+  assert.ok(
+    modalityValidation('cxr').includes('no clinical validation'),
+    modalityValidation('cxr'),
+  )
+  assert.ok(
+    modalityValidation('spirometry').includes('no clinical validation'),
+    modalityValidation('spirometry'),
+  )
+  assert.ok(
+    modalityValidation('breath').includes('not clinically validated'),
+    modalityValidation('breath'),
+  )
+  assert.ok(
+    modalityValidation('fusion').includes('never trained'),
+    modalityValidation('fusion'),
+  )
+})
+
+test('the models with a validation name the cohort', () => {
+  for (const modality of ['ct_emphysema', 'ct_quant', 'sleep_staging', 'adherence']) {
+    assert.ok(
+      modalityValidation(modality).includes('public cohort'),
+      `${modality}: ${modalityValidation(modality)}`,
+    )
+  }
 })

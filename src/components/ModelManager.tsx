@@ -4,6 +4,7 @@ import {
   RefreshCw, XCircle, Package, HardDrive, Cpu,
 } from 'lucide-react'
 import { health as sidecarHealth, models as sidecarModels, insideTauri } from '../lib/sidecar'
+import { modalityValidation } from '../lib/provenance'
 import type { PluginInfo, HealthInfo } from '../lib/types'
 
 export function ModelManager() {
@@ -65,18 +66,25 @@ export function ModelManager() {
           )}
 
           {plugins.map((p) => (
-            <div key={p.name} className="px-3.5 py-3 flex items-center justify-between table-row-hover transition-colors">
-              <div className="flex items-center gap-3">
-                <Package className="w-3.5 h-3.5 text-[var(--text-faint)]" strokeWidth={1.6} />
-                <div>
+            <div key={p.name} className="px-3.5 py-3 flex items-center justify-between table-row-hover transition-colors gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <Package className="w-3.5 h-3.5 text-[var(--text-faint)] flex-shrink-0" strokeWidth={1.6} />
+                <div className="min-w-0">
                   <p className="text-sm font-medium text-white">{p.name}</p>
                   <p className="text-xs text-gray-500">{p.description || 'Inference plugin'}</p>
+                  {/* A plugin that loads is a plugin that runs; it is
+                      not a model that was validated.  The validation of
+                      every model is in its card, and the card says
+                      plainly when there is none. */}
+                  <p className="text-[10.5px] text-[var(--text-faint)] mt-0.5">
+                    {modalityValidation(p.name)}
+                  </p>
                 </div>
               </div>
               {p.loaded ? (
-                <span className="badge badge-success">loaded</span>
+                <span className="badge badge-success flex-shrink-0">loaded</span>
               ) : (
-                <span className="badge">load on demand</span>
+                <span className="badge flex-shrink-0">load on demand</span>
               )}
             </div>
           ))}
@@ -115,6 +123,12 @@ export function ModelManager() {
           <li>• Plugins load on demand — first inference in a modality is slower.</li>
           <li>• The plugin code lives under <span className="font-mono text-xs text-gray-500">python/plugins</span>; the shipped weights under <span className="font-mono text-xs text-gray-500">python/models</span>.</li>
           <li>• No data leaves this machine; inference runs in the local sidecar.</li>
+          <li>
+            • A loaded plugin is a plugin that <em>runs</em>. The data each
+            model was trained on, its measured performance and its limitations
+            are in the card of the model — <span className="font-mono text-xs text-gray-500">MODEL_CARDS.md</span> —
+            and three of the models carry no clinical validation at all.
+          </li>
         </ul>
       </div>
       </div>

@@ -91,3 +91,34 @@ export const MODALITY_MARKER: Record<string, string> = {
 export function modalityMarker(modality: string): string {
   return MODALITY_MARKER[modality] ?? ''
 }
+
+/**
+ * The validation of each model, in the words of its card.
+ *
+ * "Loaded" is not "validated": the view of the installed models lists
+ * the plugins of the machine, and a plugin that loads is a plugin that
+ * runs.  Six of the models behind them were trained on public corpora
+ * and can say so; three were trained on synthetic data and one was
+ * never trained at all.  The list of the installed models says which is
+ * which.
+ */
+export const MODALITY_VALIDATION: Record<string, string> = {
+  breath: 'not clinically validated — a paediatric corpus',
+  cxr: 'no clinical validation — synthetic radiographs',
+  spirometry: 'no clinical validation — synthetic traces',
+  fusion: 'never trained — reports no finding',
+  ct_emphysema: 'validated on a public cohort',
+  ct_quant: 'validated on a public cohort',
+  sleep_staging: 'validated on a public cohort',
+  adherence: 'validated on a public cohort',
+  prognostication: 'cross-validated on a public cohort',
+  classical_cv: 'rule-based — no model behind it',
+}
+
+/** The validation of a modality, or a sentence that says nothing is known. */
+export function modalityValidation(modality: string): string {
+  return (
+    MODALITY_VALIDATION[modality] ??
+    'The validation of this model is not recorded in the app.'
+  )
+}
