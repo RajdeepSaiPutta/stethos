@@ -307,7 +307,10 @@ export function StudyDetail({ study }: { study: StudyRecord }) {
       )}
 
       {study.modality === 'cxr' && d?.measurements && typeof d.measurements === 'object' && Object.keys(d.measurements).length > 0 && (
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-px" style={{ background: 'var(--border-soft)', border: '1px solid var(--border-soft)' }}>
+        <div
+          className="stat-grid"
+          style={{ '--stat-cols': Math.min(Object.keys(d.measurements).length, 4) } as React.CSSProperties}
+        >
           {Object.entries(d.measurements).map(([k, v]) => (
             <div key={k} className="bg-[var(--panel)] p-2.5">
               <p className="text-[9.5px] uppercase tracking-wider text-[var(--text-faint)]">{k.replace(/_/g, ' ')}</p>
@@ -320,7 +323,10 @@ export function StudyDetail({ study }: { study: StudyRecord }) {
       {study.modality === 'spirometry' && d?.measured_values && typeof d.measured_values === 'object' && Object.keys(d.measured_values).length > 0 && (
         // The measured values, not the model's estimate: the history has
         // to show what was measured too.
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-px" style={{ background: 'var(--border-soft)', border: '1px solid var(--border-soft)' }}>
+        <div
+          className="stat-grid"
+          style={{ '--stat-cols': Math.min(Object.keys(d.measured_values).length, 4) } as React.CSSProperties}
+        >
           {Object.entries(d.measured_values).map(([k, v]) => (
             <div key={k} className="bg-[var(--panel)] p-2.5">
               <p className="text-[9.5px] uppercase tracking-wider text-[var(--text-faint)]">{k}</p>

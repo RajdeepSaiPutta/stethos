@@ -22,6 +22,10 @@ import { createRoot } from 'react-dom/client'
 import '../index.css'
 import { ClinicalResult } from '../components/ClinicalResults'
 import { FusionPanel } from '../components/FusionPanel'
+import { ModalityPanel } from '../components/ModalityPanel'
+import { StudyDetail } from '../components/HistoryPanel'
+import type { StudyRecord } from '../lib/studies'
+import { Activity } from 'lucide-react'
 
 /**
  * A night of sleep, as the model would answer it.
@@ -266,7 +270,61 @@ const FUSION_INPUTS = {
     inference_time_ms: 310,
     results: {
       pattern: 'Obstructive',
-      gold_stage: 'GOLD 2',
+      gold_stage: 'GOLD 2 (Moderate)',
+    },
+  },
+}
+
+/**
+ * The spirometry panel, with a **second measured visit** of a patient.
+ *
+ * The change over time is the one thing of this workstation that is
+ * easy to get wrong: it has to compare two **measured** visits of the
+ * **same** patient, it has to follow the ERS/ATS standard of 2022, and
+ * it has to leave the verdict to the clinician.  The gallery renders
+ * it, so the section can be read and its accessibility tree inspected.
+ */
+const SPIROMETRY_SECOND_VISIT = {
+  success: true,
+  inference_time_ms: 310,
+  results: {
+    pattern: 'Obstructive',
+    gold_stage: 'GOLD 2 (Moderate)',
+    // The **measured** ratio: the one the spirometer produced.
+    fev1_fvc_ratio: 0.58,
+    measured_values: { FVC: 2.9, FEV1: 1.7, PEF: 8.5 },
+    predicted_values: { FVC: 3.54, FEV1: 2.4 },
+    // The change since the last measured visit, with the rule of the
+    // ERS/ATS technical standard of 2022.
+    change: {
+      fev1q_current: 2.8,
+      fev1q_previous: 3.4,
+      fev1q_change: -0.6,
+      change_l: -0.3,
+      change_percent: -17.6,
+      direction: 'fell',
+      citation:
+        'Stanojevic S, Kaminsky DA, Miller MR, et al. ERS/ATS technical standard on interpretive strategies for routine lung function tests. Eur Respir J. 2022;60(1):2101499. (Box 3: the FEV1Q index; see also the section "Natural changes in lung function over time".)',
+    },
+    reference_values: {
+      available: true,
+      equations: 'GLI-2012',
+      age_years: 68,
+      sex: 'male',
+      height_cm: 172,
+      values: {
+        FEV1: {
+          measured: 1.7,
+          predicted: 2.44,
+          percent_predicted: 69.7,
+          z_score: -2.31,
+          lower_limit_of_normal: 1.86,
+          upper_limit_of_normal: 3.05,
+          unit: 'L',
+          below_lower_limit_of_normal: true,
+          above_upper_limit_of_normal: false,
+        },
+      },
     },
   },
 }
@@ -402,6 +460,42 @@ function RealFusion({
   )
 }
 
+/**
+ * Two studies of the history, as the history keeps them: the chest
+ * X-ray with the measurements of the film and the spirometry with the
+ * values the spirometer measured.
+ */
+const HISTORY_STUDIES: StudyRecord[] = [
+  {
+    id: 'study-cxr-1',
+    at: 1767225600000,
+    modality: 'cxr',
+    patient_id: 'PT-0042',
+    file_name: 'portrait_AP.png',
+    ok: true,
+    summary: '1 finding: cardiomegaly · ctr 0.54',
+    probabilities: { normal: 0.31, cardiomegaly: 0.69 },
+    detail: {
+      measurements: {
+        cardiothoracic_ratio: 0.54,
+        lung_field_asymmetry: 0.07,
+      },
+    },
+  },
+  {
+    id: 'study-pft-2',
+    at: 1767312000000,
+    modality: 'spirometry',
+    patient_id: 'PT-0042',
+    file_name: 'visit-2.spf',
+    ok: true,
+    summary: 'Obstructive · GOLD 2 (Moderate) · fev1/fvc 58 %',
+    detail: {
+      measured_values: { FVC: 2.9, FEV1: 1.7, PEF: 8.5 },
+    },
+  },
+]
+
 function Gallery() {
   const params = new URLSearchParams(window.location.search)
   const realPath = params.get('path')
@@ -462,6 +556,28 @@ function Gallery() {
         )
       })}
 
+      {/* The spirometry panel, with a **second measured visit** of a
+       * patient.  The panel of the spirometry is a `ModalityPanel`, not
+       * a `ClinicalResult`, so it is rendered here with the same props
+       * the workstation gives it. */}
+      <section className="max-w-3xl">
+        <h2 className="text-[13px] font-medium text-white mb-2">
+          spirometry — the change since the last measured visit
+        </h2>
+        <div className="panel p-4">
+          <ModalityPanel
+            modality="spirometry"
+            icon={Activity}
+            title="Spirometry Analysis"
+            description="Flow-volume data → the measured values, the pattern of the model and the GOLD stage (the measured FEV₁ against the reference value of the GLI-2012 equations)."
+            result={SPIROMETRY_SECOND_VISIT}
+            patientContext={{ age: 68, sex: 'male', height_cm: 172, weight_kg: 78, bmi: 26.4 }}
+            onRun={() => {}}
+            isProcessing={false}
+          />
+        </div>
+      </section>
+
       <section className="max-w-3xl">
         <h2 className="text-[13px] font-medium text-white mb-2">
           fusion — the head that reports no finding
@@ -474,6 +590,18 @@ function Gallery() {
             onRunFusion={() => {}}
             isProcessing={false}
           />
+        </div>
+      </section>
+
+      <section className="max-w-3xl">
+        <h2 className="text-[13px] font-medium text-white mb-2">
+          history — the measured values of a study, in a row
+        </h2>
+        <div className="panel p-4">
+          <StudyDetail study={HISTORY_STUDIES[0]} />
+          <div className="mt-4">
+            <StudyDetail study={HISTORY_STUDIES[1]} />
+          </div>
         </div>
       </section>
 

@@ -337,7 +337,13 @@ export function ModalityPanel({ modality, icon: Icon, title, description, result
               </div>
             )}
             {r.measurements && (
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-px" style={{ background: 'var(--border-soft)', border: '1px solid var(--border-soft)' }}>
+              // The hairline is drawn by the cells and not by the
+              // background of the grid, so a measurement that is not
+              // there leaves no empty block that reads like a value.
+              <div
+                className="stat-grid"
+                style={{ '--stat-cols': Math.min(Object.keys(r.measurements).length, 4) } as React.CSSProperties}
+              >
                 {Object.entries(r.measurements).map(([k, v]) => (
                   <div key={k} className="bg-[var(--panel)] p-2.5">
                     <p className="text-[9.5px] uppercase tracking-wider text-[var(--text-faint)]">{k.replace(/_/g, ' ')}</p>
@@ -431,8 +437,8 @@ export function ModalityPanel({ modality, icon: Icon, title, description, result
                   measured at the spirometer
                 </h4>
                 <div
-                  className="grid grid-cols-2 sm:grid-cols-4 gap-px"
-                  style={{ background: 'var(--border-soft)', border: '1px solid var(--border-soft)' }}
+                  className="stat-grid"
+                  style={{ '--stat-cols': Math.min(Object.keys(measuredValues).length, 4) } as React.CSSProperties}
                 >
                   {Object.entries(measuredValues).map(([k, v]) => (
                     <div key={k} className="bg-[var(--panel)] p-2.5">
@@ -454,8 +460,8 @@ export function ModalityPanel({ modality, icon: Icon, title, description, result
                   the model&rsquo;s estimate (not measured)
                 </h4>
                 <div
-                  className="grid grid-cols-2 sm:grid-cols-4 gap-px"
-                  style={{ background: 'var(--border-soft)', border: '1px solid var(--border-soft)' }}
+                  className="stat-grid"
+                  style={{ '--stat-cols': Math.min(Object.keys(predictedValues).length, 4) } as React.CSSProperties}
                 >
                   {Object.entries(predictedValues).map(([k, v]) => (
                     <div key={k} className="bg-[var(--panel)] p-2.5">
@@ -489,8 +495,8 @@ export function ModalityPanel({ modality, icon: Icon, title, description, result
                   reference values ({r.reference_values?.equations ?? 'GLI-2012'})
                 </h4>
                 <div
-                  className="grid grid-cols-1 sm:grid-cols-2 gap-px"
-                  style={{ background: 'var(--border-soft)', border: '1px solid var(--border-soft)' }}
+                  className="stat-grid"
+                  style={{ '--stat-cols': Math.min(referenceRows.length, 2) } as React.CSSProperties}
                 >
                   {referenceRows.map((row) => (
                     <div key={row.name} className="bg-[var(--panel)] p-2.5">
@@ -503,7 +509,12 @@ export function ModalityPanel({ modality, icon: Icon, title, description, result
                           <span className="badge badge-warning ml-1.5">above ULN</span>
                         )}
                       </p>
-                      <dl className="mono text-[11px] mt-1 grid grid-cols-2 gap-x-3 gap-y-0.5 m-0">
+                      {/* The label and its value stay together: the
+                          card may be as wide as the panel when there is
+                          only one reference value, and a value that
+                          sits in the middle of a wide card is a value
+                          nobody reads. */}
+                      <dl className="mono text-[11px] mt-1 grid grid-cols-[minmax(0,auto)_minmax(0,1fr)] gap-x-3 gap-y-0.5 m-0">
                         <dt className="text-[var(--text-faint)]">measured</dt>
                         <dd className="m-0 text-white">{row.measured}</dd>
                         <dt className="text-[var(--text-faint)]">predicted</dt>

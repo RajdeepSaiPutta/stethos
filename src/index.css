@@ -287,16 +287,59 @@ code, pre, kbd {
   /* ---------- the measurement grid of the clinical panels ----------
      The number of columns follows the number of measurements, so a
      panel with two measurements does not leave two empty cells on the
-     right. On a narrow screen it is always two columns. */
+     right. On a narrow screen it is always two columns.
+
+     The hairline between the cells is drawn by the **cells** and not by
+     the background of the grid. A grid that draws its lines with its
+     own background paints the empty space of a row that is not full
+     with the colour of the line, and an empty block of that colour
+     beside a measurement reads like a measurement that failed to
+     arrive. Here the empty space is the panel, the grid ends where
+     the values end, and a row that is not full simply stops - the way
+     the last row of a table stops.
+
+     Each cell draws its **right and bottom** edge and the grid draws
+     the top and the left, so the frame is complete where the values
+     are and stops where they stop. */
   .stat-grid {
-    @apply grid gap-px m-0;
-    background: var(--border-soft);
-    border: 1px solid var(--border-soft);
+    @apply grid m-0;
+    background: var(--panel);
+    border-top: 1px solid var(--border-soft);
+    border-left: 1px solid var(--border-soft);
     grid-template-columns: repeat(var(--stat-cols, 4), minmax(0, 1fr));
+  }
+  .stat-grid > * {
+    background: var(--panel);
+    border-right: 1px solid var(--border-soft);
+    border-bottom: 1px solid var(--border-soft);
   }
   @media (max-width: 640px) {
     .stat-grid {
       grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  /* ---------- the grid of the input modalities of the fusion ----------
+     The same rule as the measurement grid: the hairline is the
+     background of the **gap** and never the background of a padded
+     box, so the empty space of the grid is the panel and not a slab
+     of line colour. The number of columns follows the number of
+     modalities that answered: an empty column is never drawn where a
+     modality could have been, because an empty column reads like a
+     modality that failed to arrive. */
+  .fusion-input-grid {
+    @apply grid;
+    gap: 1px;
+    background: var(--border-soft);
+    grid-template-columns: repeat(var(--fusion-cols, 3), minmax(0, 1fr));
+  }
+  .fusion-input-grid > * {
+    background: var(--panel);
+    padding: 0.75rem;
+  }
+  @media (max-width: 767px) {
+    .fusion-input-grid {
+      grid-template-columns: minmax(0, 1fr);
     }
   }
 

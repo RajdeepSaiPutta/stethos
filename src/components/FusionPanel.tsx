@@ -160,11 +160,14 @@ export function FusionPanel({ results, fusionResult, patientContext: _patientCon
           <div className="panel-header">
             <h3 className="panel-title">Input Modality Details</h3>
           </div>
-          <div className="p-3.5 grid grid-cols-1 md:grid-cols-3 gap-px" style={{ background: 'var(--border-soft)' }}>
+          <div
+            className="fusion-input-grid"
+            style={{ '--fusion-cols': Math.max(1, Math.min(successfulModalities.length, 3)) } as React.CSSProperties}
+          >
             {successfulModalities.map((mod) => {
               const r = results[mod]
               return (
-                <div key={mod} className="bg-[var(--panel)] p-3">
+                <div key={mod}>
                   <h4 className="text-[11px] uppercase tracking-wider text-[var(--text-faint)] mb-2">{MOD_LABELS[mod] ?? mod}</h4>
                   <div className="text-[11.5px] text-[var(--text-muted)] space-y-1">
                     {mod === 'breath' && r.results && (
@@ -299,11 +302,14 @@ export function FusionPanel({ results, fusionResult, patientContext: _patientCon
         <div className="panel-header">
           <h3 className="panel-title">Input Modality Details</h3>
         </div>
-        <div className="p-3.5 grid grid-cols-1 md:grid-cols-3 gap-px" style={{ background: 'var(--border-soft)' }}>
+        <div
+          className="fusion-input-grid"
+          style={{ '--fusion-cols': Math.max(1, Math.min(successfulModalities.length, 3)) } as React.CSSProperties}
+        >
           {successfulModalities.map((mod) => {
             const r = results[mod]
             return (
-              <div key={mod} className="bg-[var(--panel)] p-3">
+              <div key={mod}>
                 <h4 className="text-[11px] uppercase tracking-wider text-[var(--text-faint)] mb-2">{MOD_LABELS[mod] ?? mod}</h4>
                 <div className="text-[11.5px] text-[var(--text-muted)] space-y-1">
                   {mod === 'breath' && r.results && (
