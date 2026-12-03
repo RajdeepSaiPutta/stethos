@@ -54,6 +54,24 @@ def test_summary_math():
     assert summary["stage_minutes"]["W"] == pytest.approx(2 * 0.5)
 
 
+def test_a_recording_without_an_epoch_has_no_share():
+    """A night that was not recorded has no efficiency.
+
+    "0 % sleep efficiency" is a statement about a night of sleep that
+    does not exist; the share of a stage that did not occur in a
+    recording that **was** made is a true zero.
+    """
+    summary = summarise([])
+    assert summary["epochs"] == 0
+    assert summary["sleep_efficiency_percent"] is None
+    assert all(value is None for value in summary["stage_percent"].values())
+
+    # A stage that did not occur in a real recording is a true zero.
+    summary = summarise(["N2", "N2"])
+    assert summary["stage_percent"]["REM"] == 0.0
+    assert summary["sleep_efficiency_percent"] == pytest.approx(100.0)
+
+
 def test_read_edf_epochs_shape():
     epochs = read_edf_epochs(str(_recording()))
     assert epochs.ndim == 3

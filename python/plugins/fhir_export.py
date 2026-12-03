@@ -156,6 +156,18 @@ class FHIRQuantity:
         }
 
 
+def _measured(value: Any, unit: str = "", digits: int = 1) -> str:
+    """A measured number with its unit, or the words *not measured*.
+
+    A value that was not measured is **absent**, and the text of a
+    summary has to say so: "N/A ml" reads like a measurement of nothing
+    with a unit attached to it, and "0 ml" reads like a lung of zero.
+    """
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return f"{value:.{digits}f}{unit}"
+    return "not measured"
+
+
 def _gender_of(sex: Any) -> str:
     """The FHIR administrative gender of a recorded sex, or an empty string.
 
@@ -1407,7 +1419,7 @@ class FHIRBundleBuilder:
             return f"Breath sound analysis: {pred.capitalize()} detected{confidence}. {r.get('interpretation', '')}"
 
         elif modality == "cxr":
-            findings = r.get("positive_findings", [])
+            findings = r.get("positive_findings")
             # Both chest X-ray models were trained on synthetic
             # radiographs. The summary says so, so that a reader of the
             # record does not take the finding for a reading of the film.
@@ -1416,11 +1428,18 @@ class FHIRBundleBuilder:
                 "radiographs and have never seen a real patient, so this "
                 "is not a clinical finding."
             )
+            ctr = r.get("measurements", {}).get("cardiothoracic_ratio")
+            ctr_text = f"{ctr:.2f}" if isinstance(ctr, (int, float)) else "not measured"
+            if not isinstance(findings, list):
+                # The findings were not computed.  "No significant
+                # findings" would be a reading of the film that nobody
+                # made.
+                return "Chest X-ray: findings not measured." + caveat
             if findings:
                 return (
                     f"Chest X-ray: {len(findings)} finding(s) - "
                     f"{', '.join(findings[:3])}{'...' if len(findings) > 3 else ''}. "
-                    f"CTR: {r.get('measurements', {}).get('cardiothoracic_ratio', 'N/A')}."
+                    f"CTR: {ctr_text}."
                     f"{caveat}"
                 )
             return "Chest X-ray: No significant findings detected." + caveat
@@ -1464,7 +1483,7 @@ class FHIRBundleBuilder:
             )
             return (
                 f"CT emphysema: {r.get('pattern', 'unknown')} pattern, severity "
-                f"{r.get('severity_label', 'N/A')}{confidence_text}. "
+                f"{r.get('severity_label') or 'not reported'}{confidence_text}. "
                 "Confirm on the full thin-section series."
             )
 
@@ -1479,25 +1498,35 @@ class FHIRBundleBuilder:
             )
             return (
                 f"Quantitative CT: {volume_text}, "
-                f"LAV {r.get('lav_percent', 'N/A')} %, GG {r.get('gg_percent', 'N/A')} %, "
-                f"mean attenuation {r.get('mean_hu', 'N/A')} HU. "
+                f"LAV {_measured(r.get('lav_percent'), ' %')}, "
+                f"GG {_measured(r.get('gg_percent'), ' %')}, "
+                f"mean attenuation {_measured(r.get('mean_hu'), ' HU', 0)}. "
                 "Review against the original images before reporting."
             )
 
         elif modality == "sleep_staging":
             summary = r.get("summary", {})
             return (
-                f"Sleep staging: {summary.get('total_sleep_time_minutes', 'N/A')} min asleep, "
-                f"efficiency {summary.get('sleep_efficiency_percent', 'N/A')} %. "
+                f"Sleep staging: {_measured(summary.get('total_sleep_time_minutes'), ' min')} asleep, "
+                f"efficiency {_measured(summary.get('sleep_efficiency_percent'), ' %')}. "
                 "Confirm against the full polysomnogram."
             )
 
         elif modality == "adherence":
+            # The absolute peak flow depends on the microphone gain of the
+            # device: without a calibration there is no flow to report,
+            # and the summary says so instead of writing "N/A L/min".
+            flow = r.get("mean_peak_flow_lpm")
+            flow_text = (
+                f"Mean peak flow {flow} L/min."
+                if isinstance(flow, (int, float)) and not isinstance(flow, bool)
+                else "No absolute peak flow: the recording is not calibrated."
+            )
             return (
-                f"Inhaler adherence: {r.get('doses_taken', 'N/A')} of "
-                f"{r.get('doses_detected', 'N/A')} detected doses taken "
+                f"Inhaler adherence: {_measured(r.get('doses_taken'), digits=0)} of "
+                f"{_measured(r.get('doses_detected'), digits=0)} detected doses taken "
                 f"({r.get('adherence_status', 'unknown')}). "
-                f"Mean peak flow {r.get('mean_peak_flow_lpm', 'N/A')} L/min."
+                f"{flow_text}"
             )
 
         elif modality == "prognostication":
@@ -1516,9 +1545,15 @@ class FHIRBundleBuilder:
                 if isinstance(percentile, (int, float))
                 else ""
             )
+            score = r.get("risk_score")
+            score_text = (
+                f" (score {score}{percentile_text})"
+                if isinstance(score, (int, float)) and not isinstance(score, bool)
+                else ""
+            )
             return (
-                f"Survival prognosis: {r.get('risk_band', 'unknown')} risk "
-                f"(score {r.get('risk_score', 'N/A')}{percentile_text})"
+                f"Survival prognosis: {r.get('risk_band', 'unknown')} risk"
+                f"{score_text}"
                 + (
                     f", estimated 1-year survival {float(one_year):.0%}."
                     if one_year is not None
@@ -1545,12 +1580,12 @@ class FHIRBundleBuilder:
                 )
             if analysis == "airway":
                 return (
-                    f"CT measurement: Pi10 {r.get('pi10', 'N/A')} mm, airway wall "
-                    f"{r.get('wall_thickness_mm', 'N/A')} mm."
+                    f"CT measurement: Pi10 {_measured(r.get('pi10'), ' mm', 2)}, "
+                    f"airway wall {_measured(r.get('wall_thickness_mm'), ' mm', 2)}."
                 )
             if analysis == "embolism":
                 return (
-                    f"CT measurement: RV/LV area ratio {r.get('rv_lv_ratio', 'N/A')} "
+                    f"CT measurement: RV/LV area ratio {_measured(r.get('rv_lv_ratio'), digits=3)} "
                     f"(threshold {r.get('threshold', 1.0)})."
                 )
             return "CT measurement complete."

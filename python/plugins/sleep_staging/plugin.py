@@ -92,7 +92,13 @@ def read_edf_epochs(path: str) -> np.ndarray:
 
 
 def summarise(stages: List[str]) -> Dict[str, Any]:
-    """Sleep-report summary from a sequence of stage labels."""
+    """Sleep-report summary from a sequence of stage labels.
+
+    A recording without a single epoch has no share to report: the
+    efficiency of a night that was not recorded is not 0 %, it is
+    absent.  The shares of the stages of a recording that **was** made
+    are 0 % for a stage that did not occur - that is a true zero.
+    """
     counts = {stage: stages.count(stage) for stage in STAGE_NAMES}
     total = len(stages)
     asleep = total - counts["W"]
@@ -101,10 +107,12 @@ def summarise(stages: List[str]) -> Dict[str, Any]:
         "epochs": total,
         "total_recording_minutes": round(total * EPOCH_SECONDS / 60.0, 1),
         "total_sleep_time_minutes": round(asleep * EPOCH_SECONDS / 60.0, 1),
-        "sleep_efficiency_percent": round(100.0 * asleep / total, 1) if total else 0.0,
+        "sleep_efficiency_percent": (
+            round(100.0 * asleep / total, 1) if total else None
+        ),
         "stage_minutes": {stage: round(minutes[stage], 1) for stage in STAGE_NAMES},
         "stage_percent": {
-            stage: round(100.0 * counts[stage] / total, 1) if total else 0.0
+            stage: round(100.0 * counts[stage] / total, 1) if total else None
             for stage in STAGE_NAMES
         },
     }

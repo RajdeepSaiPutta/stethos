@@ -149,6 +149,17 @@ def _measurements_for(modality: str, r: Dict[str, Any]) -> List[Any]:
         if isinstance(value, (int, float)) and not isinstance(value, bool):
             items.append(_num_item(float(value), unit, units_code, meaning))
 
+    def percent(value: Any, meaning: str) -> None:
+        """A fraction written out as a percentage.
+
+        The plugins report a confidence as a **fraction** - 0.87 for 87 %.
+        The NUM item of a DICOM document carries the number in the unit
+        it names, so a percentage has to be scaled before it is written
+        down: 0.87 with the unit "%" would read as 0.87 %.
+        """
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            items.append(_num_item(100.0 * float(value), "%", "%", meaning))
+
     def text(value: Any, meaning: str) -> None:
         if value not in (None, "", [], {}):
             item = _text_item(value)
@@ -159,10 +170,16 @@ def _measurements_for(modality: str, r: Dict[str, Any]) -> List[Any]:
 
     if modality == "breath":
         text(r.get("prediction"), "Predicted class")
-        num(r.get("confidence"), "%", "%", "Confidence")
+        percent(r.get("confidence"), "Confidence")
     elif modality == "cxr":
-        findings = r.get("positive_findings") or []
-        text(", ".join(findings) if findings else "none significant", "Positive findings")
+        findings = r.get("positive_findings")
+        # A list of findings that was not computed is not an empty list:
+        # "none significant" says the film is normal, and that is a
+        # clinical statement.
+        if not isinstance(findings, list):
+            text("not measured", "Positive findings")
+        else:
+            text(", ".join(findings) if findings else "none significant", "Positive findings")
         measurements = r.get("measurements") or {}
         num(measurements.get("cardiothoracic_ratio"), "", None, "Cardiothoracic ratio")
     elif modality == "spirometry":
@@ -193,7 +210,7 @@ def _measurements_for(modality: str, r: Dict[str, Any]) -> List[Any]:
         text(r.get("pattern"), "Emphysema pattern")
         text(r.get("severity_label"), "Severity")
         num(r.get("severity"), "", None, "Severity score")
-        num(r.get("confidence"), "%", "%", "Confidence")
+        percent(r.get("confidence"), "Confidence")
     elif modality == "ct_quant":
         num(r.get("lung_volume_ml"), "mL", "mL", "Lung volume")
         num(r.get("lav_percent"), "%", "%", "Percent low attenuation volume")

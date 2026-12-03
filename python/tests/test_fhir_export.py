@@ -548,6 +548,42 @@ def test_failed_inference_produces_no_resources():
     assert output["bundle"]["entry"] == []
 
 
+def test_a_value_that_was_not_measured_is_not_a_zero():
+    """The conclusion of a modality says *not measured*, never a zero.
+
+    A bundle is read by another system, and "0 nodules" or "N/A ml" in
+    the conclusion of a report is a statement about a patient that no
+    measurement supports.  The text of the conclusion has to carry the
+    absence in words.
+    """
+    builder = FHIRBundleBuilder("PAT-ABSENT")
+
+    # A chest X-ray whose findings were never counted.
+    cxr = builder._build_conclusion_text(
+        "cxr", {"results": {"positive_findings": None, "measurements": {}}}
+    )
+    assert "not measured" in cxr, cxr
+    assert "No significant findings" not in cxr, cxr
+
+    # A quantitative CT whose fractions were never computed.
+    ct = builder._build_conclusion_text("ct_quant", {"results": {}})
+    assert "not measured" in ct, ct
+    assert "N/A" not in ct, ct
+
+    # An inhaler session that was never calibrated.
+    adherence = builder._build_conclusion_text(
+        "adherence",
+        {"results": {"doses_detected": 3, "doses_taken": 2, "adherence_status": "good"}},
+    )
+    assert "not calibrated" in adherence, adherence
+    assert "N/A" not in adherence, adherence
+
+    # A sleep study with no summary.
+    sleep = builder._build_conclusion_text("sleep_staging", {"results": {}})
+    assert "not measured" in sleep, sleep
+    assert "N/A" not in sleep, sleep
+
+
 def test_the_conclusion_codes_are_codeable_concepts():
     """``conclusionCode`` is a list of CodeableConcept, not of Coding.
 

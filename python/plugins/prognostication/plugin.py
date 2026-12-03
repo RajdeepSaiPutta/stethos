@@ -26,7 +26,7 @@ from __future__ import annotations
 import logging
 import zipfile
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
 
@@ -169,7 +169,7 @@ class PrognosticationPlugin(ModalityPlugin):
         )
         # A clinical value the caller did not provide is imputed with the
         # median of the training cohort (the same rule the trainer used).
-        values = self._impute(values, self._model_metadata())
+        values, imputed = self._impute(values, self._model_metadata())
         has_tumour = bool(tumour_mask is not None and tumour_mask.any())
         values["__has_tumour__"] = has_tumour
         return {
@@ -177,6 +177,11 @@ class PrognosticationPlugin(ModalityPlugin):
             # the model sees exactly what it was trained on.
             "features": transform_features(feature_vector(values)),
             "values": values,
+            # Which clinical values were **not** measured and stand in the
+            # place of a cohort median.  The panel says so next to the
+            # number: a stage of "3" that was never stated by anybody is
+            # not the stage of the patient.
+            "imputed_features": imputed,
             "clinical": clinical,
             "has_tumour": has_tumour,
             # Why the model cannot answer, when it cannot.
@@ -311,7 +316,9 @@ class PrognosticationPlugin(ModalityPlugin):
             histology=str(options.get("histology", "")),
         )
 
-    def _impute(self, values: Dict[str, float], metadata: Dict[str, Any]) -> Dict[str, float]:
+    def _impute(
+        self, values: Dict[str, float], metadata: Dict[str, Any]
+    ) -> Tuple[Dict[str, float], List[str]]:
         """Fill the clinical values the caller did not provide.
 
         The medians come from the training cohort and travel in the model
@@ -322,8 +329,13 @@ class PrognosticationPlugin(ModalityPlugin):
         zero: an age of 0 is a real age, and the model would be scored on
         a patient who does not exist. The model metadata is broken in that
         case, and the workstation says so.
+
+        The names of the values that were filled in travel with the
+        answer: the panel has to say that the number in front of it is
+        the median of the cohort and not a measurement of the patient.
         """
         medians = metadata.get("impute_medians", {}) or {}
+        imputed: List[str] = []
         for name in IMPUTABLE_CLINICAL_FEATURES:
             value = values.get(name)
             if value is None or not np.isfinite(value):
@@ -334,7 +346,8 @@ class PrognosticationPlugin(ModalityPlugin):
                         "missing value cannot be imputed honestly"
                     )
                 values[name] = float(median)
-        return values
+                imputed.append(name)
+        return values, imputed
 
     # -- inference ----------------------------------------------------------
 
@@ -354,6 +367,7 @@ class PrognosticationPlugin(ModalityPlugin):
                 "available": False,
                 "reason": preprocessed.get("unavailable_reason") or NO_TUMOUR_REASON,
                 "values": values,
+                "imputed_features": list(preprocessed.get("imputed_features") or []),
                 "metadata": metadata,
             }
 
@@ -366,6 +380,7 @@ class PrognosticationPlugin(ModalityPlugin):
                 "available": False,
                 "reason": NO_REFERENCE_REASON,
                 "values": values,
+                "imputed_features": list(preprocessed.get("imputed_features") or []),
                 "metadata": metadata,
             }
 
@@ -394,6 +409,7 @@ class PrognosticationPlugin(ModalityPlugin):
             "cox_risk": cox_risk,
             "features": features,
             "values": values,
+            "imputed_features": list(preprocessed.get("imputed_features") or []),
             "metadata": metadata,
         }
 
@@ -418,6 +434,7 @@ class PrognosticationPlugin(ModalityPlugin):
                 "available": False,
                 "reason": raw_output.get("reason", ""),
                 "has_tumour": bool(values.get("__has_tumour__", False)),
+                "imputed_features": list(raw_output.get("imputed_features") or []),
                 "clinical_note": (
                     "The survival model cannot answer for this input, so it "
                     "reports no risk. The reason is above; the individual "
@@ -469,11 +486,13 @@ class PrognosticationPlugin(ModalityPlugin):
                 raw_output["features"], cox_risk, metadata
             ),
             # The clinical values the model actually used - a missing one is
-            # shown as the median it was imputed with.
+            # shown as the median it was imputed with, and the names of
+            # those travel along so the panel can say which is which.
             "age": round(float(values.get("age", 0.0)), 1),
             "stage_group": round(float(values.get("stage_group", 0.0)), 1),
             "gtv_volume_ml": round(float(values.get("gtv_volume_ml", 0.0)), 1),
             "has_tumour": bool(values.get("__has_tumour__", False)),
+            "imputed_features": list(raw_output.get("imputed_features") or []),
             "clinical_note": (
                 "Risk estimate for a patient with non-small-cell lung cancer "
                 "treated with radiotherapy. The concordance index of the "

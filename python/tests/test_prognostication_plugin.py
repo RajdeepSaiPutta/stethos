@@ -355,8 +355,11 @@ def test_the_imputation_never_falls_back_to_a_zero():
     with pytest.raises(RuntimeError):
         plugin._impute(dict(values), {"impute_medians": {"age": 60.0}})
 
-    # With the medians of the cohort, the same values are imputed.
-    imputed = plugin._impute(
+    # With the medians of the cohort, the same values are imputed - and the
+    # names of the ones that were filled in travel with them, so that the
+    # panel can say that the number in front of it is not a measurement of
+    # the patient.
+    imputed, names = plugin._impute(
         dict(values),
         {
             "impute_medians": {
@@ -370,6 +373,69 @@ def test_the_imputation_never_falls_back_to_a_zero():
     )
     assert imputed["age"] == 68.5
     assert imputed["stage_group"] == 2.0
+    assert {"age", "stage_group"} <= set(names)
+    # The value that was there is not reported as imputed.
+    values["age"] = 71.0
+    _, names = plugin._impute(
+        values,
+        {
+            "impute_medians": {
+                "age": 68.5,
+                "t_stage": 2.0,
+                "n_stage": 2.0,
+                "m_stage": 0.0,
+                "stage_group": 2.0,
+            }
+        },
+    )
+    assert "age" not in names
+
+
+@requires_model
+def test_the_answer_names_the_values_that_were_not_measured():
+    """A cohort median is not a measurement of the patient.
+
+    The model fills a clinical value the caller did not give with the
+    median of the training cohort, so that the patient is scored the way
+    the training data was imputed.  The panel has to be able to say that
+    the age or the stage in front of it is not a measurement - so the
+    names of the filled-in values travel with the answer.
+    """
+    manager = ModelManager(MODEL_DIR)
+    plugin = PrognosticationPlugin(model_key="prognostication_v1", model_manager=manager)
+
+    metadata = {
+        "ensemble_cox_weight": 0.5,
+        "score_reference": {
+            "source": "the out-of-fold scores of the cohort",
+            "n_patients": 3,
+            "deep_mean": 0.0,
+            "deep_std": 1.0,
+            "cox_mean": 0.0,
+            "cox_std": 1.0,
+            "ensemble_scores": [-1.0, 0.0, 1.0],
+        },
+        "cox_baseline_times": [100.0],
+        "cox_baseline_hazard": [0.01],
+    }
+    values = {"age": 70.0, "stage_group": 2.0, "gtv_volume_ml": 80.0, "__has_tumour__": True}
+
+    raw = {
+        "available": True,
+        "deep_risk": 0.0,
+        "cox_risk": 0.0,
+        "features": np.zeros(7, dtype=np.float64),
+        "values": values,
+        "imputed_features": ["age"],
+        "metadata": metadata,
+    }
+    results = plugin.postprocess(raw, {}).results
+    assert results["imputed_features"] == ["age"]
+
+    # An answer without the flag names nothing - the panel then says the
+    # value was measured, which is the truth for a patient who gave it.
+    raw.pop("imputed_features")
+    assert plugin.postprocess(raw, {}).results["imputed_features"] == []
 
 
 @requires_model

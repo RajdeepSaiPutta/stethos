@@ -266,11 +266,16 @@ def _add_modality_to_pdf(story, modality: str, result: Dict[str, Any], styles):
             story.append(Paragraph(f"Interpretation: {interp}", styles['Normal']))
 
     elif modality == "cxr":
-        findings = r.get("positive_findings", [])
-        story.append(Paragraph(f"Positive Findings: {len(findings)}", styles['Normal']))
-        if findings:
-            for f in findings:
-                story.append(Paragraph(f"• {f}", styles['Normal']))
+        findings = r.get("positive_findings")
+        # A count of findings that was not made is not a count of zero:
+        # "0 findings" says the film is normal.
+        if not isinstance(findings, list):
+            story.append(Paragraph("Positive Findings: not measured", styles['Normal']))
+            findings = []
+        else:
+            story.append(Paragraph(f"Positive Findings: {len(findings)}", styles['Normal']))
+        for f in findings:
+            story.append(Paragraph(f"• {f}", styles['Normal']))
 
         meas = r.get("measurements", {})
         if meas:

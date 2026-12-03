@@ -1,14 +1,15 @@
 """Cross-modality fusion.
 
-The fusion head combines the features of four modalities - breath
-sounds, chest X-ray, spirometry and the clinical history - into one risk
-level. It is served as an ONNX graph through ONNX Runtime.
+The fusion head combines the features of three modalities - breath
+sounds, chest X-ray and spirometry - into one risk level. It is served
+as an ONNX graph through ONNX Runtime.
 
 **The shipped fusion head was never trained.** It carries the
 initial weights of its architecture, so its risk level carries no
 information at all; it is shipped so that the workstation can be
-exercised end to end. It also only accepts the three modalities it was
-built for - the clinical workstations are outside of it on purpose. See
+exercised end to end. It takes the three modalities it was built for -
+the clinical workstation is outside of it on purpose, and the rule that
+decides which modalities are allowed is in ``src/lib/fusion.ts``. See
 ``MODEL_CARDS.md``.
 
 Because of that, :meth:`FusionPlugin.run_fusion` does **not** report the

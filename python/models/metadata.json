@@ -2145,7 +2145,7 @@
       "name": "spirometry",
       "version": "1",
       "modality": "spirometry",
-      "task": "Obstruction pattern and GOLD stage from a pulmonary function test",
+      "task": "Obstruction pattern and predicted pulmonary function values from a pulmonary function test",
       "input": {
         "shape": [
           1,
@@ -2284,7 +2284,7 @@
         "Trained on **synthetic** data that was generated in-house, not on measured patient data. The labels are the ones the generator drew, not the findings of a clinician.",
         "No clinical validation. The numbers in the training report are the performance on the synthetic validation set and say nothing about a real patient.",
         "The obstruction pattern - normal, obstructive, restrictive, mixed - comes from this model, and it was trained on synthetic traces: the labels are the ones the generator drew, not the findings of a clinician.",
-        "The GOLD stage is derived from the **measured** FEV1 against the **GLI-2012 reference value** when the record holds the age, the sex and the height of the patient. Without those the model's own prediction is the best that is at hand, and the result says so.",
+        "The GOLD stage is **not** this model's: it is the **measured** FEV1 against the **GLI-2012 reference value**, and it needs the age, the sex and the height of the patient. Without those there is **no stage** - the answer says so, and the prediction of this model is never used in its place.",
         "Use it to exercise the workstation; do not report its findings."
       ],
       "clinical_validation": {
