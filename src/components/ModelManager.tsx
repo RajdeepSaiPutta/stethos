@@ -127,7 +127,7 @@ export function ModelManager() {
             • A loaded plugin is a plugin that <em>runs</em>. The data each
             model was trained on, its measured performance and its limitations
             are in the card of the model — <span className="font-mono text-xs text-gray-500">MODEL_CARDS.md</span> —
-            and three of the models carry no clinical validation at all.
+            three of the models carry no clinical validation and the fusion head was never trained.
           </li>
         </ul>
       </div>

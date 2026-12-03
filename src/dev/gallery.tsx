@@ -673,7 +673,17 @@ function Gallery() {
             weight_kg: 78,
             bmi: 26.4,
           }}
-          modalityResults={SESSION_RESULTS as any}
+          modalityResults={
+            // The report is a summary of a session, and a session holds
+            // one result per modality. The gallery keeps variant fixtures
+            // ("adherence_uncalibrated") for the panels; they are not
+            // modalities of a session and do not belong in its report.
+            Object.fromEntries(
+              Object.entries(SESSION_RESULTS).filter(
+                ([key]) => !/_(uncalibrated|unavailable)$/.test(key),
+              ),
+            ) as any
+          }
           fusionResult={FUSION_WITHOUT_A_FINDING as any}
           onExport={async () => {}}
         />

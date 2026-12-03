@@ -22,7 +22,7 @@ export const MODALITY_CONDITION: Record<string, string> = {
   breath:
     'The class is the one the network chose. It was trained on the SPRSound ' +
     'corpus of paediatric respiratory recordings, so its performance on adults ' +
-    'is unknown and its finding is not a clinical one.',
+    'is unknown and its finding is not clinically validated.',
   cxr:
     'The findings and the measurements are what the networks make of the image, ' +
     'not a reading of it: both chest X-ray models were trained on synthetic ' +
@@ -48,7 +48,8 @@ export const MODALITY_CONDITION: Record<string, string> = {
   prognostication:
     'The place of the patient in the survival cohort of the model — radiotherapy ' +
     'patients with non-small-cell lung cancer — or a refusal when the gross ' +
-    'tumour volume is missing.',
+    'tumour volume is missing. The band is a ranking aid, not a calibrated ' +
+    'probability of death.',
   classical_cv:
     'Rule-based measurements of the CT — no model behind them.',
   fusion:
@@ -98,9 +99,9 @@ export function modalityMarker(modality: string): string {
  * "Loaded" is not "validated": the view of the installed models lists
  * the plugins of the machine, and a plugin that loads is a plugin that
  * runs.  Six of the models behind them were trained on public corpora
- * and can say so; three were trained on synthetic data and one was
- * never trained at all.  The list of the installed models says which is
- * which.
+ * (one of them paediatric), two on synthetic data, one was never trained
+ * and one is a rule with no model behind it.  The list of the installed
+ * models says which is which.
  */
 export const MODALITY_VALIDATION: Record<string, string> = {
   breath: 'not clinically validated — a paediatric corpus',

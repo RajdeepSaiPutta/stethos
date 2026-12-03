@@ -74,3 +74,47 @@ test('the sleep summary does not print an efficiency of zero', () => {
   assert.ok(!summary.includes('0%'), summary)
   assert.ok(summary.includes('no sleep summary'), summary)
 })
+
+test('a unit never follows the words that stand for an absent number', () => {
+  // "lav —%" is a unit after nothing. The row says "not measured".
+  const quant = summarizeResult('ct_quant', {
+    results: { lav_percent: null, gg_percent: null },
+  })
+  assert.ok(!/—\s*%/.test(quant), quant)
+  assert.ok(!/not measured\s*%/.test(quant), quant)
+
+  const airway = summarizeResult('classical_cv', { results: { analysis: 'airway' } })
+  assert.ok(!/—\s*mm/.test(airway), airway)
+  assert.ok(!/not measured\s*mm/.test(airway), airway)
+  assert.ok(airway.includes('not measured'), airway)
+
+  const rv = summarizeResult('classical_cv', { results: { analysis: 'embolism' } })
+  assert.ok(!rv.includes('—'), rv)
+  assert.ok(rv.includes('not measured'), rv)
+})
+
+test('a pattern that was never predicted is not printed as undefined', () => {
+  const spirometry = summarizeResult('spirometry', { results: {} })
+  assert.ok(!spirometry.includes('undefined'), spirometry)
+  assert.ok(spirometry.includes('pattern not predicted'), spirometry)
+
+  const emphysema = summarizeResult('ct_emphysema', { results: {} })
+  assert.ok(!emphysema.includes('undefined'), emphysema)
+  assert.ok(emphysema.includes('not measured'), emphysema)
+
+  const breath = summarizeResult('breath', { results: {} })
+  assert.ok(!breath.includes('undefined'), breath)
+  assert.ok(breath.includes('not predicted'), breath)
+})
+
+test('the inhaler row names the sounds it heard and not doses', () => {
+  const summary = summarizeResult('adherence', {
+    results: {
+      adherence_status_code: 'inhalation_after_actuation',
+      doses_detected: 2,
+      doses_taken: 2,
+    },
+  })
+  assert.ok(summary.includes('actuations'), summary)
+  assert.ok(!summary.includes('doses'), summary)
+})

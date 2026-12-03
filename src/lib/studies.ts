@@ -42,10 +42,23 @@ export function summarizeResult(modality: string, result: any): string {
   }
   const r = result?.results
   if (!r) return '—'
+
+  // A number with a unit, or the words that stand for its absence.  A
+  // unit after "not measured" is a measurement of nothing: "pi10 not
+  // measured mm" is not a sentence anybody writes.
+  const withUnit = (value: unknown, digits: number, unit = ''): string =>
+    typeof value === 'number' && isFinite(value)
+      ? `${value.toFixed(digits)}${unit}`
+      : 'not measured'
+
   switch (modality) {
     case 'breath': {
       const p = r.probabilities?.[r.prediction]
-      return `${r.prediction}${p != null ? ` ${Math.round(p * 100)}%` : ''}`
+      const prediction =
+        typeof r.prediction === 'string' && r.prediction.trim()
+          ? r.prediction
+          : 'not predicted'
+      return `${prediction}${typeof p === 'number' ? ` ${Math.round(p * 100)}% probability` : ''}`
     }
     case 'cxr': {
       // A list of findings that was not computed is not an empty list:
@@ -61,14 +74,15 @@ export function summarizeResult(modality: string, result: any): string {
     }
     case 'spirometry':
       // The ratio is a fraction in the result and a percentage in the
-      // report of the ATS/ERS standard.
-      return `${r.pattern}${r.gold_stage ? ` · ${r.gold_stage}` : ''}${r.fev1_fvc_ratio != null ? ` · fev1/fvc ${(r.fev1_fvc_ratio * 100).toFixed(0)} %` : ''}`
+      // report of the ATS/ERS standard.  The pattern is `undefined` when
+      // the model could not name one, and "undefined" is not a pattern.
+      return `${r.pattern ?? 'pattern not predicted'}${r.gold_stage ? ` · ${r.gold_stage}` : ''}${typeof r.fev1_fvc_ratio === 'number' ? ` · fev1/fvc ${(r.fev1_fvc_ratio * 100).toFixed(0)} %` : ''}`
     case 'ct_emphysema':
-      return `${r.pattern ?? '—'}${r.severity_label ? ` · ${r.severity_label}` : ''}`
+      return `${r.pattern ?? 'not measured'}${r.severity_label ? ` · ${r.severity_label}` : ''}`
     case 'ct_quant':
       // The lung volume is absent when the scan cuts the lung: the line
       // says so instead of printing an em dash with a unit after it.
-      return `${r.lung_volume_ml != null ? `${r.lung_volume_ml.toFixed(0)} ml lung` : 'partial scan'} · lav ${r.lav_percent?.toFixed(1) ?? '—'}% · gg ${r.gg_percent?.toFixed(1) ?? '—'}%`
+      return `${r.lung_volume_ml != null ? `${r.lung_volume_ml.toFixed(0)} ml lung` : 'partial scan'} · lav ${withUnit(r.lav_percent, 1, ' %')} · gg ${withUnit(r.gg_percent, 1, ' %')}`
     case 'sleep_staging':
       return r.stage
         ? `${r.stage_label ?? r.stage}${r.confidence != null ? ` ${Math.round(r.confidence * 100)}% probability` : ''}`
@@ -84,16 +98,17 @@ export function summarizeResult(modality: string, result: any): string {
               : ''
           }`
     case 'adherence': {
-      // A dose count that was not measured is absent, not zero: a "0/0"
-      // reads as a session in which nothing happened.
-      const doses =
-        r.doses_taken != null || r.doses_detected != null
-          ? ` · ${r.doses_taken ?? '—'}/${r.doses_detected ?? '—'} actuations`
+      // A count of sounds that was not measured is absent, not zero: a
+      // "0/0" reads as a session in which nothing happened.  Only print
+      // the pair when both counts are numbers.
+      const counts =
+        typeof r.doses_taken === 'number' && typeof r.doses_detected === 'number'
+          ? ` · ${r.doses_taken} of ${r.doses_detected} actuations heard`
           : ''
       // The timeline says what the recording carried: the sounds the
       // model heard, not what the patient did.  "Doses taken" would
       // claim that the drug was inhaled.
-      return `${adherenceSummary(r)}${doses}${r.mean_peak_flow_lpm != null ? ` · ${r.mean_peak_flow_lpm.toFixed(0)} L/min` : ''}`
+      return `${adherenceSummary(r)}${counts}${typeof r.mean_peak_flow_lpm === 'number' ? ` · ${r.mean_peak_flow_lpm.toFixed(0)} L/min` : ''}`
     }
     case 'prognostication':
       // The model could not answer: the timeline says so instead of
@@ -111,9 +126,9 @@ export function summarizeResult(modality: string, result: any): string {
         return `${count}${largest != null ? ` · largest ${largest} mm` : ''}`
       }
       if (r.analysis === 'airway') {
-        return `pi10 ${r.pi10?.toFixed(2) ?? '—'} mm · wall ${r.wall_thickness_mm?.toFixed(2) ?? '—'} mm`
+        return `pi10 ${withUnit(r.pi10, 2, ' mm')} · wall ${withUnit(r.wall_thickness_mm, 2, ' mm')}`
       }
-      return `rv/lv ${r.rv_lv_ratio?.toFixed(2) ?? '—'}${r.rv_overloaded ? ' · overloaded' : ''}`
+      return `rv/lv ${withUnit(r.rv_lv_ratio, 2)}${r.rv_overloaded ? ' · overloaded' : ''}`
     case 'fusion':
       // Handled above, before the `results` guard: the fusion answer is
       // the endpoint's own shape. Kept here so that a reader finds every

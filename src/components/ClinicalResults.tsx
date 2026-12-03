@@ -254,7 +254,12 @@ export function SleepStagingResult({ result }: { result: ModalityResult }) {
         headline={
           r.stage
             ? `${r.stage_label || STAGE_LABEL[r.stage] || r.stage}`
-            : `${fmt(summary.sleep_efficiency_percent, 1, ' %')} sleep efficiency`
+            : summary.sleep_efficiency_percent != null
+              ? `${fmt(summary.sleep_efficiency_percent, 1, ' %')} sleep efficiency`
+              : // A share of a recording that was never made is absent:
+                // "— sleep efficiency" reads like a number that failed to
+                // render rather than a recording with nothing in it.
+                'no sleep summary'
         }
         badges={
           r.stage && typeof r.confidence === 'number' ? (
@@ -352,7 +357,7 @@ export function SleepStagingResult({ result }: { result: ModalityResult }) {
 }
 
 /* ------------------------------------------------------------------ */
-/* Inhaler adherence — doses, technique, peak flow                      */
+/* Inhaler adherence — sounds, technique, peak flow                    */
 /* ------------------------------------------------------------------ */
 
 export function AdherenceResult({ result }: { result: ModalityResult }) {

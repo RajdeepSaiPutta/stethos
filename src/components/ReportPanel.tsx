@@ -35,6 +35,25 @@ const FORMAT_LABELS: Record<ExportFormat, string> = {
   json: 'Raw JSON',
 }
 
+// The name of the modality the way a clinician writes it.  The CSS
+// `capitalize` of the key turned "ct_emphysema" into "Ct Emphysema" and
+// "classical_cv" into "Classical Cv", which are not names of anything.
+const MODALITY_LABEL: Record<string, string> = {
+  breath: 'Breath sounds',
+  cxr: 'Chest X-ray',
+  spirometry: 'Spirometry',
+  ct_emphysema: 'CT emphysema',
+  ct_quant: 'CT quantification',
+  sleep_staging: 'Sleep staging',
+  adherence: 'Inhaler adherence',
+  prognostication: 'Survival prognosis',
+  classical_cv: 'CT measurements',
+  fusion: 'Multimodal fusion',
+}
+
+const modalityLabel = (modality: string): string =>
+  MODALITY_LABEL[modality] ?? modality.replace(/_/g, ' ')
+
 export function ReportPanel({ patientContext, modalityResults, fusionResult, onExport }: ReportPanelProps) {
   const completed = Object.entries(modalityResults).filter(([, r]) => r.success)
   const failed = Object.entries(modalityResults).filter(([, r]) => !r.success)
@@ -205,7 +224,7 @@ export function ReportPanel({ patientContext, modalityResults, fusionResult, onE
       // chose - not a clinical confidence, and nothing on this machine
       // calibrated it.
       const probability = breath?.probabilities?.[breath?.prediction]
-      return `Prediction: ${breath?.prediction ?? '—'}${typeof probability === 'number' ? ` · ${Math.round(probability * 100)}% probability` : ''} · trained on a paediatric corpus, not clinically validated`
+      return `Prediction: ${breath?.prediction ?? 'not predicted'}${typeof probability === 'number' ? ` · ${Math.round(probability * 100)}% probability` : ''} · trained on a paediatric corpus, not clinically validated`
     })(),
     cxr: (() => {
       // A list of findings that was not computed is not an empty list:
@@ -223,11 +242,11 @@ export function ReportPanel({ patientContext, modalityResults, fusionResult, onE
       // on synthetic traces, and the GOLD stage is the measured FEV₁
       // against the GLI-2012 reference value.  One line that says only
       // "Obstructive · GOLD 2" reads as if the model had produced both.
-      const pattern = spiro?.pattern ?? '—'
+      const pattern = spiro?.pattern ?? 'not predicted'
       const stage = spiro?.gold_stage
       return `Pattern: ${pattern} (synthetic model)${stage ? ` · GOLD stage ${stage} (measured FEV₁ vs GLI-2012)` : ''}`
     })(),
-    ct_emphysema: `Pattern: ${modalityResults.ct_emphysema?.results?.pattern ?? '—'}${modalityResults.ct_emphysema?.results?.severity_label ? ` · ${modalityResults.ct_emphysema.results.severity_label}` : ''} · of the slice, not of the whole lung`,
+    ct_emphysema: `Pattern: ${modalityResults.ct_emphysema?.results?.pattern ?? 'not measured'}${modalityResults.ct_emphysema?.results?.severity_label ? ` · ${modalityResults.ct_emphysema.results.severity_label}` : ''} · of the slice, not of the whole lung`,
     ct_quant: (() => {
       const r = modalityResults.ct_quant?.results
       if (!r) return 'Lung volume: not reported · LAV not reported · GG not reported · mean not reported'
@@ -253,16 +272,16 @@ export function ReportPanel({ patientContext, modalityResults, fusionResult, onE
     })(),
     prognostication: (() => {
       const r = modalityResults.prognostication?.results
-      if (!r) return 'Risk: —'
+      if (!r) return 'Risk: not measured'
       // The model could not answer: the report says so and carries no
       // risk number.
       if (!prognosticationAvailable(r)) return 'Risk: not available — the model could not answer'
       const percentile = prognosticationPercentileLabel(r)
-      return `Risk: ${r.risk_band ?? '—'}${percentile ? ` · ${percentile}` : ''}${r.survival_probability?.['1_year'] != null ? ` · 1-year survival ${Math.round(r.survival_probability['1_year'] * 100)}% (model estimate for the cohort)` : ''}`
+      return `Risk: ${r.risk_band ?? 'not measured'}${percentile ? ` · ${percentile}` : ''}${r.survival_probability?.['1_year'] != null ? ` · 1-year survival ${Math.round(r.survival_probability['1_year'] * 100)}% (model estimate for the cohort)` : ''}`
     })(),
     classical_cv: (() => {
       const r = modalityResults.classical_cv?.results
-      if (!r) return 'Measurement: —'
+      if (!r) return 'Measurement: not measured'
       if (r.analysis === 'nodule') {
         const largest = r.nodules?.[0]?.diameter_mm
         // A count that was not measured is absent, not zero: "0 nodules"
@@ -295,10 +314,10 @@ export function ReportPanel({ patientContext, modalityResults, fusionResult, onE
           <div className="inset-well p-3">
             <p className="text-[9.5px] uppercase tracking-widest text-[var(--text-faint)] mb-2">Patient</p>
             <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-[12px]">
-              <div><span className="text-[var(--text-faint)]">id</span> <span className="mono text-[var(--text)]">{patientContext.patient_id || '—'}</span></div>
-              <div><span className="text-[var(--text-faint)]">age</span> <span className="mono text-[var(--text)]">{patientContext.age ?? '—'}</span></div>
-              <div><span className="text-[var(--text-faint)]">sex</span> <span className="mono text-[var(--text)]">{patientContext.sex || '—'}</span></div>
-              <div><span className="text-[var(--text-faint)]">bmi</span> <span className="mono text-[var(--text)]">{patientContext.bmi ?? '—'}</span></div>
+              <div><span className="text-[var(--text-faint)]">id</span> <span className="mono text-[var(--text)]">{patientContext.patient_id || 'not recorded'}</span></div>
+              <div><span className="text-[var(--text-faint)]">age</span> <span className="mono text-[var(--text)]">{patientContext.age ?? 'not recorded'}</span></div>
+              <div><span className="text-[var(--text-faint)]">sex</span> <span className="mono text-[var(--text)]">{patientContext.sex || 'not recorded'}</span></div>
+              <div><span className="text-[var(--text-faint)]">bmi</span> <span className="mono text-[var(--text)]">{patientContext.bmi ?? 'not recorded'}</span></div>
             </div>
             {patientContext.medications && patientContext.medications.length > 0 && (
               <div className="mt-2.5 flex flex-wrap gap-1.5">
@@ -315,9 +334,9 @@ export function ReportPanel({ patientContext, modalityResults, fusionResult, onE
               <div key={mod} className="flex items-start gap-2.5 inset-well p-3">
                 <CheckCircle className="w-3.5 h-3.5 mt-0.5 flex-shrink-0" style={{ color: 'var(--good)' }} aria-hidden="true" />
                 <div className="flex-1 min-w-0">
-                  <p className="text-[12px] text-[var(--text)] capitalize">{mod.replace(/_/g, ' ')}</p>
+                  <p className="text-[12px] text-[var(--text)]">{modalityLabel(mod)}</p>
                   <p className="text-[11px] text-[var(--text-muted)] mt-0.5 break-words">
-                    {FINDING_LINE[mod] ?? '—'}
+                    {FINDING_LINE[mod] ?? 'not reported'}
                     {r.inference_time_ms ? ` · ${r.inference_time_ms.toFixed(0)} ms` : ''}
                   </p>
                   {/* The note of the modality travels with the number.
@@ -365,7 +384,7 @@ export function ReportPanel({ patientContext, modalityResults, fusionResult, onE
               >
                 <AlertCircle className="w-3.5 h-3.5 mt-0.5 flex-shrink-0" style={{ color: 'var(--bad)' }} aria-hidden="true" />
                 <div>
-                  <p className="text-[12px] text-[var(--text)] capitalize">{mod.replace(/_/g, ' ')} failed</p>
+                  <p className="text-[12px] text-[var(--text)]">{modalityLabel(mod)} failed</p>
                   <p className="text-[11px] text-[var(--text-faint)] mt-0.5">{r.error || 'Unknown error'}</p>
                 </div>
               </div>

@@ -168,8 +168,9 @@ export function ClinicalOptionsForm({
             />
           </div>
           <p className="text-[10.5px] text-[var(--text-faint)] flex-1 min-w-[220px]">
-            The peak-flow estimate is proportional to the microphone gain. Use 1.0 for an
-            uncalibrated recording — the result then says so.
+            The absolute peak flow is proportional to the microphone gain. Leave it at
+            1.0 for an uncalibrated recording: the result then reports no absolute
+            flow, only the relative strength of every inhalation.
           </p>
         </div>
       </div>

@@ -54,6 +54,10 @@ test('every modality has a short marker for the one-line rows', () => {
 test('the breath condition says that the corpus was paediatric', () => {
   assert.ok(MODALITY_CONDITION.breath.includes('paediatric'), MODALITY_CONDITION.breath)
   assert.ok(MODALITY_CONDITION.breath.includes('unknown'), MODALITY_CONDITION.breath)
+  assert.ok(
+    MODALITY_CONDITION.breath.includes('not clinically validated'),
+    MODALITY_CONDITION.breath,
+  )
 })
 
 test('the chest X-ray condition says that the models are synthetic', () => {
@@ -97,6 +101,9 @@ test('the prognostication condition names the cohort and the refusal', () => {
   const condition = MODALITY_CONDITION.prognostication
   assert.ok(condition.includes('non-small-cell lung cancer'), condition)
   assert.ok(condition.includes('refusal'), condition)
+  // The band is a rank in the cohort, not a probability of death.
+  assert.ok(condition.includes('ranking aid'), condition)
+  assert.ok(condition.includes('not a calibrated probability'), condition)
 })
 
 test('the fusion condition says that the head was never trained', () => {
