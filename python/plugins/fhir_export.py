@@ -708,12 +708,17 @@ class FHIRBundleBuilder:
             obs_ids.append(
                 self._add_observation(
                     code=self._local(
-                        "ml-pattern-confidence", "Model confidence in the predicted pattern"
+                        "ml-pattern-confidence", "Model probability for the predicted pattern"
                     ),
                     subject_id=self.patient_id,
                     encounter_id=self.encounter_id,
                     issued=issued,
                     value_quantity=self._quantity(100.0 * float(confidence), "%", "%"),
+                    note=(
+                        "The probability the model gave to the pattern it chose. "
+                        "It is the model's own number, not a clinical confidence: "
+                        "nothing here was calibrated against an outcome."
+                    ),
                 )
             )
 
@@ -1191,11 +1196,12 @@ class FHIRBundleBuilder:
                     "display": "Normal" if pred == "normal" else "Abnormal"
                 }]
             }],
-            # The confidence that was not computed is absent, not 0 %.
+            # The probability that was not computed is absent, not 0 %.
             "note": [{"text": (
-                f"Confidence: {r.get('probabilities', {}).get(pred):.1%}"
+                f"Probability: {r.get('probabilities', {}).get(pred):.1%} "
+                "(the model's own, not a clinical confidence)"
                 if r.get("probabilities", {}).get(pred) is not None
-                else "Confidence: not computed"
+                else "Probability: not computed"
             )}]
         }
         self.entries.append({"resource": obs, "fullUrl": f"urn:uuid:{obs_id}"})
@@ -1426,8 +1432,8 @@ class FHIRBundleBuilder:
         if modality == "breath":
             pred = r.get("prediction", "normal")
             prob = r.get("probabilities", {}).get(pred)
-            # A confidence that was not computed is absent, not 0 %.
-            confidence = f" ({prob:.1%} confidence)" if prob is not None else ""
+            # The probability that was not computed is absent, not 0 %.
+            confidence = f" ({prob:.1%} probability)" if prob is not None else ""
             return f"Breath sound analysis: {pred.capitalize()} detected{confidence}. {r.get('interpretation', '')}"
 
         elif modality == "cxr":
@@ -1489,9 +1495,9 @@ class FHIRBundleBuilder:
 
         elif modality == "ct_emphysema":
             confidence = r.get("confidence")
-            # A confidence that was not computed is absent, not 0 %.
+            # The probability that was not computed is absent, not 0 %.
             confidence_text = (
-                f" ({confidence:.0%} confidence)" if confidence is not None else ""
+                f" ({confidence:.0%} probability)" if confidence is not None else ""
             )
             return (
                 f"CT emphysema: {r.get('pattern') or 'not measured'} pattern, severity "

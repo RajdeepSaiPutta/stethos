@@ -243,13 +243,19 @@ def _add_modality_to_pdf(story, modality: str, result: Dict[str, Any], styles):
         interp = r.get("interpretation", "")
 
         story.append(Paragraph(f"Prediction: <b>{pred.capitalize()}</b>", styles['Normal']))
-        # The confidence that was not computed is absent, not 0 %: a
-        # confidence of zero is a statement about the model.
+        # The probability that was not computed is absent, not 0 %: a
+        # probability of zero is a statement about the model.  It is the
+        # model's own number, not a clinical confidence.
         confidence = probs.get(pred)
         if confidence is None:
-            story.append(Paragraph("Confidence: not computed", styles['Normal']))
+            story.append(Paragraph("Probability: not computed", styles['Normal']))
         else:
-            story.append(Paragraph(f"Confidence: {confidence:.1%}", styles['Normal']))
+            story.append(
+                Paragraph(
+                    f"Probability: {confidence:.1%} (the model's own, not a clinical confidence)",
+                    styles['Normal'],
+                )
+            )
         story.append(Spacer(1, 6))
 
         prob_data = [["Class", "Probability"]]
@@ -519,7 +525,12 @@ def _add_modality_to_pdf(story, modality: str, result: Dict[str, Any], styles):
         story.append(Paragraph(f"Severity: {r.get('severity_label') or 'not measured'}", styles['Normal']))
         confidence = r.get("confidence")
         if isinstance(confidence, (int, float)):
-            story.append(Paragraph(f"Confidence: {confidence:.1%}", styles['Normal']))
+            story.append(
+                Paragraph(
+                    f"Probability: {confidence:.1%} (the model's own, not a clinical confidence)",
+                    styles['Normal'],
+                )
+            )
         probabilities = r.get("probabilities") or {}
         if probabilities:
             story.append(Spacer(1, 6))
