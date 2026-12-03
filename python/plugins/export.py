@@ -555,11 +555,26 @@ def _add_modality_to_pdf(story, modality: str, result: Dict[str, Any], styles):
             ))
 
     elif modality == "adherence":
-        story.append(Paragraph(f"Adherence status: <b>{r.get('adherence_status', 'N/A')}</b>", styles['Normal']))
+        # The session in the sentence the sidecar wrote.  A machine token
+        # ("dose_not_inhaled") in a report is a claim about the patient
+        # that the recording does not carry: the model hears the sounds
+        # of the session and nothing else.
+        status = r.get("adherence_status")
+        story.append(
+            Paragraph(
+                "Adherence session: <b>"
+                + _xml_escape(str(status) if status else "not measured")
+                + "</b>",
+                styles['Normal'],
+            )
+        )
+        rule = r.get("doses_taken_rule")
+        if rule:
+            story.append(Paragraph(str(rule), styles['Normal']))
         story.append(_pdf_table(
             [["Measure", "Value"],
-             ["Doses detected", _fmt(r.get("doses_detected"), "", 0)],
-             ["Doses taken", _fmt(r.get("doses_taken"), "", 0)],
+             ["Actuations detected", _fmt(r.get("doses_detected"), "", 0)],
+             ["Inhalations heard after an actuation", _fmt(r.get("doses_taken"), "", 0)],
              ["Mean peak flow", _fmt(r.get("mean_peak_flow_lpm"), "L/min", 1)],
              ["Technique score", _fmt(r.get("technique_score"), "", 3)]],
             styles,

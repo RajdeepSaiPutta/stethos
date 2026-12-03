@@ -223,9 +223,12 @@ def _measurements_for(modality: str, r: Dict[str, Any]) -> List[Any]:
         num(summary.get("total_sleep_time_minutes"), "min", "min", "Total sleep time")
         num(summary.get("sleep_efficiency_percent"), "%", "%", "Sleep efficiency")
     elif modality == "adherence":
-        text(r.get("adherence_status"), "Adherence status")
-        num(r.get("doses_detected"), "", None, "Doses detected")
-        num(r.get("doses_taken"), "", None, "Doses taken")
+        # The session in the sentence the sidecar wrote.  A token like
+        # "dose_not_inhaled" in a structured report is a claim about the
+        # patient that the recording does not carry.
+        text(r.get("adherence_status"), "Inhaler session")
+        num(r.get("doses_detected"), "", None, "Actuations detected")
+        num(r.get("doses_taken"), "", None, "Inhalations heard after an actuation")
         num(r.get("mean_peak_flow_lpm"), "L/min", "L/min", "Mean peak flow")
     elif modality == "prognostication":
         if r.get("available") is False:

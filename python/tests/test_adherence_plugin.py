@@ -167,15 +167,61 @@ def test_plugin_scores_a_synthetic_session():
     assert set(results["event_counts"]) == {"activation", "inhalation", "exhalation"}
     assert results["doses_detected"] >= results["doses_taken"]
     assert 0 <= results["doses_taken"] <= results["doses_detected"]
-    assert results["adherence_status"] in {
-        "no_dose_detected",
-        "dose_not_inhaled",
-        "dose_taken",
+    # The token names what was **heard**, not what the patient did: a
+    # token like "dose_not_inhaled" claims that the drug was not
+    # inhaled, and a recording cannot say that.
+    assert results["adherence_status_code"] in {
+        "no_actuation_detected",
+        "no_inhalation_after_actuation",
+        "inhalation_after_actuation",
     }
     for event in results["events"]:
         assert event["event"] in EVENT_NAMES
         assert event["duration_s"] >= MIN_EVENT_SECONDS - 1e-6
         assert 0.0 <= event["confidence"] <= 1.0
+
+
+@requires_model
+def test_the_session_says_what_the_recording_carried():
+    """The session is a sentence, and it does not claim a dose.
+
+    The model recognises the sounds of an inhaler session and it cannot
+    tell whether the patient inhaled the drug.  So the sentence of the
+    session names the sounds, and the rule that turns them into a count
+    travels with it.
+    """
+    from plugins.base import InferenceInput
+
+    plugin = _plugin()
+    plugin.load_model()
+
+    rng = np.random.RandomState(3)
+    signal = np.zeros(SAMPLE_RATE * 8, dtype=np.float32)
+    signal += rng.randn(signal.size).astype(np.float32) * 0.001
+    signal[SAMPLE_RATE : SAMPLE_RATE + 64] += 0.8
+    signal[2 * SAMPLE_RATE : 3 * SAMPLE_RATE] += (
+        rng.randn(SAMPLE_RATE).astype(np.float32) * 0.05
+    )
+
+    output = plugin.run_inference(
+        InferenceInput(modality="adherence", data_path="memory", data=signal)
+    )
+    assert output.success, output.error
+    results = output.results
+
+    status = results["adherence_status"]
+    assert isinstance(status, str) and status.strip(), status
+    assert "dose_not_inhaled" not in status
+    assert "not_inhaled" not in status
+    assert "drug was not inhaled" not in status
+    assert "cannot tell whether" in status or "does not carry" in status, status
+
+    rule = results["doses_taken_rule"]
+    assert "actuation" in rule and "inhalation" in rule, rule
+    assert "not a proof" in rule, rule
+
+    note = results["clinical_note"]
+    assert "cannot tell whether" in note, note
 
 
 @requires_model

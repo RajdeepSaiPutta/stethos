@@ -278,7 +278,22 @@ class AdherencePlugin(ModalityPlugin):
             "doses_taken": doses_taken,
             "techniques": techniques,
             "technique_score": _technique_score(techniques),
-            "adherence_status": _adherence_status(len(actuations), doses_taken),
+            # The session in a sentence and the rule that produced it.
+            # The machine token is kept beside it for the code that wants
+            # to switch on it; every surface that *prints* the session
+            # prints the sentence, because a token like
+            # "dose_not_inhaled" claims something about the patient that
+            # the recording does not carry.
+            "adherence_status": _adherence_status_text(
+                len(actuations), doses_taken, DOSE_WINDOW_SECONDS
+            ),
+            "adherence_status_code": _adherence_status(len(actuations), doses_taken),
+            "doses_taken_rule": (
+                f"A dose counts as taken when the model detected an "
+                f"actuation followed by an inhalation within "
+                f"{DOSE_WINDOW_SECONDS:g} s. The count is what the "
+                f"recording carries, not a proof that the drug was inhaled."
+            ),
             "warnings": _warnings(actuations, inhalations, techniques),
         }
         if calibrated and techniques:
@@ -287,10 +302,13 @@ class AdherencePlugin(ModalityPlugin):
             )
         results["calibrated"] = calibrated
         results["clinical_note"] = (
-            "Automated analysis of an inhaler session recording. The peak "
-            "inspiratory flow estimate depends on the microphone gain and "
-            "should be calibrated on the patient's own device. Confirm the "
-            "technique in clinic."
+            "Automated analysis of an inhaler session recording. The model "
+            "recognises the sounds of the session - the actuation, the "
+            "inhalation and the exhalation - and it cannot tell whether "
+            "the patient inhaled the drug. The peak inspiratory flow "
+            "estimate depends on the microphone gain and should be "
+            "calibrated on the patient's own device. Confirm the technique "
+            "in clinic."
         )
         return InferenceOutput(
             modality=self.metadata.name,
@@ -389,11 +407,52 @@ def _technique_score(techniques: List[Dict[str, Any]]) -> Optional[float]:
 
 
 def _adherence_status(actuations: int, doses_taken: int) -> str:
+    """The machine token of the session, and nothing more.
+
+    The token names **what was heard**, not what the patient did.  The
+    model recognises the sounds of an inhaler session; it cannot tell
+    whether the drug was inhaled, so a token that says "dose taken"
+    would claim something the recording does not carry.
+    """
     if actuations == 0:
-        return "no_dose_detected"
+        return "no_actuation_detected"
     if doses_taken == 0:
-        return "dose_not_inhaled"
-    return "dose_taken"
+        return "no_inhalation_after_actuation"
+    return "inhalation_after_actuation"
+
+
+def _adherence_status_text(
+    actuations: int, doses_taken: int, window_seconds: float
+) -> str:
+    """The session in one sentence, with the rule that produced it.
+
+    Every surface that shows the session shows this sentence: the panel,
+    the PDF, the DICOM SR and the FHIR bundle.  A machine token printed
+    in a report ("dose_not_inhaled") is a claim about the patient that
+    the recording cannot support.
+    """
+    caveat = (
+        "The model hears the sounds of the session; it cannot tell whether "
+        "the drug was inhaled."
+    )
+    if actuations == 0:
+        return (
+            "No actuation was heard in the recording. The patient may have "
+            "taken the dose without the recording carrying the sound of it. "
+            + caveat
+        )
+    if doses_taken == 0:
+        return (
+            f"An actuation was heard and no inhalation was heard after it "
+            f"within {window_seconds:g} s. The recording does not carry the "
+            f"sound of an inhalation; it does not carry the fact that the "
+            f"drug was not inhaled either. " + caveat
+        )
+    return (
+        f"An inhalation was heard after {doses_taken} of the {actuations} "
+        f"actuations, within {window_seconds:g} s of the actuation. "
+        + caveat
+    )
 
 
 def _warnings(

@@ -913,13 +913,13 @@ class FHIRBundleBuilder:
             obs_ids.append(
                 self._add_observation(
                     code=self._local(
-                        LOCAL_CODES.ADHERENCE_DOSES_DETECTED, "Inhaler doses detected"
+                        LOCAL_CODES.ADHERENCE_DOSES_DETECTED, "Inhaler actuations detected"
                     ),
                     subject_id=self.patient_id,
                     encounter_id=self.encounter_id,
                     issued=issued,
                     value_quantity=self._quantity(float(detected), "1", "1"),
-                    note="Doses detected by the acoustic detector in the recording.",
+                    note="Actuations heard by the acoustic detector in the recording.",
                     method=method,
                 )
             )
@@ -929,13 +929,18 @@ class FHIRBundleBuilder:
             obs_ids.append(
                 self._add_observation(
                     code=self._local(
-                        LOCAL_CODES.ADHERENCE_DOSES_TAKEN, "Inhaler doses taken"
+                        LOCAL_CODES.ADHERENCE_DOSES_TAKEN,
+                        "Inhaler inhalations heard after an actuation",
                     ),
                     subject_id=self.patient_id,
                     encounter_id=self.encounter_id,
                     issued=issued,
                     value_quantity=self._quantity(float(taken), "1", "1"),
-                    note="Doses classified as taken by the adherence model.",
+                    note=(
+                        "An actuation followed by an inhalation within the dose "
+                        "window. The model hears the sounds of the session; it "
+                        "cannot tell whether the drug was inhaled."
+                    ),
                     method=method,
                 )
             )
@@ -945,15 +950,16 @@ class FHIRBundleBuilder:
             obs_ids.append(
                 self._add_observation(
                     code=self._local(
-                        LOCAL_CODES.ADHERENCE_PEAK_FLOW, "Mean peak expiratory flow"
+                        LOCAL_CODES.ADHERENCE_PEAK_FLOW, "Mean peak inspiratory flow"
                     ),
                     subject_id=self.patient_id,
                     encounter_id=self.encounter_id,
                     issued=issued,
                     value_quantity=self._quantity(float(peak_flow), "L/min", "L/min"),
                     note=(
-                        "Mean peak expiratory flow of the recorded inhalations, "
-                        "in litres per minute."
+                        "Mean peak inspiratory flow of the recorded inhalations, "
+                        "in litres per minute. The estimate needs a calibrated "
+                        "recording device."
                     ),
                     method=method,
                 )
@@ -1522,11 +1528,21 @@ class FHIRBundleBuilder:
                 if isinstance(flow, (int, float)) and not isinstance(flow, bool)
                 else "No absolute peak flow: the recording is not calibrated."
             )
+            # The session in the sentence the sidecar wrote.  The count is
+            # of the sounds the model heard, and the rule that produced
+            # it travels with it: "doses taken" would claim that the drug
+            # was inhaled, and the recording cannot say that.
+            status = str(r.get("adherence_status") or "").strip()
+            status_text = status if status else "the session was not measured"
+            rule = str(r.get("doses_taken_rule") or "").strip()
             return (
-                f"Inhaler adherence: {_measured(r.get('doses_taken'), digits=0)} of "
-                f"{_measured(r.get('doses_detected'), digits=0)} detected doses taken "
-                f"({r.get('adherence_status', 'unknown')}). "
-                f"{flow_text}"
+                f"Inhaler session: {status_text} "
+                f"Inhalations heard after an actuation: "
+                f"{_measured(r.get('doses_taken'), digits=0)} of "
+                f"{_measured(r.get('doses_detected'), digits=0)} detected "
+                f"actuations. "
+                + (f"{rule} " if rule else "")
+                + f"{flow_text}"
             )
 
         elif modality == "prognostication":
@@ -1641,12 +1657,15 @@ class FHIRBundleBuilder:
                 })
 
         elif modality == "adherence":
-            status = r.get("adherence_status")
-            if status and status.lower() not in ("good", "normal", "high"):
+            # The code is the **machine token** of the session, not the
+            # sentence: a code that says "the patient did not inhale the
+            # dose" is a diagnosis out of a recording.
+            code = r.get("adherence_status_code")
+            if code and code != "inhalation_after_actuation":
                 codes.append({
                     "system": LOCAL_CODE_SYSTEM,
                     "code": LOCAL_CODES.ADHERENCE_DOSES_TAKEN,
-                    "display": f"Inhaler adherence: {status}"
+                    "display": f"Inhaler session: {code.replace('_', ' ')}"
                 })
 
         elif modality == "prognostication":
