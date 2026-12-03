@@ -26,7 +26,7 @@ installed on — no account, no API key, no network call at inference time.
 |---|---|---|
 | **Breath sounds** | 4-class lung-sound classifier (normal / crackle / wheeze / both) | **no** — trained on **SPRSound**, a corpus of **paediatric** respiratory recordings, with a split by patient (macro-F1 0.561 on the held-out patients). Its performance on **adults is unknown**, and the "both" class is not learnable at the 36 windows the corpus holds |
 | **Chest X-ray** | 14-pathology DenseNet121 + MobileNetV3 U-Net segmenter (lungs, heart, trachea) | **no** — trained on synthetic radiographs |
-| **Spirometry** | obstruction pattern and GOLD stage | **no** — trained on synthetic flow-volume curves |
+| **Spirometry** | obstruction pattern, and the GOLD stage of the measured FEV₁ against the GLI-2012 reference value | **no** — the pattern is trained on synthetic flow-volume curves. The **GOLD stage** is not the model's: it is the measured FEV₁ as a fraction of the reference value of the published equations, and without the age, the sex and the height of the patient there is **no stage** |
 | **Fusion** | cross-attention fusion of breath + X-ray + spirometry | **no** — the head was **never trained**: it carries the initial weights of its architecture, so it reports **no finding**. The graph runs so that the workstation path stays exercised, but no risk level, probability or contribution is shown, exported or written into a report |
 
 The five clinical workstations are the ones with a clinical validation
@@ -193,12 +193,15 @@ The model's estimate is only shown for the parameters that were actually
 measured — it estimates eleven of them, and the ones nobody measured are
 not estimates of anything the patient has.
 
-The **numbers are measured**; the obstruction pattern and the GOLD stage
-come from a model that was trained on synthetic traces and is **not
-clinically validated** — the app says so on the screen and in the
-exported record. The exported report follows the same rule: the PDF, the
-DICOM SR and the FHIR bundle carry the measured values, and the FHIR
-Observations never carry the estimate of the model.
+The **numbers are measured**; the obstruction pattern comes from a model that
+was trained on synthetic traces and is **not clinically validated** — the app
+says so on the screen and in the exported record. The **GOLD stage** is not
+the model's: it is the measured FEV₁ as a fraction of the reference value of
+the GLI-2012 equations, so it needs the age, the sex and the height of the
+patient, and without them there is **no stage** at all — the panel says why.
+The exported report follows the same rule: the PDF, the DICOM SR and the
+FHIR bundle carry the measured values, and the FHIR Observations never carry
+the estimate of the model.
 
 Beside the measured values the panel carries the **reference values** of the
 **GLI-2012 equations** (Quanjer et al., *Eur Respir J* 2012;40(6):1324-43) —
@@ -209,6 +212,26 @@ hold the age, the sex or the height the equations need, the panel says which
 of them is missing instead of printing a number it cannot justify. The
 citation travels with the block, so the table on the screen cannot be
 separated from the paper it came from.
+
+#### The change since the last measured visit
+
+When the same patient has a **second measured visit**, the panel reports the
+change of the FEV₁ with the rule of the **ERS/ATS technical standard of
+2022** (Stanojevic et al., *Eur Respir J* 2022;60:2101499): the **FEV1Q**
+index of Box 3 — the measured FEV₁ divided by the first percentile of the
+FEV₁ of adults with lung disease (0.5 L for men, 0.4 L for women) — and the
+change of the index and of the measurement.
+
+The standard publishes **no** number below which a change is significant: an
+absolute change of 100 mL or of 10 % "has historically been used", and the
+standard says that those limits came from population data in healthy people
+and do not generalise to an individual with a disease. The workstation
+therefore reports **how much** the FEV₁ changed and in which direction, and
+the verdict stays with the clinician. The first visit of a patient has **no**
+change — it is not a stable patient, it is a patient with no previous
+measurement. The comparison is only ever made between two **measured** visits
+of the **same** patient; without a patient in the record, there is no
+comparison and the panel says so.
 
 ### Sleep staging, and what the panel does not show
 

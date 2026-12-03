@@ -193,12 +193,18 @@ Every one of them is shown **with its unit** — FVC in litres, the flows in
 litres per second, and FEV₁/FVC as the **percentage** the ATS/ERS standard
 reports it as (a measured 0.67 is shown as *67 %*).
 
-The **obstruction pattern, the GOLD stage and the predicted values** come
-from the spirometry model — and that model was trained on *synthetic*
-pulmonary function traces. It is **not clinically validated**. The app
-says so on the screen and in the exported record, and the result carries
-a `clinical_note` that says the same thing. Read the measured values and
-the loop, and interpret them yourself.
+The **obstruction pattern and the predicted values** come from the
+spirometry model — and that model was trained on *synthetic* pulmonary
+function traces. It is **not clinically validated**. The app says so on the
+screen and in the exported record, and the result carries a `clinical_note`
+that says the same thing. Read the measured values and the loop, and
+interpret them yourself.
+
+The **GOLD stage** is not the model's. It is the **measured** FEV₁ as a
+fraction of the **reference value of the GLI-2012 equations**, so it needs
+the age, the sex and the height of the patient; without them there is **no
+stage**, and the answer says why instead of grading the patient on the
+prediction of a model trained on synthetic traces.
 
 The model's estimate is only shown for the parameters that were actually
 **measured**. The regression head estimates every parameter it knows —

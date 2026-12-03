@@ -11,8 +11,8 @@
 > line to the Change Log (§9). Commit message format:
 > `feat(scope): description [W1-03]`.
 
-**Version:** 1.45
-**Last updated:** 2026-12-02
+**Version:** 1.46
+**Last updated:** 2026-12-03
 **Owner:** solo (rajdeep)
 **Plan horizon:** 11 weeks (77 days)
 
@@ -168,11 +168,11 @@ do in it — a dropped row is not something that is still waiting.
 | **W10** Real corpus for the breath model + the two missing documents | days 61–64 | 7 | 7 | 0 | 0 | 🟢 |
 | **W11** Train/serve parity audit of every shipped model | days 65–67 | 11 | 11 | 0 | 0 | 🟢 |
 | **W12** The survival workstation: the numbers it could not measure | days 68–69 | 4 | 4 | 0 | 0 | 🟢 |
-| **W13** The honesty sweep: what the app says about a model it cannot trust | days 70–71 | 6 | 6 | 0 | 0 | 🟢 |
+| **W13** The honesty sweep: what the app says about a model it cannot trust | days 70–71 | 8 | 8 | 0 | 0 | 🟢 |
 | **W14** The gate must be able to run the tests that catch the worst bugs | days 72–73 | 4 | 4 | 0 | 0 | 🟢 |
 | **W15** The quantitative CT answers only what it can stand behind | days 74–75 | 5 | 5 | 0 | 0 | 🟢 |
 | **W16** The shipped app was not the app that was tested | days 76–77 | 4 | 4 | 0 | 0 | 🟢 |
-| **total** | | **220** | **213** | **4** | **3** | |
+| **total** | | **222** | **215** | **4** | **3** | |
 
 The three dropped rows are **written down, not quietly removed**: W2-02 (the
 encryption at rest — no cipher, and the reason why), W4-09 (a second,
@@ -188,54 +188,41 @@ hardware and accounts that cannot be created from a script.
 
 ### Current focus
 
-> **NOW: the gate could run fewer tests than it claimed, and the app that
-> was installed was not the app that was tested.** The corpora were 96 GB
-> on the development machine, so they were deleted and made reproducible
-> from `scripts/acquire_data.py` and the committed manifest — and the
-> tests that need them **skipped themselves**, which is exactly the
-> failure the plan already has a row about (W8-21): a gate that silently
-> skips is a gate that reports the state of the machine that wrote the
-> tests. The repository now ships the **real slices** the tests need — a
-> labelled slice of the emphysema corpus, two hours of one sleep
-> recording, the planning CT and the structure set of one patient, and a
-> real chest CT as a NIfTI — cut from the corpora by
-> `scripts/make_test_slices.py`, and the tests resolve the corpus first
-> and the slice second. The survival model's parity tests keep their
-> training checkpoint and cross-validation summary in
-> `python/training_runs/`, and a **mutation check** proves the new tests
-> catch both defects the last parity audit found. A test that needs the
-> full corpus now says so with a `corpus` marker, so the gate can **name**
-> what it skipped instead of counting a skip as a pass.
+> **NOW: a value nobody measured was printed as a zero, and the change over
+> time compared things that were not measurements.** Two rules of the
+> project, and both were broken in the places where they matter most. The
+> first is that a value nobody measured is **absent** and not a zero,
+> because a zero is a statement about a patient: *"0 findings"* says the
+> film is normal, *"0 % confidence"* says the model is sure it is wrong,
+> *"0 nodules"* writes a finding into the record of the patient, and
+> *"GOLD 4"* grades a patient on the prediction of a model trained on
+> synthetic traces. Nine places in the sidecar broke it and the three
+> exporters repeated it. The second is that a **change over time** is a
+> comparison of two measurements: the panel answered every patient with a
+> word — *"stable"*, *"declining"*, *"improving"* — from a threshold of
+> five per cent that no standard publishes, called the first visit of a
+> patient *"stable"*, let the **estimate of the model** stand in for the
+> previous visit, and compared two **different patients** because the
+> sidecar remembered one FEV₁ for the whole machine. The change now
+> follows the **ERS/ATS technical standard of 2022** (Stanojevic et al.,
+> *Eur Respir J* 2022;60:2101499): the **FEV1Q** index of Box 3, and the
+> standard publishes **no** number below which a change is significant, so
+> the workstation reports the change and its direction and leaves the
+> verdict to the clinician. The rule lives in one place
+> (`python/clinical/pft_change.py`), the citation travels with the answer,
+> and the comparison is only ever made between two **measured** visits of
+> the **same** patient.
 >
-> **And the installed app could not read a CT.** The GPU leg of the
-> air-gapped end-to-end test runs the sidecar in an environment built from
-> `requirements-sidecar*.txt` — the environment the installers build —
-> and it answered the quantitative CT with *"No module named 'nibabel'"*.
-> The package was in **no** requirements file at all: the development
-> machine had it because the training environment installs it, so every
-> test passed. NIfTI is the format the file dialog of the app offers for a
-> CT. It is installed by the sidecar now, named in the PyInstaller recipe
-> as well (the import sits inside a function, and a name that is missing
-> from the recipe is a failure in the clinic rather than at build time),
-> and a test reads the **imports the sidecar actually loads** out of the
-> modules it loads — a lazy import counts — and holds them against the
-> requirements of the sidecar and of the training pipeline. The CT
-> emphysema resize also fell back to torch when scikit-image was missing;
-> it now says which package is missing instead of looking for a training
-> package the sidecar does not carry.
->
-> **The typeface left the machine.** The welcome screen says that nothing
-> is sent anywhere, and `index.html` fetched Inter and JetBrains Mono from
-> `fonts.googleapis.com` — a request to a third party every time the app
-> started, and on an air-gapped machine a request that fails. The desktop
-> app never showed the font anyway: the content security policy of the
-> Tauri shell allows `'self'` and the loopback, so the packaged app drew
-> the system fallback while the development server drew Inter — two
-> different-looking apps. The font is carried by the app now, the developer
-> monospace is gone (the numbers line up because their figures are
-> tabular, not because they are monospaced), the licence travels with it, and six tests hold the asset
-> to the claim: no font CDN, the declared file is shipped, the policy does
-> not need one, and the type is not a text-editor font.
+> **Two smaller defects of the same kind went with them.** The DICOM SR
+> wrote the confidence as a fraction under the unit *"%"* — 0.87 % for a
+> model that was 87 % sure — and the document declared the default ISO
+> 8859-1, so pydicom replaced every em dash, every subscript and every
+> *"≥"* of the notes with a question mark; it declares UTF-8 now and the
+> confidence is scaled. And a **cohort median** was shown next to the name
+> of the measurement it stood in for: the survival model fills an age or a
+> stage the caller did not give with the median of the training cohort, so
+> the sidecar now names the values it filled in and the panel says
+> *"cohort median — not measured"* beside them.
 >
 > **Before this, every shipped model had been audited between its training
 > front end and its runtime front end, and four of them did not agree.** The method
@@ -585,7 +572,18 @@ hardware and accounts that cannot be created from a script.
 
 ### Immediate next actions
 
-1. **The breath model needs more evidence, not more training** (W10-01…W10-05).
+1. **The honesty sweep is not finished** (W13-01…W13-08). The rule of the
+   project — a value nobody measured is **absent** and not a zero, and
+   every clinical number is a published rule with its citation — has now
+   been applied to every modality, every panel, every history row and all
+   three exporters, and the change over time follows the ERS/ATS standard
+   of 2022 instead of a threshold nobody published. **What is left is the
+   sweep of the remaining text**: every sentence the app says about a
+   model has to name the condition under which the number exists, and the
+   copy in the interface, in the model cards and in the README is walked
+   again against that rule — the card of the spirometry model still said
+   that the GOLD stage came from the model, and it does not.
+2. **The breath model needs more evidence, not more training** (W10-01…W10-05).
    SPRSound is **not on PhysioNet** — it is on GitHub
    (`https://github.com/SJTU-YONGFU-RESEARCH-GRP/SPRSound`, CC BY 4.0), and
    the plan's premise that it was a PhysioNet corpus was wrong. The
@@ -600,14 +598,14 @@ hardware and accounts that cannot be created from a script.
    "both" class is not learnable at 36 windows. Either a corpus of adult
    recordings is found, or the model card keeps saying that its
    performance on adults is unknown.
-2. **The train/serve audit of every shipped model is done** (W11-01…W11-07).
+3. **The train/serve audit of every shipped model is done** (W11-01…W11-07).
    Nine models were audited: five were already in parity and were left
    alone, and four were not — the survival model, the CT emphysema chain,
    the chest X-ray resize and the fusion head. All four are fixed and
    measured. The method — run the training chain and the runtime chain over
    the same corpus and compare the answers — is now the way every model is
    checked, and the way every future model has to be checked.
-3. **The survival workstation was printing a risk it could not measure**
+4. **The survival workstation was printing a risk it could not measure**
    (W12-01…W12-04). It answered *every* patient with the same ensemble
    score — exactly **0.0000**, because the standard deviation of one
    number is zero — and with the same band, *"low"*, because no
@@ -625,7 +623,7 @@ hardware and accounts that cannot be created from a script.
    referred for radiotherapy, and the cross-validated concordance index
    of 0.610 ± 0.045 is the honest number — the published models on the
    same cohort reach about 0.63.
-4. **The fusion head has no training set to learn from** (W11-05). A fusion
+5. **The fusion head has no training set to learn from** (W11-05). A fusion
    head needs an **outcome**: a cohort of patients with several modalities
    *and* a labelled clinical outcome. No such public cohort is reachable
    from here, and training it on synthetic combinations — which is what the
@@ -634,7 +632,7 @@ hardware and accounts that cannot be created from a script.
    cohort is ever found, the head is trained and the contract it has to
    meet is already written down: the graph, the inputs it accepts and the
    honesty rules of the export.
-5. **W2-02 — encryption at rest** remains **dropped**, written down
+6. **W2-02 — encryption at rest** remains **dropped**, written down
    rather than hidden. The record store is a single SQLite file with a
    mode of `0600` and its directory `0700`. The `keyring` module is
    available on this machine, so the key *could* come from the OS
@@ -643,12 +641,12 @@ hardware and accounts that cannot be created from a script.
    SQLCipher would add a native dependency to the installer. **Open**: a
    clinic that has to satisfy a data-protection regime needs the cipher,
    and it needs the key to come from somewhere the session cannot reach.
-6. **W8-06/W8-09/W8-10/W8-11** — the code signing, the notarisation and
+7. **W8-06/W8-09/W8-10/W8-11** — the code signing, the notarisation and
    the smoke tests need a real Ubuntu / Windows / macOS machine. The
    scripts are written (`scripts/sign_and_notarize.sh`,
    `scripts/smoke_test.sh`); what is missing is the hardware to run
    them on, and they are marked **⛔ blocked** with that reason.
-7. **The gate must be able to run the tests that catch the worst bugs**
+8. **The gate must be able to run the tests that catch the worst bugs**
    (W14-01…W14-04). The corpora are deleted from the machine and
    reproducible; the repository ships the real slices the corpus tests
    need, the survival checkpoint and its cross-validation summary, a
@@ -657,7 +655,7 @@ hardware and accounts that cannot be created from a script.
    more code but a machine**: a run of the full suite **with** the corpus
    re-acquired is the one that exercises the cohort comparisons, and the
    slices keep the gate honest on a fresh clone in the meantime.
-8. **The installed app is not the development environment** (W16-01…W16-04).
+9. **The installed app is not the development environment** (W16-01…W16-04).
    The GPU leg of the air-gapped test — the only leg built from the
    sidecar requirements — found that `nibabel` was in no requirements
    file, so the installed app could not read a NIfTI CT. The guard now
@@ -672,8 +670,8 @@ hardware and accounts that cannot be created from a script.
 
 | Check | Command | Result |
 |---|---|---|
-| Python test suite | `cd python && python3 -m pytest -q` | ✅ **458 passed** (legacy ONNX parity, torch-free sidecar, breath/inhaler audio front ends, **the breath model that was answering with a flat distribution**, the live breath panel's real inference and its no-finding floor, checkpoint pruning, classical CV, report export, FHIR, spirometry device, the device check and the capture of a **pseudo terminal** that plays the part of a USB spirometer, the **contract between the app and the sidecar**, the **care plan of the clinician**, the **visit note of the clinician**, **the 19 published clinical scores**, **the score endpoints that recompute instead of trusting**, **the GLI-2012 reference values**, **the record that cannot be overwritten across patients**, **the longitudinal PDF / CSV / ZIP of a patient**, **the train/serve parity of the survival model** — the transform that compressed the rows instead of the columns, the scaling parameters that were 0 and 1, and the shipped path that now reproduces the concordance index of the checkpoint, **and the corpus-free parity file** that runs the shipped graph and the committed training checkpoint over the same rows, **the train/serve parity of the image front ends** — the CT chain that now lives in one place and the X-ray resize that now uses the training operator on the training dtype, **the fusion head that reports no finding**, **the inhaler technique that reports no absolute flow without a calibration**, **the WAV reader that reads a 32-bit float recording** — the file the app itself ships, **the spirometry file that holds several patients** and the honest message it gets, **the cardiothoracic ratio that cannot be measured**, **the survival model that refuses to score a tumour of zero** — the stage the parser could not read, the imputation that was a zero, the cohort the patient is placed against and the real patient of the cohort, **the chest X-ray finding that says where it came from**, **the note of every modality that reaches the three reports**, **the record of a patient that carries the note of the finding**, **the CT envelope built in the axial plane, the speckle that is not a lung, the lung cut off by the scan edge and the NumPy volume without a voxel size**, **the real slices the corpora were deleted from** — one labelled CT slice, two hours of one recording, the planning CT and the structure set of one patient and a real chest CT, **every package the sidecar imports installed by its own requirements**, **the report of a session written into the record of the patient**, and **the version the health answer reports** included) |
-| Frontend unit tests | `npm run test:frontend` | ✅ **157 passed** — the survival-probability scaling, the missing-value em dash and the class-probability scaling, the unit and the percentage of every pulmonary function value, the estimates that are hidden because they were never measured, the one-line summary of the history, the record of the machine (the measured values become observations, the estimate never does, an unmeasured parameter is absent and not a zero, **a plan makes the record non-empty, and so does a kept score**), the **hypnogram** of a night, the spirometry flow analysis, the session summary, the live coaching, the **balloon** of the session, the **contract with the sidecar**, the acquisition layer, the **form of a clinical score** (its defaults, the numbers it sends, the optional field that stays absent and the required field it names), the **GLI-2012 reference values** (the measured, the predicted, the percentage predicted, the z-score and the limits of normal, and the reason when the demographics are missing), the **fusion head that reports no finding** (the summary line, the badge that is never green, the history row that never prints a risk, and **the inputs of the head** — a CT scan is not one of them and is not counted as one), the **survival model that cannot answer** (an answer without a risk score is not an answer, the reason is shown, the headline is *not available*, the band of an answer that was never computed is empty, and the history row never prints a risk band), the **breath caveat** (the corpus was paediatric, the performance on adults is unknown, the finding is not a clinical one, the sentence travels with the answer of the model and the note of the sidecar wins over the fallback), and the **voxel size** (it travels when it is stated, it does not travel when it is half stated or not a number, and it goes to the three CT modalities and no others) |
+| Python test suite | `cd python && python3 -m pytest -q` | ✅ **486 passed** (legacy ONNX parity, torch-free sidecar, breath/inhaler audio front ends, **the breath model that was answering with a flat distribution**, the live breath panel's real inference and its no-finding floor, checkpoint pruning, classical CV, report export, FHIR, spirometry device, the device check and the capture of a **pseudo terminal** that plays the part of a USB spirometer, the **contract between the app and the sidecar**, the **care plan of the clinician**, the **visit note of the clinician**, **the 19 published clinical scores**, **the score endpoints that recompute instead of trusting**, **the GLI-2012 reference values**, **the record that cannot be overwritten across patients**, **the longitudinal PDF / CSV / ZIP of a patient**, **the train/serve parity of the survival model** — the transform that compressed the rows instead of the columns, the scaling parameters that were 0 and 1, and the shipped path that now reproduces the concordance index of the checkpoint, **and the corpus-free parity file** that runs the shipped graph and the committed training checkpoint over the same rows, **the train/serve parity of the image front ends** — the CT chain that now lives in one place and the X-ray resize that now uses the training operator on the training dtype, **the fusion head that reports no finding**, **the inhaler technique that reports no absolute flow without a calibration**, **the WAV reader that reads a 32-bit float recording** — the file the app itself ships, **the spirometry file that holds several patients** and the honest message it gets, **the cardiothoracic ratio that cannot be measured**, **the survival model that refuses to score a tumour of zero** — the stage the parser could not read, the imputation that was a zero, the cohort the patient is placed against and the real patient of the cohort, **the chest X-ray finding that says where it came from**, **the note of every modality that reaches the three reports**, **the record of a patient that carries the note of the finding**, **the CT envelope built in the axial plane, the speckle that is not a lung, the lung cut off by the scan edge and the NumPy volume without a voxel size**, **the real slices the corpora were deleted from** — one labelled CT slice, two hours of one recording, the planning CT and the structure set of one patient and a real chest CT, **every package the sidecar imports installed by its own requirements**, **the report of a session written into the record of the patient**, the **version the health answer reports**, and **the value that was never measured is absent, not zero** — the confidence that was never computed, the findings that were never counted, the lung volume of a cut scan, the ratio that the reports call measured, the GOLD stage without the reference values, the sleep share of a recording that was never made, **the FEV1Q change of the ERS/ATS standard of 2022**, and the cohort median that is labelled as one included) |
+| Frontend unit tests | `npm run test:frontend` | ✅ **168 passed** — the survival-probability scaling, the missing-value em dash and the class-probability scaling, the unit and the percentage of every pulmonary function value, the estimates that are hidden because they were never measured, the one-line summary of the history, the record of the machine (the measured values become observations, the estimate never does, an unmeasured parameter is absent and not a zero, **a plan makes the record non-empty, and so does a kept score**), the **hypnogram** of a night, the spirometry flow analysis, the session summary, the live coaching, the **balloon** of the session, the **contract with the sidecar**, the acquisition layer, the **form of a clinical score** (its defaults, the numbers it sends, the optional field that stays absent and the required field it names), the **GLI-2012 reference values** (the measured, the predicted, the percentage predicted, the z-score and the limits of normal, and the reason when the demographics are missing), the **fusion head that reports no finding** (the summary line, the badge that is never green, the history row that never prints a risk, and **the inputs of the head** — a CT scan is not one of them and is not counted as one), the **survival model that cannot answer** (an answer without a risk score is not an answer, the reason is shown, the headline is *not available*, the band of an answer that was never computed is empty, and the history row never prints a risk band), the **breath caveat** (the corpus was paediatric, the performance on adults is unknown, the finding is not a clinical one, the sentence travels with the answer of the model and the note of the sidecar wins over the fallback), the **voxel size** (it travels when it is stated, it does not travel when it is half stated or not a number, and it goes to the three CT modalities and no others), the **change since the last measured visit** (the FEV1Q of the ERS/ATS standard of 2022, the direction, the litre, the per cent, and the first visit that has no change at all), and the **cohort median that is not a measurement of the patient** included |
 | **The app carries the assets it needs** | `node --test src/lib/offlineAssets.test.ts` | ✅ **6 passed** — no font is fetched from a CDN, the declared font file is shipped (and is a font), the desktop content security policy allows the app's own assets, and the type is not a developer monospace: the panels keep their columns with tabular figures. The **licence of the typeface** is shipped with it, because the SIL Open Font License allows the font to travel inside an application only if the licence travels with it |
 | **The sidecar installs the packages it imports** | `pytest python/tests/test_sidecar_requirements.py` | ✅ **4 passed** — the sidecar is started in a fresh interpreter and the imports of every project module it loads are read out with `ast` (a lazy import counts), then held against `requirements-sidecar*.txt` and `requirements-train.txt`; the NIfTI reader is installed and in the PyInstaller recipe; and the sidecar's requirements still carry no torch |
 | **The patient record store** | `pytest python/tests/test_patient_records.py` | ✅ 11 passed — the file survives a restart, the migrations are applied once, a partial update never erases a field that was not sent, a study never belongs to nobody, the **measured flag** survives the round trip, the measurements come back in the order they were made, deleting a patient takes the record with it and still leaves the audit row, the file belongs to the user alone (`0600`), and the endpoints are exercised through the real ASGI app |
@@ -1039,6 +1037,8 @@ A pulmonologist spends a large part of a consultation computing a score that is 
 | W13-04 | The note of a modality reached the **panel** and not the **report** | ✅ done | *(this commit)* | 2026-12-02 | every modality writes a note that says what its numbers are and what they are **not** — and the note stopped at the screen. The PDF printed it for the spirometry and for nothing else, so a report left the hospital with a cardiothoracic ratio, a lung volume, a sleep efficiency and a dose count and **no sentence** about the models that produced them; the DICOM SR printed it for the spirometry only; the FHIR conclusion carried it for none of the clinical modalities. The note now travels with the modality: the PDF prints it once at the end of every section, the DICOM SR carries it as its own concept, and the conclusion of the FHIR bundle carries it — **one place each, for every modality**, so a new modality cannot be added without its note. The breath model got a note too, because the PDF and the bundle printed a class of sound with no word about the fact that the classifier was trained on children. **24 tests** |
 | W13-05 | The record of a patient **made a claim about the models that was false** | ✅ done | *(this commit)* | 2026-12-02 | the longitudinal PDF — the document that leaves the building with the history of a patient — ended with the sentence *"The value came from a model trained on public data."* That sentence was **true of three models and false of four**: the chest X-ray models and the spirometry pattern head were trained on **synthetic** data generated in-house, the breath classifier was trained on a corpus of **children**, and the fusion head was **never trained**. It also printed the finding of every examination with no sentence about where the finding came from, so a *Cardiomegaly* from a synthetic radiograph sat in the record of a patient as a fact about them. The claim now names every model: public cohorts of measured patients for the CT, the sleep and the inhaler models; **synthetic** data for the chest X-ray and the spirometry pattern; **paediatric** recordings for the breath; and **never trained** for the fusion head. The finding of every examination carries the note of its modality, under the finding, in the table itself. **1 test** |
 | W13-06 | The **capability card** of the app promised what the modalities do not do | ✅ done | *(this commit)* | 2026-12-02 | the Models view is the place where a reader looks to see what the app can do, and six of the ten plugins described themselves there with a promise they do not keep: the fusion head was *"cross-attention fusion of breath sounds, chest X-ray, spirometry, and clinical data for **unified risk assessment**"* — it reads three modalities, no clinical data, and reports **no finding** because it was never trained; the chest X-ray promised a cardiothoracic ratio that is only measured when both lungs were segmented; the spirometry promised a pattern and a GOLD stage without saying that the pattern comes from a model trained on synthetic traces; the quantitative CT promised a lung volume that a partial scan does not have; the inhaler promised a peak flow that only a calibrated recording can give; and the survival model promised an estimate without saying that it refuses when the gross tumour volume was never measured. Every description now names the condition under which the number exists. The same view was **broken in the browser preview** (it called the Tauri bridge and nothing else, so it said *"health check failed"*), called every AMD machine a CPU, and offered a GPU button on a machine that has no GPU. **458 Python tests**, 157 frontend tests |
+| W13-07 | **A value nobody measured was printed as a zero** | ✅ done | b46e6bf f4ea525 b0788a7 | 2026-12-03 | the rule of the project is that a value nobody measured is **absent** and not a zero, because a zero is a statement about a patient — and the sidecar broke it in nine places. The confidence of a model that computed none was printed as **0 %** (the breath classifier, the emphysema pattern and the fusion head, which was never trained at all and has no confidence to give); the number of nodules was printed as **0** when the rule could not count them, and the FHIR bundle wrote *"0 nodule(s)"* into the record of the patient; the lung volume of a scan that cuts the lung was printed as *"N/A ml"*; the share of a sleep stage that was not computed was printed as **0 %**; the FEV₁/FVC that the reports call *"measured"* was the **estimate of the model** whenever the record held no ratio; and the **GOLD stage** was built on the prediction of a model trained on synthetic traces when the reference values of the GLI-2012 equations were missing — the code said in its own comment that the reference value is the one that stages, and did the opposite. Every one of them is **absent** now, in the answer, in the panel, in the history row, in the PDF, in the DICOM SR and in the FHIR bundle: a list of chest X-ray findings that was not computed is *"findings not measured"* and not *"no positive findings"*, and a confidence that was not computed is *"not computed"*. Two more defects went with it. The **DICOM SR** wrote the confidence as a fraction under the unit *"%"* — 0.87 % for a model that was 87 % sure — and the document declared the default ISO 8859-1, so pydicom replaced every em dash, every subscript and every *"≥"* of the notes with a question mark; the document declares UTF-8 now and the confidence is scaled. And a **cohort median** was shown next to the name of the measurement it stood in for: the survival model fills an age or a stage the caller did not give with the median of the training cohort, and the panel said *"median if missing"* for the age and nothing for the stage — a stage of *"3"* that nobody stated is not the stage of the patient, so the sidecar now names the values it filled in and the panel says *"cohort median — not measured"* beside them. **484 Python tests**, 167 frontend tests | b46e6bf |
+| W13-08 | The **change over time** compared things that were not measurements | ✅ done | b46e6bf b0788a7 | 2026-12-03 | the spirometry panel answered every patient with a word — *"stable"*, *"declining"*, *"improving"* — from a threshold of **five per cent** that no standard publishes. The first visit of a patient was *"stable"*: a patient with no previous measurement is not a stable patient, it is a patient with no previous measurement. A missing FEV₁ left a **zero** behind and made the next visit look like an improvement. The **estimate of the model** stood in for the previous visit, so the change was a comparison of two numbers that neither a device nor a clinician had measured. And two **different patients** were compared, because the sidecar remembered one FEV₁ for the whole machine. The change now follows the **ERS/ATS technical standard of 2022** (Stanojevic et al., *Eur Respir J* 2022;60:2101499): the **FEV1Q** index of Box 3 — the measured FEV₁ divided by the first percentile of the FEV₁ of adults with lung disease, 0.5 L for men and 0.4 L for women — and the standard has **no** number below which a change is significant, so the workstation reports the change and its direction and leaves the verdict to the clinician. It compares two **measured** visits of the **same** patient; without a patient in the record there is no comparison. The rule lives in one place (`python/clinical/pft_change.py`), the citation travels with the answer, and the panel shows the change in litre, in per cent and in the index. The record of the test now carries **its own demographics**, so the live session — which measures the test in the app — gets the GLI-2012 reference values it was missing, and a demographic that is not there no longer erases one that is. **9 tests** in `python/tests/test_pft_change.py`, **9** in `python/tests/test_spirometry_honesty.py` and **8** in `src/lib/spirometry/change.test.ts` |
 
 ### W14 — The gate must be able to run the tests that catch the worst bugs
 
@@ -1320,3 +1320,4 @@ epoch sequence is not contiguous.
 | 2026-12-02 | Plan v1.43 — **the health answer did not say which version was running.** The air-gapped test printed *"the sidecar is up (device: cpu, version: None)"*: `/health` reported the device, the providers, the plugins and the VRAM, and not the version of the sidecar that answered — so a support call could not start with *"which build is this?"*, and the release could not be checked against the health of the machine. The answer carries `version` now (the version of the application object, so there is one number and not a second copy of it), and a test reads it back. **458 Python tests**, 157 frontend tests | *(this commit)* |
 | 2026-12-02 | Plan v1.44 — **the Models view called every AMD machine a CPU.** The runtime card asked only whether CUDA was available, so a workstation running the ROCm provider said *"Device: cpu"* and *"CUDA: not available (cpu mode)"* while the GPU was the device that answered — and the same card could not show the version that the health answer now carries. The card shows the device the sidecar actually selected, CUDA and ROCm separately, the VRAM whenever it is known, and the version. The copy under it also said the weights live in `python/plugins`; the plugin code lives there and the shipped weights live in `python/models`. **458 Python tests**, 157 frontend tests | *(this commit)* |
 | 2026-12-02 | Plan v1.45 — **W13-06: the card of the app promised what the modalities do not do.** The Models view is where a reader goes to see what the app can do, and six of the ten plugins described themselves there with a promise they do not keep: the fusion head was *"cross-attention fusion of breath sounds, chest X-ray, spirometry, and clinical data for unified risk assessment"* — it reads three modalities, no clinical data, and reports **no finding** because it was never trained; the chest X-ray promised a cardiothoracic ratio that is only measured when both lungs were segmented; the spirometry promised a pattern and a GOLD stage without saying that the pattern comes from a model trained on synthetic traces; the quantitative CT promised a lung volume a partial scan does not have; the inhaler promised a peak flow only a calibrated recording can give; and the survival model promised an estimate without saying that it refuses when the gross tumour volume was never measured. Every description now names the condition under which the number exists. **And the view itself was broken in the browser preview** — it called the Tauri bridge and nothing else, so it answered *"health check failed"* while the sidecar was running right there; it called every AMD machine a CPU; and it offered a GPU button on a machine with no GPU. **458 Python tests**, 157 frontend tests | *(this commit)* |
+| 2026-12-03 | Plan v1.46 — **W13-07 and W13-08: a value nobody measured was printed as a zero, and the change over time compared things that were not measurements.** Two rules of the project, both broken in the places where they matter most. **The first is that a value nobody measured is absent and not a zero**, because a zero is a statement about a patient — *"0 findings"* says the film is normal, *"0 % confidence"* says the model is sure it is wrong, *"0 nodules"* writes a finding into the record of the patient, and *"GOLD 4"* grades a patient on the prediction of a model trained on synthetic traces. Nine places in the sidecar broke it and the three exporters repeated it: the confidence of a model that computed none, the number of nodules, the lung volume of a scan that cuts the lung, the share of a sleep stage that was not computed, the FEV₁/FVC that the reports call *"measured"* while it is the estimate of the model, the GOLD stage without the reference values, the findings of a chest X-ray that were never counted, the cardiothoracic ratio that cannot be measured, and the cohort median that stood in for an age or a stage nobody stated — the last one now travels **named**, so the panel can say *"cohort median — not measured"* beside the number. Every one of them is absent now, in the answer, in the panel, in the history row, in the PDF, in the DICOM SR and in the FHIR bundle. **Two defects of the same kind went with them**: the DICOM SR wrote the confidence as a fraction under the unit *"%"* — 0.87 % for a model that was 87 % sure — and the document declared the default ISO 8859-1, so pydicom replaced every em dash, every subscript and every *"≥"* of the notes with a question mark; it declares UTF-8 now and the confidence is scaled. **The second rule is that a change over time is a comparison of two measurements**, and the panel answered every patient with a word — *"stable"*, *"declining"*, *"improving"* — from a threshold of **five per cent** that no standard publishes: the first visit of a patient was *"stable"*, a missing FEV₁ left a zero behind and made the next visit look like an improvement, the **estimate of the model** stood in for the previous visit, and two **different patients** were compared because the sidecar remembered one FEV₁ for the whole machine. The change now follows the **ERS/ATS technical standard of 2022** (Stanojevic et al., *Eur Respir J* 2022;60:2101499): the **FEV1Q** index of Box 3 — the measured FEV₁ divided by the first percentile of the FEV₁ of adults with lung disease, 0.5 L for men and 0.4 L for women. The standard publishes **no** number below which a change is significant, so the workstation reports the change and its direction and leaves the verdict to the clinician; it compares two **measured** visits of the **same** patient, and without a patient in the record there is no comparison. The rule lives in one place (`python/clinical/pft_change.py`), the citation travels with the answer, and the panel shows the change in litre, in per cent and in the index. The record of the test now carries **its own demographics**, so the live session gets the GLI-2012 reference values it was missing, and a demographic that is not there no longer erases one that is. **486 Python tests**, 168 frontend tests | b46e6bf f4ea525 b0788a7 |

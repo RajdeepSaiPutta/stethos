@@ -2,7 +2,7 @@
 
 Every model Stethos ships, with the data it was trained on, the licence of that data and the measured performance. The cards of the ONNX models are generated from their metadata sidecar by `scripts/generate_model_cards.py` — they cannot drift away from the shipped weights.
 
-_Generated on 2026-12-02 from `python/models/`._
+_Generated on 2026-12-03 from `python/models/`._
 
 > **None of these models is a medical device.**
 >
@@ -27,7 +27,7 @@ _Generated on 2026-12-02 from `python/models/`._
 | `fusion_v1` | One risk level from breath, chest X-ray, spirometry and clinical features - never produced, because the head was never trained | none - the fusion head was never trained, so it has no training set at all | **no** — The fusion head was never trained. There is no cohort of measured patients behind this model, so it carries no clinical validation at all. |
 | `prognostication_v1` | Risk stratification of non-small-cell lung cancer patients from the planning CT, the radiotherapy gross tumour volume and the clinical table | TCIA NSCLC-Radiomics (Lung1) | yes (TCIA NSCLC-Radiomics (Lung1), 5-fold cross-validation over 422 patients) |
 | `sleep_staging_v1` | AASM five-stage sleep staging from a 30 s PSG epoch | Sleep-EDF Expanded (Sleep Cassette), PhysioNet | yes (Sleep-EDF Expanded (Sleep Cassette), subject-wise split) |
-| `spirometry_v1` | Obstruction pattern and GOLD stage from a pulmonary function test | synthetic PFT traces (50 000 generated curves) | **no** (synthetic training data) — Trained on synthetic data generated in-house. There is no cohort of measured patients behind this model, so it carries no clinical validation at all. |
+| `spirometry_v1` | Obstruction pattern and predicted pulmonary function values from a pulmonary function test | synthetic PFT traces (50 000 generated curves) | **no** (synthetic training data) — Trained on synthetic data generated in-house. There is no cohort of measured patients behind this model, so it carries no clinical validation at all. |
 
 ## `adherence_technique_v1`
 
@@ -427,7 +427,7 @@ _Generated on 2026-12-02 from `python/models/`._
 
 ## `spirometry_v1`
 
-**Task.** Obstruction pattern and GOLD stage from a pulmonary function test
+**Task.** Obstruction pattern and predicted pulmonary function values from a pulmonary function test
 
 **File.** `python/models/spirometry_v1.onnx`
 
@@ -457,6 +457,6 @@ _Generated on 2026-12-02 from `python/models/`._
 - Trained on **synthetic** data that was generated in-house, not on measured patient data. The labels are the ones the generator drew, not the findings of a clinician.
 - No clinical validation. The numbers in the training report are the performance on the synthetic validation set and say nothing about a real patient.
 - The obstruction pattern - normal, obstructive, restrictive, mixed - comes from this model, and it was trained on synthetic traces: the labels are the ones the generator drew, not the findings of a clinician.
-- The GOLD stage is derived from the **measured** FEV1 against the **GLI-2012 reference value** when the record holds the age, the sex and the height of the patient. Without those the model's own prediction is the best that is at hand, and the result says so.
+- The GOLD stage is **not** this model's: it is the **measured** FEV1 against the **GLI-2012 reference value**, and it needs the age, the sex and the height of the patient. Without those there is **no stage** - the answer says so, and the prediction of this model is never used in its place.
 - Use it to exercise the workstation; do not report its findings.
 
