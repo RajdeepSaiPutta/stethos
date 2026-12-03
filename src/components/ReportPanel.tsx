@@ -17,6 +17,7 @@ import {
 } from '../lib/patientExport'
 import { fusionAvailable } from '../lib/fusion'
 import { prognosticationAvailable, prognosticationPercentileLabel } from '../lib/prognostication'
+import { adherenceSummary } from '../lib/adherence'
 
 type ExportFormat = 'pdf' | 'fhir' | 'dicom-sr' | 'json'
 
@@ -181,13 +182,29 @@ export function ReportPanel({ patientContext, modalityResults, fusionResult, onE
   const spiro = modalityResults.spirometry?.results
   const fusion = fusionResult?.fused_results
 
+  /**
+   * A number with its unit, or the words that say it was not measured.
+   *
+   * "LAV —%" is an em dash with a unit after it: it reads like a
+   * measurement that failed to print.  "LAV not reported" says what
+   * happened.
+   */
+  const measured = (
+    value: number | null | undefined,
+    digits: number,
+    unit: string,
+  ): string =>
+    typeof value === 'number' && isFinite(value)
+      ? `${value.toFixed(digits)}${unit}`
+      : 'not reported'
+
   // one line per modality — the summary the report shows next to the name
   const FINDING_LINE: Record<string, string> = {
     breath: (() => {
       // The confidence of the breath classifier is the probability of the
       // class it chose - a fraction, and not a percentage.
       const probability = breath?.probabilities?.[breath?.prediction]
-      return `Prediction: ${breath?.prediction ?? '—'}${typeof probability === 'number' ? ` · ${Math.round(probability * 100)}% confidence` : ''}`
+      return `Prediction: ${breath?.prediction ?? '—'}${typeof probability === 'number' ? ` · ${Math.round(probability * 100)}% confidence` : ''} · trained on a paediatric corpus, not clinically validated`
     })(),
     cxr: (() => {
       // A list of findings that was not computed is not an empty list:
@@ -200,23 +217,39 @@ export function ReportPanel({ patientContext, modalityResults, fusionResult, onE
         : 'not measured'
       return `Findings: ${text} · synthetic model, not a clinical finding`
     })(),
-    spirometry: `Pattern: ${spiro?.pattern ?? '—'}${spiro?.gold_stage ? ` · ${spiro.gold_stage}` : ''}`,
-    ct_emphysema: `Pattern: ${modalityResults.ct_emphysema?.results?.pattern ?? '—'}${modalityResults.ct_emphysema?.results?.severity_label ? ` · ${modalityResults.ct_emphysema.results.severity_label}` : ''}`,
+    spirometry: (() => {
+      // Two different numbers: the pattern comes from a network trained
+      // on synthetic traces, and the GOLD stage is the measured FEV₁
+      // against the GLI-2012 reference value.  One line that says only
+      // "Obstructive · GOLD 2" reads as if the model had produced both.
+      const pattern = spiro?.pattern ?? '—'
+      const stage = spiro?.gold_stage
+      return `Pattern: ${pattern} (synthetic model)${stage ? ` · GOLD stage ${stage} (measured FEV₁ vs GLI-2012)` : ''}`
+    })(),
+    ct_emphysema: `Pattern: ${modalityResults.ct_emphysema?.results?.pattern ?? '—'}${modalityResults.ct_emphysema?.results?.severity_label ? ` · ${modalityResults.ct_emphysema.results.severity_label}` : ''} · of the slice, not of the whole lung`,
     ct_quant: (() => {
       const r = modalityResults.ct_quant?.results
-      if (!r) return 'Lung volume: — · LAV —% · GG —% · mean — HU'
+      if (!r) return 'Lung volume: not reported · LAV not reported · GG not reported · mean not reported'
       // The lung volume is absent when the scan cuts the lung: the line
       // says so instead of printing an em dash with a unit after it.
       const volume =
         r.lung_volume_ml != null
           ? `Lung volume: ${r.lung_volume_ml.toFixed(0)} ml`
           : 'Lung volume: not reported (the scan cuts the lung)'
-      return `${volume} · LAV ${r.lav_percent?.toFixed(1) ?? '—'}% · GG ${r.gg_percent?.toFixed(1) ?? '—'}% · mean ${r.mean_hu?.toFixed(0) ?? '—'} HU`
+      return `${volume} · LAV ${measured(r.lav_percent, 1, '%')} · GG ${measured(r.gg_percent, 1, '%')} · mean ${measured(r.mean_hu, 0, ' HU')}`
     })(),
     sleep_staging: modalityResults.sleep_staging?.results?.stage
-      ? `Stage: ${modalityResults.sleep_staging.results.stage_label ?? modalityResults.sleep_staging.results.stage}`
-      : `Sleep efficiency: ${modalityResults.sleep_staging?.results?.summary?.sleep_efficiency_percent?.toFixed(1) ?? '—'}% · ${modalityResults.sleep_staging?.results?.summary?.total_sleep_time_minutes?.toFixed(0) ?? '—'} min asleep`,
-    adherence: `Doses: ${modalityResults.adherence?.results?.doses_taken ?? '—'}/${modalityResults.adherence?.results?.doses_detected ?? '—'} taken · ${modalityResults.adherence?.results?.adherence_status ?? '—'}${modalityResults.adherence?.results?.mean_peak_flow_lpm != null ? ` · ${modalityResults.adherence.results.mean_peak_flow_lpm.toFixed(0)} L/min` : ''}`,
+      ? `Stage: ${modalityResults.sleep_staging.results.stage_label ?? modalityResults.sleep_staging.results.stage} · no AHI: the model has no respiratory events`
+      : `Sleep efficiency: ${measured(modalityResults.sleep_staging?.results?.summary?.sleep_efficiency_percent, 1, '%')} · ${measured(modalityResults.sleep_staging?.results?.summary?.total_sleep_time_minutes, 0, ' min')} asleep`,
+    adherence: (() => {
+      const r = modalityResults.adherence?.results
+      if (!r) return 'Session: not measured'
+      // The session in the compact form, and the count of the sounds the
+      // model heard.  "Doses taken" would claim that the drug was
+      // inhaled; the recording carries the sounds and nothing else.
+      const flow = r.mean_peak_flow_lpm != null ? ` · ${r.mean_peak_flow_lpm.toFixed(0)} L/min` : ''
+      return `Session: ${adherenceSummary(r)}${flow}`
+    })(),
     prognostication: (() => {
       const r = modalityResults.prognostication?.results
       if (!r) return 'Risk: —'
@@ -224,7 +257,7 @@ export function ReportPanel({ patientContext, modalityResults, fusionResult, onE
       // risk number.
       if (!prognosticationAvailable(r)) return 'Risk: not available — the model could not answer'
       const percentile = prognosticationPercentileLabel(r)
-      return `Risk: ${r.risk_band ?? '—'}${percentile ? ` · ${percentile}` : ''}${r.survival_probability?.['1_year'] != null ? ` · 1-year survival ${Math.round(r.survival_probability['1_year'] * 100)}%` : ''}`
+      return `Risk: ${r.risk_band ?? '—'}${percentile ? ` · ${percentile}` : ''}${r.survival_probability?.['1_year'] != null ? ` · 1-year survival ${Math.round(r.survival_probability['1_year'] * 100)}% (model estimate for the cohort)` : ''}`
     })(),
     classical_cv: (() => {
       const r = modalityResults.classical_cv?.results
@@ -237,12 +270,12 @@ export function ReportPanel({ patientContext, modalityResults, fusionResult, onE
           r.nodule_count != null
             ? `${r.nodule_count} nodule${r.nodule_count === 1 ? '' : 's'}`
             : 'nodule count not measured'
-        return `Measurement: ${count}${largest != null ? ` · largest ${largest} mm` : ''}`
+        return `Measurement: ${count}${largest != null ? ` · largest ${largest} mm` : ''} · rule-based, no model`
       }
       if (r.analysis === 'airway') {
-        return `Measurement: Pi10 ${r.pi10?.toFixed(2) ?? '—'} mm · wall thickness ${r.wall_thickness_mm?.toFixed(2) ?? '—'} mm`
+        return `Measurement: Pi10 ${measured(r.pi10, 2, ' mm')} · wall thickness ${measured(r.wall_thickness_mm, 2, ' mm')} · rule-based, no model`
       }
-      return `Measurement: RV/LV ${r.rv_lv_ratio?.toFixed(2) ?? '—'}${r.rv_overloaded ? ' · right ventricle overloaded' : ''}`
+      return `Measurement: RV/LV ${measured(r.rv_lv_ratio, 2, '')}${r.rv_overloaded ? ' · right ventricle overloaded' : ''} · rule-based, no model`
     })(),
   }
 
@@ -286,6 +319,17 @@ export function ReportPanel({ patientContext, modalityResults, fusionResult, onE
                     {FINDING_LINE[mod] ?? '—'}
                     {r.inference_time_ms ? ` · ${r.inference_time_ms.toFixed(0)} ms` : ''}
                   </p>
+                  {/* The note of the modality travels with the number.
+                      It is where the condition lives — the corpus the
+                      model was trained on, the rule that produced the
+                      value, what the value is not — and a report that
+                      carried the number without it would turn a model
+                      output into a statement about the patient. */}
+                  {typeof r.results?.clinical_note === 'string' && r.results.clinical_note.trim() && (
+                    <p className="text-[10.5px] text-[var(--text-faint)] mt-1 leading-relaxed break-words">
+                      {r.results.clinical_note}
+                    </p>
+                  )}
                 </div>
               </div>
             ))}

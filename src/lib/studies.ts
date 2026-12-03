@@ -4,6 +4,7 @@
 
 import { fusionSummary } from './fusion.ts'
 import { prognosticationSummary } from './prognostication.ts'
+import { adherenceSummary } from './adherence.ts'
 
 export type StudyModality =
   | 'breath'
@@ -87,9 +88,12 @@ export function summarizeResult(modality: string, result: any): string {
       // reads as a session in which nothing happened.
       const doses =
         r.doses_taken != null || r.doses_detected != null
-          ? ` · ${r.doses_taken ?? '—'}/${r.doses_detected ?? '—'} doses`
+          ? ` · ${r.doses_taken ?? '—'}/${r.doses_detected ?? '—'} actuations`
           : ''
-      return `${r.adherence_status ?? '—'}${doses}${r.mean_peak_flow_lpm != null ? ` · ${r.mean_peak_flow_lpm.toFixed(0)} L/min` : ''}`
+      // The timeline says what the recording carried: the sounds the
+      // model heard, not what the patient did.  "Doses taken" would
+      // claim that the drug was inhaled.
+      return `${adherenceSummary(r)}${doses}${r.mean_peak_flow_lpm != null ? ` · ${r.mean_peak_flow_lpm.toFixed(0)} L/min` : ''}`
     }
     case 'prognostication':
       // The model could not answer: the timeline says so instead of

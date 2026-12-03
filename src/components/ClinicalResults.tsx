@@ -24,6 +24,11 @@ import {
 } from '../lib/prognostication'
 import { stageColor } from '../lib/sleep/hypnogram'
 import { SleepHypnogram } from './SleepHypnogram'
+import {
+  ADHERENCE_CAVEAT,
+  ADHERENCE_RULE,
+  adherenceStatus,
+} from '../lib/adherence'
 
 /** The measurement grid.
  *
@@ -349,7 +354,7 @@ export function AdherenceResult({ result }: { result: ModalityResult }) {
   return (
     <div className="space-y-4 animate-fade-in">
       <Header
-        headline={r.adherence_status ?? '—'}
+        headline={adherenceStatus(r)}
         badges={
           typeof r.technique_score === 'number' ? (
             <span className="badge badge-info">technique {r.technique_score.toFixed(0)}/100</span>
@@ -360,8 +365,15 @@ export function AdherenceResult({ result }: { result: ModalityResult }) {
       />
       <StatGrid
         items={[
-          { label: 'doses detected', value: fmt(r.doses_detected, 0) },
-          { label: 'doses taken', value: fmt(r.doses_taken, 0) },
+          { label: 'actuations detected', value: fmt(r.doses_detected, 0) },
+          {
+            label: 'inhalations heard',
+            value: fmt(r.doses_taken, 0),
+            // The count is of sounds: an actuation followed by an
+            // inhalation.  The model cannot tell whether the drug was
+            // inhaled, and the label must not say that it can.
+            hint: 'an actuation followed by an inhalation sound',
+          },
           {
             label: 'peak flow',
             value: hasFlow ? fmt(r.mean_peak_flow_lpm, 1, ' L/min') : '—',
@@ -374,6 +386,9 @@ export function AdherenceResult({ result }: { result: ModalityResult }) {
           },
         ]}
       />
+      <p className="text-[10.5px] text-[var(--text-faint)] leading-relaxed">
+        {ADHERENCE_RULE} {ADHERENCE_CAVEAT}
+      </p>
       {!calibrated && (
         <p className="text-[11px] text-[var(--text-faint)] leading-relaxed">
           The recording is not calibrated, so the absolute peak flow and the

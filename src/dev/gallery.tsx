@@ -24,7 +24,10 @@ import { ClinicalResult } from '../components/ClinicalResults'
 import { FusionPanel } from '../components/FusionPanel'
 import { ModalityPanel } from '../components/ModalityPanel'
 import { StudyDetail } from '../components/HistoryPanel'
+import { ReportPanel } from '../components/ReportPanel'
+import { ModalityPreview } from '../App'
 import type { StudyRecord } from '../lib/studies'
+import { modalityCondition, modalityMarker } from '../lib/provenance'
 import { Activity } from 'lucide-react'
 
 /**
@@ -146,7 +149,17 @@ const FIXTURES: Record<string, any> = {
     success: true,
     inference_time_ms: 512,
     results: {
-      adherence_status: 'moderate',
+      // The session in the sentence the sidecar writes, and the rule
+      // that produced the count.
+      adherence_status:
+        'An inhalation was heard after 5 of the 8 actuations, within 5 s of the ' +
+        'actuation. The model hears the sounds of the session; it cannot tell whether ' +
+        'the drug was inhaled.',
+      adherence_status_code: 'inhalation_after_actuation',
+      doses_taken_rule:
+        'A dose counts as taken when the model detected an actuation followed by an ' +
+        'inhalation within 5 s. The count is what the recording carries, not a proof ' +
+        'that the drug was inhaled.',
       doses_detected: 8,
       doses_taken: 5,
       // The absolute flow is only reported for a calibrated recording;
@@ -163,7 +176,12 @@ const FIXTURES: Record<string, any> = {
       warnings: [
         'Two activations were not followed by an inhalation — check the device seal.',
       ],
-      clinical_note: 'Peak flow is an audio-derived estimate; the gain factor has to match the microphone.',
+      clinical_note:
+        'Automated analysis of an inhaler session recording. The model recognises the ' +
+        'sounds of the session - the actuation, the inhalation and the exhalation - and ' +
+        'it cannot tell whether the patient inhaled the drug. The peak inspiratory flow ' +
+        'estimate depends on the microphone gain and should be calibrated on the ' +
+        "patient's own device. Confirm the technique in clinic.",
     },
   },
   /**
@@ -178,7 +196,15 @@ const FIXTURES: Record<string, any> = {
     success: true,
     inference_time_ms: 498,
     results: {
-      adherence_status: 'moderate',
+      adherence_status:
+        'An inhalation was heard after 5 of the 8 actuations, within 5 s of the ' +
+        'actuation. The model hears the sounds of the session; it cannot tell whether ' +
+        'the drug was inhaled.',
+      adherence_status_code: 'inhalation_after_actuation',
+      doses_taken_rule:
+        'A dose counts as taken when the model detected an actuation followed by an ' +
+        'inhalation within 5 s. The count is what the recording carries, not a proof ' +
+        'that the drug was inhaled.',
       doses_detected: 8,
       doses_taken: 5,
       calibrated: false,
@@ -191,7 +217,12 @@ const FIXTURES: Record<string, any> = {
       warnings: [
         'The recording is not calibrated: the peak flow estimate and the technique band are not reported, because they depend on the gain of the recording device.',
       ],
-      clinical_note: 'Peak flow is an audio-derived estimate; the gain factor has to match the microphone.',
+      clinical_note:
+        'Automated analysis of an inhaler session recording. The model recognises the ' +
+        'sounds of the session - the actuation, the inhalation and the exhalation - and ' +
+        'it cannot tell whether the patient inhaled the drug. The peak inspiratory flow ' +
+        'estimate depends on the microphone gain and should be calibrated on the ' +
+        "patient's own device. Confirm the technique in clinic.",
     },
   },
   prognostication: {
@@ -327,6 +358,44 @@ const SPIROMETRY_SECOND_VISIT = {
       },
     },
   },
+}
+
+/**
+ * Every modality of a session, as the dashboard would hold them.
+ *
+ * The clinical fixtures plus the three original modalities, so the row
+ * of the modality list and the report of the gallery carry all ten.
+ */
+const SESSION_RESULTS: Record<string, any> = {
+  ...FIXTURES,
+  breath: {
+    success: true,
+    inference_time_ms: 640,
+    results: {
+      prediction: 'wheeze',
+      probabilities: { normal: 0.11, crackle: 0.09, wheeze: 0.68, both: 0.12 },
+      interpretation: 'The model classified this recording as wheeze (68 %).',
+      clinical_note:
+        'The classifier was trained on the SPRSound corpus of paediatric ' +
+        'respiratory recordings, with a split by patient. Its performance on ' +
+        'adults is unknown, and its finding is not a clinical one: it says which ' +
+        'class the network chose, not what is wrong with the patient.',
+    },
+  },
+  cxr: {
+    success: true,
+    inference_time_ms: 1820,
+    results: {
+      positive_findings: ['Cardiomegaly'],
+      measurements: { cardiothoracic_ratio: 0.54 },
+      clinical_note:
+        'Both chest X-ray models were trained on synthetic radiographs and have ' +
+        'never seen a real patient. The findings and the measurements are what the ' +
+        'networks make of the image, not a reading of it: they exercise the ' +
+        'workstation and they are not clinical. The radiologist still reads the film.',
+    },
+  },
+  spirometry: SPIROMETRY_SECOND_VISIT,
 }
 
 /**
@@ -555,6 +624,60 @@ function Gallery() {
           </section>
         )
       })}
+
+      {/* The one-line row of the modality list: the answer, and the
+       * condition the answer exists under.  The row is where a number
+       * is read for the first time, so the condition has to be on it. */}
+      <section className="max-w-3xl">
+        <h2 className="text-[13px] font-medium text-white mb-2">
+          the row of the modality list — the answer and its condition
+        </h2>
+        <div className="panel">
+          {Object.entries(SESSION_RESULTS).map(([key, result], i) => {
+            const modality = key.replace(/_uncalibrated$/, '').replace(/_unavailable$/, '')
+            return (
+              <div
+                key={key}
+                className="flex items-center gap-3 px-3.5 py-2.5"
+                style={i > 0 ? { borderTop: '1px solid var(--border-soft)' } : undefined}
+              >
+                <div className="w-36 flex-shrink-0">
+                  <p className="text-[12px]">{modality}</p>
+                  <p
+                    className="text-[9.5px] font-mono text-[var(--text-faint)] truncate"
+                    title={modalityCondition(modality)}
+                  >
+                    {modalityMarker(modality)}
+                  </p>
+                </div>
+                <div className="flex-1 min-w-0 text-[11px] text-[var(--text-muted)] truncate">
+                  <ModalityPreview modality={modality} result={result as any} />
+                </div>
+              </div>
+            )
+          })}
+        </div>
+      </section>
+
+      {/* The report: the summary the clinician reads before the note. */}
+      <section className="max-w-4xl">
+        <h2 className="text-[13px] font-medium text-white mb-2">
+          report — the summary of the session
+        </h2>
+        <ReportPanel
+          patientContext={{
+            patient_id: 'PT-0042',
+            age: 68,
+            sex: 'male',
+            height_cm: 172,
+            weight_kg: 78,
+            bmi: 26.4,
+          }}
+          modalityResults={SESSION_RESULTS as any}
+          fusionResult={FUSION_WITHOUT_A_FINDING as any}
+          onExport={async () => {}}
+        />
+      </section>
 
       {/* The spirometry panel, with a **second measured visit** of a
        * patient.  The panel of the spirometry is a `ModalityPanel`, not

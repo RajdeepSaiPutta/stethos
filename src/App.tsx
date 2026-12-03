@@ -25,6 +25,8 @@ import * as sidecar from './lib/sidecar'
 import { spirometryValue } from './lib/format'
 import { fusionAvailable, fusionInputModalities, FUSION_INPUT_MODALITIES } from './lib/fusion'
 import { prognosticationAvailable, prognosticationPercentileLabel } from './lib/prognostication'
+import { adherenceSummary } from './lib/adherence'
+import { modalityCondition, modalityMarker } from './lib/provenance'
 import type { FusionResult } from './lib/types'
 
 interface ModalityResult {
@@ -985,7 +987,7 @@ export function App() {
                 modality="breath"
                 icon={Mic2}
                 title="Breath Sound Analysis"
-                description="Lung sound recording → normal, crackle, wheeze or both."
+                description={modalityCondition('breath')}
                 result={modalityResults.breath}
                 patientContext={patientContext}
                 onRun={handleFileSelect}
@@ -1010,7 +1012,7 @@ export function App() {
               modality="cxr"
               icon={Image}
               title="Chest X-Ray Analysis"
-              description="Radiograph → pathology classification, segmentation and measurements."
+              description={modalityCondition('cxr')}
               result={modalityResults.cxr}
               patientContext={patientContext}
               onRun={handleFileSelect}
@@ -1024,7 +1026,7 @@ export function App() {
               modality="spirometry"
               icon={Activity}
               title="Spirometry Analysis"
-              description="Flow-volume data → the measured values, the pattern of the model and the GOLD stage (the measured FEV₁ against the reference value of the GLI-2012 equations)."
+              description={modalityCondition('spirometry')}
               result={modalityResults.spirometry}
               patientContext={patientContext}
               onRun={handleFileSelect}
@@ -1038,7 +1040,7 @@ export function App() {
               modality="ct_emphysema"
               icon={Scan}
               title="CT Emphysema Analysis"
-              description="Thoracic CT → emphysema pattern (normal, centrilobular, panlobular, paraseptal) and severity."
+              description={modalityCondition('ct_emphysema')}
               result={modalityResults.ct_emphysema}
               patientContext={patientContext}
               onRun={handleFileSelect}
@@ -1052,7 +1054,7 @@ export function App() {
               modality="ct_quant"
               icon={Boxes}
               title="CT Quantitative Analysis"
-              description="Whole CT volume → lung volume when the scan holds the whole lung, LAV %, ground-glass % and mean attenuation."
+              description={modalityCondition('ct_quant')}
               result={modalityResults.ct_quant}
               patientContext={patientContext}
               onRun={handleFileSelect}
@@ -1066,7 +1068,7 @@ export function App() {
               modality="sleep_staging"
               icon={Moon}
               title="Sleep Staging"
-              description="EEG epoch or whole night → AASM stages, sleep time and efficiency."
+              description={modalityCondition('sleep_staging')}
               result={modalityResults.sleep_staging}
               patientContext={patientContext}
               onRun={handleFileSelect}
@@ -1080,7 +1082,7 @@ export function App() {
               modality="adherence"
               icon={Pill}
               title="Inhaler Adherence & Technique"
-              description="Inhaler recording → detected doses, doses taken and the relative strength of every inhalation."
+              description={modalityCondition('adherence')}
               result={modalityResults.adherence}
               patientContext={patientContext}
               onRun={handleFileSelect}
@@ -1094,7 +1096,7 @@ export function App() {
               modality="prognostication"
               icon={TrendingUp}
               title="Survival Risk Stratification"
-              description="Planning CT, radiotherapy structure set and clinical table → the patient's place in the survival cohort, or a refusal."
+              description={modalityCondition('prognostication')}
               result={modalityResults.prognostication}
               patientContext={patientContext}
               onRun={handleFileSelect}
@@ -1108,7 +1110,7 @@ export function App() {
               modality="classical_cv"
               icon={Ruler}
               title="CT Measurements"
-              description="CT volume → nodules, airway tree or the RV/LV ratio. Rule-based, no model."
+              description={modalityCondition('classical_cv')}
               result={modalityResults.classical_cv}
               patientContext={patientContext}
               onRun={handleFileSelect}
@@ -1250,7 +1252,17 @@ function SessionView({
                 <mod.icon className="w-4 h-4 text-[var(--text-faint)] flex-shrink-0" aria-hidden="true" />
                 <div className="w-36 flex-shrink-0">
                   <p className="text-[12px]">{mod.label}</p>
-                  <p className="text-[9.5px] font-mono text-[var(--text-faint)]">{mod.hint}</p>
+                  {/* The second line carries the file types until there
+                      is an answer, and the condition of the answer
+                      afterwards.  The condition lives in the column that
+                      is never truncated, so a caveat cannot be cut off
+                      the end of a long line. */}
+                  <p
+                    className="text-[9.5px] font-mono text-[var(--text-faint)] truncate"
+                    title={r?.success ? modalityCondition(mod.id) : undefined}
+                  >
+                    {r?.success ? modalityMarker(mod.id) : mod.hint}
+                  </p>
                 </div>
                 <div className="flex-1 min-w-0 text-[11px] text-[var(--text-muted)] truncate">
                   {r?.error ? (
@@ -1296,7 +1308,14 @@ function SessionView({
                 <mod.icon className="w-4 h-4 text-[var(--text-faint)] flex-shrink-0" aria-hidden="true" />
                 <div className="w-36 flex-shrink-0">
                   <p className="text-[12px]">{mod.label}</p>
-                  <p className="text-[9.5px] font-mono text-[var(--text-faint)]">{mod.hint}</p>
+                  {/* The condition of the answer, in the column that is
+                      never truncated. */}
+                  <p
+                    className="text-[9.5px] font-mono text-[var(--text-faint)] truncate"
+                    title={r?.success ? modalityCondition(mod.id) : undefined}
+                  >
+                    {r?.success ? modalityMarker(mod.id) : mod.hint}
+                  </p>
                 </div>
                 <div className="flex-1 min-w-0 text-[11px] text-[var(--text-muted)] truncate">
                   {r?.error ? (
@@ -1425,10 +1444,6 @@ function ModalityPreview({ modality, result }: { modality: string; result: Modal
           {r.measurements?.cardiothoracic_ratio != null && (
             <span className="font-mono text-[var(--text-faint)]"> · ctr {r.measurements.cardiothoracic_ratio.toFixed(2)}</span>
           )}
-          {/* Both chest X-ray models were trained on synthetic
-              radiographs. The line says so, because a finding without it
-              reads like a reading of the film. */}
-          <span className="font-mono text-[var(--text-faint)]"> · synthetic model</span>
         </span>
       )
     case 'spirometry':
@@ -1482,14 +1497,9 @@ function ModalityPreview({ modality, result }: { modality: string; result: Modal
     case 'adherence':
       return (
         <span>
-          {r.adherence_status ?? '—'}
-          {/* A dose count that was not measured is absent, not zero: a
-              "0/0" row reads as a session in which nothing happened. */}
-          {(r.doses_taken != null || r.doses_detected != null) && (
-            <span className="font-mono text-[var(--text-faint)]">
-              {' '}· {r.doses_taken ?? '—'}/{r.doses_detected ?? '—'} doses
-            </span>
-          )}
+          {/* The session in the compact form: what the recording carried,
+              not what the patient did. */}
+          {adherenceSummary(r)}
           {r.mean_peak_flow_lpm != null && (
             <span className="font-mono text-[var(--text-faint)]"> · {r.mean_peak_flow_lpm.toFixed(0)} L/min</span>
           )}
@@ -1543,7 +1553,7 @@ function ModalityPreview({ modality, result }: { modality: string; result: Modal
   }
 }
 
-export { isRowPending }
+export { isRowPending, ModalityPreview }
 
 function NewPatientForm({ registry, onCreate }: { registry: Record<string, PatientContext>; onCreate: (id: string, ctx: PatientContext) => void }) {
   const [id, setId] = useState('')
