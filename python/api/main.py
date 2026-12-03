@@ -679,16 +679,25 @@ def _with_demographics(options: Dict[str, Any], patient_id: Optional[str]) -> Di
     The options that came with the request are never overwritten: a
     caller may send a different ethnicity on purpose, and the
     ethnicity is not in the patient record.
+
+    The patient may also be named in the options instead of in the
+    field of the request - the app puts it there, because the native
+    path and the sidecar path carry the same options. The two are the
+    same patient, and the id of the options wins only when the request
+    does not name one.
     """
     enriched = dict(options or {})
-    if patient_id and "patient_demographics" not in enriched:
-        patient = get_database().get_patient(patient_id)
+    patient_key = patient_id or enriched.get("patient_id")
+    if patient_key and "patient_demographics" not in enriched:
+        patient = get_database().get_patient(patient_key)
         if patient:
             enriched["patient_demographics"] = {
                 "age": patient.get("age"),
                 "sex": patient.get("sex"),
                 "height_cm": patient.get("height_cm"),
             }
+    if patient_key:
+        enriched["patient_id"] = patient_key
     return enriched
 
 

@@ -311,6 +311,15 @@ def build_dicom_sr(
         output_path, {}, file_meta=file_meta, preamble=b"\0" * 128
     )
 
+    # The character set of the document.
+    #
+    # DICOM's default is ISO 8859-1, and the notes of the modalities are
+    # written in plain English with an em dash, a subscript and a ≥ in
+    # them: pydicom then replaces every character it cannot encode with
+    # a question mark, and the reader of the SR sees a sentence with
+    # holes in it.  UTF-8 (ISO_IR 192) carries them all.
+    dataset.SpecificCharacterSet = "ISO_IR 192"
+
     # The SOP Common module: the UIDs have to be in the dataset as well,
     # not only in the file meta.
     dataset.SOPClassUID = COMPREHENSIVE_SR_SOP_CLASS_UID

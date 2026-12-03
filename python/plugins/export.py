@@ -27,6 +27,25 @@ _MODALITY_TITLES = {
 #: The order the modalities appear in the report.
 _MODALITY_ORDER = list(_MODALITY_TITLES)
 
+#: The unit of every pulmonary function parameter, the way the ATS/ERS
+#: standard reports it.  The values of the spirometer are meaningless
+#: without their unit: "2.90" is 2.90 litres of FVC and 2.90 litres per
+#: second of PEF, and the ratio is a fraction that the report shows as
+#: a percentage.
+_PFT_UNITS = {
+    "FVC": "L",
+    "FEV1": "L",
+    "FEV1_FVC": "%",
+    "FEF25_75": "L/s",
+    "PEF": "L/s",
+    "FIVC": "L",
+    "FIF50": "L/s",
+    "MVV": "L/s",
+    "TLC": "L",
+    "RV": "L",
+    "DLCO": "mmol/min/kPa",
+}
+
 
 def _collect_results(data: Dict[str, Any]) -> Dict[str, Any]:
     """Every result of the session, in the order the report shows them.
@@ -222,7 +241,13 @@ def _add_modality_to_pdf(story, modality: str, result: Dict[str, Any], styles):
         interp = r.get("interpretation", "")
 
         story.append(Paragraph(f"Prediction: <b>{pred.capitalize()}</b>", styles['Normal']))
-        story.append(Paragraph(f"Confidence: {probs.get(pred, 0):.1%}", styles['Normal']))
+        # The confidence that was not computed is absent, not 0 %: a
+        # confidence of zero is a statement about the model.
+        confidence = probs.get(pred)
+        if confidence is None:
+            story.append(Paragraph("Confidence: not computed", styles['Normal']))
+        else:
+            story.append(Paragraph(f"Confidence: {confidence:.1%}", styles['Normal']))
         story.append(Spacer(1, 6))
 
         prob_data = [["Class", "Probability"]]
@@ -264,10 +289,26 @@ def _add_modality_to_pdf(story, modality: str, result: Dict[str, Any], styles):
 
     elif modality == "spirometry":
         pattern = r.get("pattern", "N/A")
-        gold = r.get("gold_stage", "N/A")
+        gold = r.get("gold_stage")
         story.append(Paragraph(f"Pattern: <b>{pattern}</b>", styles['Normal']))
-        story.append(Paragraph(f"GOLD Stage: {gold}", styles['Normal']))
-        story.append(Paragraph(f"FEV1/FVC: {r.get('fev1_fvc_ratio', 'N/A')}", styles['Normal']))
+        # The stage is the measured FEV1 against the reference value of
+        # the GLI-2012 equations.  Without the reference values there is
+        # no stage, and the report says so instead of printing "N/A".
+        story.append(
+            Paragraph(
+                f"GOLD Stage: {gold}" if gold else "GOLD Stage: not available",
+                styles['Normal'],
+            )
+        )
+        # The ratio is the **measured** one.  When the record holds no
+        # ratio the report says so: the estimate of the model is in the
+        # table below, under the name of an estimate.
+        ratio = r.get("fev1_fvc_ratio")
+        if isinstance(ratio, (int, float)) and not isinstance(ratio, bool):
+            ratio_text = f"{ratio * 100:.1f} %"
+        else:
+            ratio_text = "not measured"
+        story.append(Paragraph(f"Measured FEV1/FVC: {ratio_text}", styles['Normal']))
 
         # The values the spirometer measured.  They come first and they
         # are the measurement; the ones of the model are an estimate and
@@ -280,7 +321,10 @@ def _add_modality_to_pdf(story, modality: str, result: Dict[str, Any], styles):
             mv_data = [["Parameter", "Value"]]
             for k, v in measured.items():
                 if isinstance(v, (int, float)) and not isinstance(v, bool):
-                    mv_data.append([_xml_escape(str(k).replace("_", " ")), f"{v:.2f}"])
+                    mv_data.append([
+                        _xml_escape(str(k).replace("_", " ")),
+                        _pft_text(k, float(v)),
+                    ])
             if len(mv_data) > 1:
                 table = Table(mv_data, colWidths=[2*inch, 2*inch])
                 table.setStyle(TableStyle([
@@ -404,7 +448,10 @@ def _add_modality_to_pdf(story, modality: str, result: Dict[str, Any], styles):
             pv_data = [["Parameter", "Estimate"]]
             for k, v in pred_vals.items():
                 if isinstance(v, (int, float)) and not isinstance(v, bool):
-                    pv_data.append([_xml_escape(str(k).replace("_", " ")), f"{v:.2f}"])
+                    pv_data.append([
+                        _xml_escape(str(k).replace("_", " ")),
+                        _pft_text(k, float(v)),
+                    ])
             table = Table(pv_data, colWidths=[2*inch, 2*inch])
             table.setStyle(TableStyle([
                 ('BACKGROUND', (0, 0), (-1, 0), colors.grey),
@@ -547,7 +594,9 @@ def _add_modality_to_pdf(story, modality: str, result: Dict[str, Any], styles):
         analysis = r.get("analysis", "N/A")
         story.append(Paragraph(f"Measurement: <b>{analysis}</b>", styles['Normal']))
         if analysis == "nodule":
-            story.append(Paragraph(f"Nodules detected: {r.get('nodule_count', 0)}", styles['Normal']))
+            # A count that was never measured is absent, not zero: "0
+            # nodules" is a finding, and the rule did not make one.
+            story.append(Paragraph(f"Nodules detected: {_fmt(r.get('nodule_count'), '', 0)}", styles['Normal']))
             nodules = r.get("nodules") or []
             if nodules:
                 story.append(_pdf_table(
@@ -605,6 +654,20 @@ def _fmt(value: Any, unit: str = "", digits: int = 2) -> str:
     if isinstance(value, (int, float)):
         return f"{value:.{digits}f}{(' ' + unit) if unit else ''}"
     return f"{value}{(' ' + unit) if unit else ''}"
+
+
+def _pft_text(name: str, value: float) -> str:
+    """A pulmonary function value with its unit.
+
+    The ratio FEV₁/FVC is measured as a fraction (0.67) and is reported
+    as a percentage (67 %), which is how the ATS/ERS standard reports
+    it.  Every other value keeps its unit: a number without a unit is
+    not a measurement.
+    """
+    if name == "FEV1_FVC":
+        return f"{value * 100:.1f} %"
+    unit = _PFT_UNITS.get(name, "")
+    return f"{value:.2f}" + (f" {unit}" if unit else "")
 
 
 def _pdf_table(rows: list, styles):

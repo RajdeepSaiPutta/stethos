@@ -100,7 +100,9 @@ def test_the_plugin_reports_no_finding():
     # and no number that could be read as a finding
     assert output.fused_results == {}
     assert output.modality_contributions == {}
-    assert output.confidence == 0.0
+    # The confidence is absent: a head that was never trained has no
+    # confidence, and a confidence of zero is a statement about it.
+    assert output.confidence is None
     assert "risk_level" not in output.fused_results
     assert "risk_probabilities" not in output.fused_results
     assert "risk_score" not in output.fused_results

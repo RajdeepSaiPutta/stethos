@@ -49,7 +49,9 @@ SPIROMETRY_RESULT_KEYS = {
     "gold_stage",
     "predicted_values",
     "measured_values",
+    "reference_values",
     "trend",
+    "change",
     "fev1_fvc_ratio",
     "clinical_note",
 }

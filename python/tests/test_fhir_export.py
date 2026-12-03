@@ -71,6 +71,39 @@ def test_ct_quant_becomes_observations():
         assert observation["status"] == "final"
 
 
+def test_a_partial_scan_has_no_lung_volume_observation():
+    """The lung volume is absent when the scan cuts the lung.
+
+    An observation of a lung volume that was never measured is a
+    measurement of nothing, and the bundle must not carry one.
+    """
+    result = {
+        "success": True,
+        "results": {
+            "lung_volume_ml": None,
+            "lung_volume_complete": False,
+            "lung_cut_off_by_scan_edge": True,
+            "lav_percent": 5.43,
+            "gg_percent": 12.7,
+            "mean_hu": -805.0,
+        },
+    }
+    output = export_fhir_from_stethos("PAT-PARTIAL", {"ct_quant": result})
+    observations = _observations(output["bundle"])
+    codes = set()
+    for observation in observations:
+        codes |= _codes(observation)
+
+    # The fractions are ratios inside the lung that is there.
+    assert LOCAL_CODES.LAV_PERCENT in codes
+    assert LOCAL_CODES.GG_PERCENT in codes
+    # The lung volume is not one of them.
+    assert LOCAL_CODES.LUNG_VOLUME_ML not in codes
+
+    text = json.dumps(output["bundle"])
+    assert "cuts the lung" in text
+
+
 def test_sleep_staging_uses_the_loinc_duration_codes():
     result = {
         "success": True,

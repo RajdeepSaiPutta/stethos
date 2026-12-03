@@ -46,9 +46,18 @@
       "reason": "the reference equations need the age, sex, height of the patient, and the record does not hold them",
       "citation": "Quanjer PH, Stanojevic S, Cole TJ, et al. Multi-ethnic reference values for spirometry for the 3-95-yr age range: the Global Lung Function 2012 equations. Eur Respir J. 2012;40(6):1324-43."
     },
-    "trend": "stable",
+    "trend": null,
+    "change": {
+      "fev1q_current": null,
+      "fev1q_previous": null,
+      "fev1q_change": null,
+      "change_l": null,
+      "change_percent": null,
+      "direction": null,
+      "citation": "Stanojevic S, Kaminsky DA, Miller MR, et al. ERS/ATS technical standard on interpretive strategies for routine lung function tests. Eur Respir J. 2022;60(1):2101499. (Box 3: the FEV1Q index; see also the section 'Natural changes in lung function over time'.)"
+    },
     "fev1_fvc_ratio": 0.5862069129943848,
-    "clinical_note": "The pattern and the predicted values come from a model that was trained on synthetic pulmonary function traces. It is not clinically validated: use the measured values and the flow-volume loop, and interpret them yourself. There are no reference values because the reference equations need the age, sex, height of the patient, and the record does not hold them."
+    "clinical_note": "The pattern and the predicted values come from a model that was trained on synthetic pulmonary function traces. It is not clinically validated: use the measured values and the flow-volume loop, and interpret them yourself. There are no reference values because the reference equations need the age, sex, height of the patient, and the record does not hold them, and without them there is no GOLD stage either: the stage is the measured FEV1 against the predicted value of the GLI-2012 equations, and the prediction of the model is not that value."
   },
   "metadata": {
     "model": "spirometry_v1",
@@ -68,6 +77,6 @@
     "clinical_validation": "none - synthetic training data"
   },
   "error": null,
-  "inference_time_ms": 2.893686294555664,
+  "inference_time_ms": 3.226757049560547,
   "gpu_memory_used_mb": 0.0
 }

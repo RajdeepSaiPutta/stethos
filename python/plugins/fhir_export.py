@@ -861,6 +861,14 @@ class FHIRBundleBuilder:
             code = stage_codes.get(stage) or self._local(
                 LOCAL_CODES.SLEEP_STAGE_MINUTES, f"{stage} sleep stage duration"
             )
+            # The share of the recording was not measured for every
+            # stage; a stage that accounts for 0 % of the recording is a
+            # measurement, and the note may not invent one.
+            share = stage_percent.get(stage)
+            if isinstance(share, (int, float)) and not isinstance(share, bool):
+                share_text = f"{stage} accounted for {share:.1f} % of the recording."
+            else:
+                share_text = f"The share of the recording was not reported for {stage}."
             obs_ids.append(
                 self._add_observation(
                     code=code,
@@ -869,7 +877,7 @@ class FHIRBundleBuilder:
                     issued=issued,
                     value_quantity=self._quantity(float(minutes), "min", "min"),
                     category="vital-signs",
-                    note=f"{stage} accounted for {stage_percent.get(stage, 0)} % of the recording.",
+                    note=share_text,
                     method=self._loinc(
                         LOINC_CODES.POLYSOMNOGRAPHY, "Polysomnography (sleep) study"
                     ),
@@ -1159,7 +1167,12 @@ class FHIRBundleBuilder:
                     "display": "Normal" if pred == "normal" else "Abnormal"
                 }]
             }],
-            "note": [{"text": f"Confidence: {r.get('probabilities', {}).get(pred, 0):.1%}"}]
+            # The confidence that was not computed is absent, not 0 %.
+            "note": [{"text": (
+                f"Confidence: {r.get('probabilities', {}).get(pred):.1%}"
+                if r.get("probabilities", {}).get(pred) is not None
+                else "Confidence: not computed"
+            )}]
         }
         self.entries.append({"resource": obs, "fullUrl": f"urn:uuid:{obs_id}"})
         obs_ids.append(obs_id)
@@ -1388,8 +1401,10 @@ class FHIRBundleBuilder:
 
         if modality == "breath":
             pred = r.get("prediction", "normal")
-            prob = r.get("probabilities", {}).get(pred, 0)
-            return f"Breath sound analysis: {pred.capitalize()} detected ({prob:.1%} confidence). {r.get('interpretation', '')}"
+            prob = r.get("probabilities", {}).get(pred)
+            # A confidence that was not computed is absent, not 0 %.
+            confidence = f" ({prob:.1%} confidence)" if prob is not None else ""
+            return f"Breath sound analysis: {pred.capitalize()} detected{confidence}. {r.get('interpretation', '')}"
 
         elif modality == "cxr":
             findings = r.get("positive_findings", [])
@@ -1414,10 +1429,15 @@ class FHIRBundleBuilder:
             pattern = r.get("pattern", "Normal")
             gold = r.get("gold_stage", "")
             ratio = r.get("fev1_fvc_ratio")
-            ratio_text = f"{ratio:.2f}" if isinstance(ratio, (int, float)) else "N/A"
             # The measured ratio is a measurement; the pattern is the
             # output of a model that was trained on synthetic traces.
-            # The conclusion says which is which.
+            # The conclusion says which is which — and it does not call
+            # the estimate of the model a measurement.
+            ratio_text = (
+                f"{ratio * 100:.1f} %"
+                if isinstance(ratio, (int, float)) and not isinstance(ratio, bool)
+                else "not measured"
+            )
             return (
                 f"Spirometry: measured FEV1/FVC {ratio_text}. "
                 f"Model's pattern: {pattern}{f' ({gold})' if gold else ''} "
@@ -1437,16 +1457,28 @@ class FHIRBundleBuilder:
             return f"Multimodal fusion risk: {risk}. {expl}"
 
         elif modality == "ct_emphysema":
+            confidence = r.get("confidence")
+            # A confidence that was not computed is absent, not 0 %.
+            confidence_text = (
+                f" ({confidence:.0%} confidence)" if confidence is not None else ""
+            )
             return (
                 f"CT emphysema: {r.get('pattern', 'unknown')} pattern, severity "
-                f"{r.get('severity_label', 'N/A')} "
-                f"({r.get('confidence', 0):.0%} confidence). "
+                f"{r.get('severity_label', 'N/A')}{confidence_text}. "
                 "Confirm on the full thin-section series."
             )
 
         elif modality == "ct_quant":
+            # The lung volume is absent when the scan cuts the lung: the
+            # summary says that instead of writing "N/A ml".
+            volume = r.get("lung_volume_ml")
+            volume_text = (
+                f"lung volume {volume} ml"
+                if volume is not None
+                else "lung volume not reported (the scan cuts the lung)"
+            )
             return (
-                f"Quantitative CT: lung volume {r.get('lung_volume_ml', 'N/A')} ml, "
+                f"Quantitative CT: {volume_text}, "
                 f"LAV {r.get('lav_percent', 'N/A')} %, GG {r.get('gg_percent', 'N/A')} %, "
                 f"mean attenuation {r.get('mean_hu', 'N/A')} HU. "
                 "Review against the original images before reporting."
@@ -1500,8 +1532,13 @@ class FHIRBundleBuilder:
             analysis = r.get("analysis")
             if analysis == "nodule":
                 largest = (r.get("nodules") or [{}])[0].get("diameter_mm")
+                # A count that was never measured is absent, not zero: a
+                # bundle that says "0 nodules" states a finding that was
+                # never made.
+                count = r.get("nodule_count")
+                counted = "not measured" if count is None else f"{count} nodule(s)"
                 return (
-                    f"CT measurement: {r.get('nodule_count', 0)} nodule(s) by "
+                    f"CT measurement: {counted} by "
                     "connected-component detection"
                     + (f", largest {largest} mm." if largest is not None else ".")
                     + " Confirm every finding on the images."
@@ -1812,12 +1849,21 @@ class CDSHooksCardBuilder:
             pattern = r.get("pattern", "Normal")
             if pattern != "Normal":
                 ratio = r.get("fev1_fvc_ratio")
-                ratio_text = f"{ratio:.2f}" if isinstance(ratio, (int, float)) else "N/A"
+                ratio_text = (
+                    f"{ratio * 100:.1f} %"
+                    if isinstance(ratio, (int, float)) and not isinstance(ratio, bool)
+                    else "not measured"
+                )
+                gold = r.get("gold_stage")
                 cards.append(CDSHooksCardBuilder.create_card(
                     summary=f"Spirometry: {pattern} pattern (model's estimate)",
                     detail=(
                         f"Measured FEV1/FVC: {ratio_text}. "
-                        f"GOLD: {r.get('gold_stage', 'N/A')}. "
+                        # The stage is the measured FEV1 against the
+                        # reference value of the equations; without them
+                        # there is no stage.
+                        f"GOLD: {gold}" if gold else "GOLD: not available"
+                        + ". "
                         "The pattern comes from a model trained on synthetic "
                         "traces and is not clinically validated."
                     ),

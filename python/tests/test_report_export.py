@@ -207,6 +207,45 @@ def test_the_dicom_sr_is_a_real_dicom_object(tmp_path):
     assert "CT Measurements (rule-based)" in meanings
 
 
+def test_the_dicom_sr_keeps_the_characters_of_the_notes(tmp_path):
+    """The notes are written in plain English, and plain English has an
+    em dash, a subscript and a ≥ in it.
+
+    DICOM's default character set is ISO 8859-1, and pydicom then
+    replaces every character it cannot encode with a question mark: the
+    reader of the report sees a sentence with holes in it.  The document
+    declares UTF-8, and the sentence comes back whole.
+    """
+    import pydicom
+
+    note = "The measured FEV₁ fell by 0.30 L — the index is FEV1Q ≥ 1.0."
+    session = {
+        "patient_context": PATIENT,
+        "results": {
+            "spirometry": {
+                "success": True,
+                "results": {
+                    "pattern": "Obstructive",
+                    "clinical_note": note,
+                    "measured_values": {"FEV1": 1.4, "FVC": 2.6},
+                },
+            }
+        },
+    }
+
+    out = tmp_path / "report.dcm"
+    export_report("dicom-sr", session, str(out))
+    dataset = pydicom.dcmread(str(out))
+
+    assert dataset.SpecificCharacterSet == "ISO_IR 192"
+    texts = []
+    for container in dataset.ContentSequence:
+        for item in getattr(container, "ContentSequence", []):
+            if item.ValueType == "TEXT":
+                texts.append(item.TextValue)
+    assert note in texts
+
+
 def test_the_dicom_sr_carries_the_measurements(tmp_path):
     import pydicom
 
@@ -247,6 +286,68 @@ def test_the_json_export_keeps_the_whole_session(tmp_path):
     payload = json.loads(out.read_text())
     assert payload["patient_context"]["patient_id"] == "PAT-EXPORT-1"
     assert "prognostication" in payload["results"]
+
+
+# ---------------------------------------------------------------------------
+# a value that was never measured is absent, not zero
+# ---------------------------------------------------------------------------
+
+
+def _session_without_counts() -> dict:
+    """A session whose counts were never measured.
+
+    The classical rules could not count the nodules and the inhaler
+    session carried no dose count.  The report must say that, not print
+    ``0`` — a zero of nodules is a finding that nobody made.
+    """
+    session = _session()
+    session["results"]["classical_cv"]["results"].pop("nodule_count", None)
+    session["results"]["classical_cv"]["results"]["nodules"] = []
+    session["results"]["adherence"]["results"].pop("doses_taken", None)
+    session["results"]["adherence"]["results"].pop("doses_detected", None)
+    return session
+
+
+def test_the_pdf_does_not_print_a_count_of_zero(tmp_path):
+    from reportlab import rl_config
+
+    rl_config.pageCompression = 0
+    try:
+        out = tmp_path / "report.pdf"
+        export_report("pdf", _session_without_counts(), str(out))
+        raw = out.read_bytes()
+    finally:
+        rl_config.pageCompression = 1
+
+    # The em dash is written in the WinAnsi encoding of the PDF: \227.
+    assert b"Nodules detected: \\227" in raw
+    assert b"Nodules detected: 0" not in raw
+
+
+def test_the_fhir_bundle_does_not_print_a_count_of_zero(tmp_path):
+    import json
+
+    out = tmp_path / "bundle.json"
+    export_report("fhir", _session_without_counts(), str(out))
+    payload = json.loads(out.read_text())
+    text = json.dumps(payload)
+    assert "not measured" in text
+    assert "0 nodule(s)" not in text
+
+
+def test_the_dicom_sr_carries_no_nodule_count_that_was_not_measured(tmp_path):
+    import pydicom
+
+    out = tmp_path / "report.dcm"
+    export_report("dicom-sr", _session_without_counts(), str(out))
+    dataset = pydicom.dcmread(str(out))
+
+    numbers = []
+    for container in dataset.ContentSequence:
+        for item in getattr(container, "ContentSequence", []):
+            if item.ValueType == "NUM":
+                numbers.append(item.MeasuredValueSequence[0].NumericValue)
+    assert 0 not in numbers, "the SR states a nodule count of zero that was never measured"
 
 
 # ---------------------------------------------------------------------------

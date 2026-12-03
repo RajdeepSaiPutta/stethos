@@ -73,7 +73,10 @@ class FusionOutput(BaseModel):
     success: bool
     fused_results: Dict[str, Any] = Field(default_factory=dict)
     modality_contributions: Dict[str, float] = Field(default_factory=dict)
-    confidence: float = 0.0
+    #: The confidence of the head.  It is absent when the head cannot
+    #: answer: a confidence of zero is a statement about the model, and
+    #: a head that was never trained has nothing to say.
+    confidence: Optional[float] = None
     explanation: Optional[str] = None
     error: Optional[str] = None
     available: bool = True

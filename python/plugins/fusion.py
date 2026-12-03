@@ -231,7 +231,10 @@ class FusionPlugin(ModalityPlugin):
                 reason=FUSION_UNAVAILABLE_REASON,
                 fused_results={},
                 modality_contributions={},
-                confidence=0.0,
+                # No confidence: the head was never trained, so it has no
+                # confidence to report.  A confidence of zero would be a
+                # statement about the model.
+                confidence=None,
                 explanation=FUSION_UNAVAILABLE_EXPLANATION,
             )
 

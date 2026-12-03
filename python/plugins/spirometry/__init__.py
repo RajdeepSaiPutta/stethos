@@ -204,7 +204,12 @@ class SpirometryPlugin(ModalityPlugin):
         self._session = None
         self._scaler_mean: Optional[np.ndarray] = None
         self._scaler_std: Optional[np.ndarray] = None
-        self._last_fev1: Optional[float] = None
+        # The measured FEV1 of the last visit of every patient the
+        # workstation has seen, so that a second visit can be compared
+        # with the first one.  The key is the patient: a change is a
+        # comparison of two visits of the **same** person, and the
+        # sidecar serves one machine with many patients.
+        self._last_fev1: Dict[str, float] = {}
 
     @property
     def metadata(self) -> ModalityMetadata:
@@ -216,7 +221,12 @@ class SpirometryPlugin(ModalityPlugin):
                 "Pulmonary function test interpretation: the measured values "
                 "of the spirometer, the obstructive/restrictive pattern and "
                 "the GOLD stage. The pattern comes from a model trained on "
-                "synthetic traces and is not clinically validated."
+                "synthetic traces and is not clinically validated. The GOLD "
+                "stage is the measured FEV1 against the reference value of "
+                "the GLI-2012 equations, so it needs the age, the sex and "
+                "the height of the patient; without them there is no stage. "
+                "The change since the last measured visit is reported with "
+                "the FEV1Q index of the ERS/ATS standard of 2022."
             ),
             input_types=["application/json", "text/csv"],
             output_types=["application/json"],
@@ -305,6 +315,23 @@ class SpirometryPlugin(ModalityPlugin):
         sequences = []
         usable = 0
         present: List[str] = []
+        # The demographics of the patient.
+        #
+        # A record of a spirometry test holds the age, the sex and the
+        # height of the person the test was made in, and they are the
+        # ones of **this** test.  The reference equations and the FEV1Q
+        # index need them, and the workstation used to look at the
+        # options only - so a test that was entered with the age and
+        # the height of the patient in it still got "no reference
+        # values".  The last visit that holds them wins: it is the most
+        # recent one.
+        demographics: Dict[str, Any] = {}
+        for r in records:
+            if isinstance(r, dict):
+                for key in ("age", "sex", "height_cm", "weight_kg", "ethnicity"):
+                    value = r.get(key)
+                    if value not in (None, ""):
+                        demographics[key] = value
         for r in records:
             values = extract_parameters(r)
             if len(values) >= 2:
@@ -333,6 +360,7 @@ class SpirometryPlugin(ModalityPlugin):
             "normalized": normalized[np.newaxis, ...],
             "measured": measured,
             "present": present,
+            "demographics": demographics,
         }
 
     def infer(self, preprocessed: Any, options: Dict[str, Any]) -> Any:
@@ -354,10 +382,13 @@ class SpirometryPlugin(ModalityPlugin):
             "present": (
                 preprocessed.get("present") if isinstance(preprocessed, dict) else None
             ),
+            "demographics": (
+                preprocessed.get("demographics") if isinstance(preprocessed, dict) else None
+            ),
         }
 
     def _reference(
-        self, options: Dict[str, Any], measured: Dict[str, float]
+        self, demographics: Dict[str, Any], measured: Dict[str, float]
     ) -> Dict[str, Any]:
         """The reference values of the measurements, from the GLI-2012.
 
@@ -368,8 +399,8 @@ class SpirometryPlugin(ModalityPlugin):
         """
         from clinical.pft_reference import reference_values
 
-        demographics = (options or {}).get("patient_demographics") or {}
-        ethnicity = (options or {}).get("ethnicity") or "caucasian"
+        demographics = demographics or {}
+        ethnicity = demographics.get("ethnicity") or "caucasian"
         return reference_values(
             age_years=demographics.get("age"),
             sex=demographics.get("sex"),
@@ -377,6 +408,51 @@ class SpirometryPlugin(ModalityPlugin):
             measured=measured,
             ethnicity=ethnicity,
         )
+
+    def _previous_fev1(
+        self, measured: Any, options: Dict[str, Any]
+    ) -> Optional[float]:
+        """The measured FEV1 of the visit before this one.
+
+        Two sources, in this order:
+
+        * the visits of the **same request** - a file of a patient with
+          several visits holds all of them, and the last two are the
+          ones to compare;
+        * the value remembered from an earlier request, but only for
+          the **same patient**: the sidecar serves one machine with
+          many patients, and a change that compares two patients is not
+          a change at all.
+
+        Without a patient the workstation has no way of telling whether
+        the last visit it saw was the same person, so it says nothing.
+        """
+        if measured is not None:
+            rows = np.asarray(measured)
+            index = PFT_PARAMETERS.index("FEV1")
+            if rows.ndim == 2 and rows.shape[0] >= 2 and index < rows.shape[1]:
+                candidate = float(rows[-2][index])
+                # A measured FEV1 of zero litres is not a measurement:
+                # nobody exhales nothing.  The array holds a zero for a
+                # parameter that was not measured.
+                if candidate > 0:
+                    return candidate
+
+        patient = (options or {}).get("patient_id")
+        if not patient:
+            return None
+        return self._last_fev1.get(str(patient))
+
+    def _remember_fev1(self, fev1: Optional[float], options: Dict[str, Any]) -> None:
+        """Keep the measured FEV1 of this visit for the next one."""
+        patient = (options or {}).get("patient_id")
+        if not patient:
+            return
+        key = str(patient)
+        if fev1 is None:
+            self._last_fev1.pop(key, None)
+        else:
+            self._last_fev1[key] = float(fev1)
 
     def postprocess(self, raw_output: Dict[str, Any], options: Dict[str, Any]) -> InferenceOutput:
         predicted = np.asarray(raw_output["predicted"], dtype=np.float64)
@@ -421,6 +497,16 @@ class SpirometryPlugin(ModalityPlugin):
                 if index < latest.size and p in names
             }
 
+        # The ratio is derived from the measured FEV1 and FVC when the
+        # record does not spell it out: FEV₁/FVC = FEV₁ ÷ FVC, which is
+        # the definition of the ratio and not a finding.  The reference
+        # equations of the GLI-2012 need it as well.
+        if "FEV1_FVC" not in measured_dict:
+            fev1 = measured_dict.get("FEV1")
+            fvc = measured_dict.get("FVC")
+            if fev1 and fvc:
+                measured_dict["FEV1_FVC"] = fev1 / fvc
+
         # GOLD staging. The grade is the measured FEV1 as a fraction of
         # the predicted one - the rule the guidelines use - and not the
         # measured FEV1 against a fixed litre threshold.
@@ -432,21 +518,44 @@ class SpirometryPlugin(ModalityPlugin):
         # opinion about the patient, not what the published equations
         # say about a person of that age, sex and height. The two are
         # kept apart, and the reference value is the one that stages.
-        reference = self._reference(options, measured_dict)
+        #
+        # The demographics come from the patient record when the request
+        # carries them, and from the record of the test otherwise - a
+        # test that was entered with the age and the height of the
+        # patient in it has them.
+        #
+        # Only the fields that **are** there are taken: the patient
+        # record of a patient without an age holds `age: None`, and
+        # that must not erase the age of the test.
+        demographics = dict(raw_output.get("demographics") or {})
+        for key, value in ((options or {}).get("patient_demographics") or {}).items():
+            if value not in (None, ""):
+                demographics[key] = value
+        if not demographics.get("ethnicity"):
+            ethnicity = (options or {}).get("ethnicity")
+            if ethnicity:
+                demographics["ethnicity"] = ethnicity
+
+        reference = self._reference(demographics, measured_dict)
         gold_stage = None
         fev1_measured = measured_dict.get("FEV1")
-        fev1_predicted = None
-        if reference.get("available"):
-            fev1_predicted = (
-                reference.get("values", {}).get("FEV1", {}) or {}
-            ).get("predicted")
-        if not fev1_predicted:
-            # No reference value: the model's prediction is the best
-            # that is at hand, and the note says so.
-            fev1_predicted = predicted_dict.get("FEV1")
+        # The GOLD stage is the measured FEV1 as a fraction of the
+        # **reference** value of the GLI-2012 equations - the rule the
+        # guidelines use.
+        #
+        # Without the reference values there is **no stage**.  The model
+        # predicts a value as well, but that one comes from a model
+        # trained on synthetic traces: it is the model's opinion about
+        # the patient, not what the published equations say about a
+        # person of that age, sex and height.  A clinical grade may not
+        # be built on it, and the code said so in its own comment while
+        # doing exactly that.
+        fev1_reference = (
+            (reference.get("values", {}).get("FEV1", {}) or {}).get("predicted")
+        )
         if pattern in ("Obstructive", "Mixed"):
-            if fev1_measured and fev1_predicted and fev1_predicted > 0:
-                ratio = fev1_measured / fev1_predicted
+            if fev1_measured and fev1_reference and fev1_reference > 0:
+                ratio = fev1_measured / fev1_reference
                 if ratio >= 0.8:
                     gold_stage = "GOLD 1 (Mild)"
                 elif ratio >= 0.5:
@@ -456,15 +565,31 @@ class SpirometryPlugin(ModalityPlugin):
                 else:
                     gold_stage = "GOLD 4 (Very Severe)"
 
-        # Trend analysis (if multiple visits)
-        trend = "stable"
-        if getattr(self, "_last_fev1", None) is not None:
-            fev1_current = measured_dict.get("FEV1") or fev1_predicted
-            if fev1_current < self._last_fev1 * 0.95:
-                trend = "declining"
-            elif fev1_current > self._last_fev1 * 1.05:
-                trend = "improving"
-        self._last_fev1 = float(measured_dict.get("FEV1") or fev1_predicted or 0.0)
+        # The change since the last measured visit.
+        #
+        # A change over time is a comparison of **two measured** values.
+        # With no previous visit there is nothing to compare with, and
+        # the answer is **absent** - the first visit of a patient is not
+        # a "stable" patient, it is a patient with no history yet.  The
+        # estimate of the model may not stand in for a measurement
+        # either: it used to, and a missing FEV1 left a zero behind,
+        # which made every next visit look like an improvement.
+        #
+        # The rule is the one of the ERS/ATS technical standard of 2022:
+        # the FEV1Q index, the measured FEV1 divided by the first
+        # percentile of the FEV1 of adults with lung disease.  The
+        # standard has **no** number below which a change is
+        # significant, so the workstation reports the change and its
+        # direction and leaves the interpretation to the clinician.
+        from clinical import pft_change
+
+        fev1_current = measured_dict.get("FEV1")
+        previous_fev1 = self._previous_fev1(measured, options)
+        change_info = pft_change.change(
+            fev1_current, previous_fev1, demographics.get("sex")
+        )
+        trend = change_info["direction"]
+        self._remember_fev1(fev1_current, options)
 
         if reference.get("available"):
             clinical_note = (
@@ -484,8 +609,32 @@ class SpirometryPlugin(ModalityPlugin):
                 "It is not clinically validated: use the measured values "
                 "and the flow-volume loop, and interpret them yourself. "
                 "There are no reference values because "
-                f"{reference.get('reason', 'the demographics of the patient are not in the record')}."
+                f"{reference.get('reason', 'the demographics of the patient are not in the record')}"
+                ", and without them there is no GOLD stage either: the "
+                "stage is the measured FEV1 against the predicted value "
+                "of the GLI-2012 equations, and the prediction of the "
+                "model is not that value."
             )
+
+        # The note carries the change when there is one, so that the
+        # numbers and the rule travel together.
+        if change_info["direction"] is not None:
+            change_l = change_info["change_l"]
+            change_percent = change_info["change_percent"]
+            change_text = (
+                f" Since the last measured visit the FEV1 "
+                f"{'fell' if change_l < 0 else 'rose'} by "
+                f"{abs(change_l):.2f} L"
+                + (f" ({change_percent:+.1f} %)." if change_percent is not None else ".")
+            )
+            if change_info["fev1q_current"] is not None:
+                change_text += (
+                    f" The FEV1Q is {change_info['fev1q_current']:.2f}"
+                    f" (it was {change_info['fev1q_previous']:.2f}); the "
+                    "ERS/ATS standard of 2022 has no number below which a "
+                    "change is significant, so the interpretation is yours."
+                )
+            clinical_note += change_text
 
         return InferenceOutput(
             modality=self.metadata.name,
@@ -499,10 +648,23 @@ class SpirometryPlugin(ModalityPlugin):
                 "predicted_values": predicted_dict,
                 "measured_values": measured_dict,
                 "reference_values": reference,
+                # The direction of the change since the last measured
+                # visit: "fell", "rose" or "unchanged".  It is absent
+                # when there is no previous visit to compare with.
                 "trend": trend,
-                "fev1_fvc_ratio": measured_dict.get(
-                    "FEV1_FVC", predicted_dict.get("FEV1_FVC", 0)
-                ),
+                # The change itself: the two FEV1Q values, the change in
+                # litre and in per cent, and the reference of the rule.
+                "change": change_info,
+                # The ratio is the **measured** one, or nothing at all.
+                #
+                # The regression head also predicts a ratio, but that one
+                # comes from a model trained on synthetic traces. The
+                # exports call this number "the measured FEV1/FVC", so
+                # filling it with the estimate of the model would put an
+                # estimate under the name of a measurement. The estimate
+                # stays in ``predicted_values``, where it is labelled as
+                # one.
+                "fev1_fvc_ratio": measured_dict.get("FEV1_FVC"),
                 "clinical_note": clinical_note,
             },
             metadata={
