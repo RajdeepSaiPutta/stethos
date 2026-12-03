@@ -277,7 +277,7 @@ export function ReportPanel({ patientContext, modalityResults, fusionResult, onE
       // risk number.
       if (!prognosticationAvailable(r)) return 'Risk: not available — the model could not answer'
       const percentile = prognosticationPercentileLabel(r)
-      return `Risk: ${r.risk_band ?? 'not measured'}${percentile ? ` · ${percentile}` : ''}${r.survival_probability?.['1_year'] != null ? ` · 1-year survival ${Math.round(r.survival_probability['1_year'] * 100)}% (model estimate for the cohort)` : ''}`
+      return `Risk band: ${r.risk_band ?? 'not measured'}${percentile ? ` · ${percentile}` : ''}${r.survival_probability?.['1_year'] != null ? ` · 1-year survival ${Math.round(r.survival_probability['1_year'] * 100)}% (model estimate for the cohort)` : ''}`
     })(),
     classical_cv: (() => {
       const r = modalityResults.classical_cv?.results
