@@ -172,7 +172,7 @@ export function FusionPanel({ results, fusionResult, patientContext: _patientCon
                   <div className="text-[11.5px] text-[var(--text-muted)] space-y-1">
                     {mod === 'breath' && r.results && (
                       <>
-                        <p><span className="text-[var(--text-faint)]">prediction</span> <span className="mono text-[var(--text)]">{r.results.prediction}</span></p>
+                        <p><span className="text-[var(--text-faint)]">prediction</span> <span className="mono text-[var(--text)]">{r.results.prediction ?? 'not predicted'}</span></p>
                         {/* The probability that was not computed is
                             absent: a probability of zero is a statement
                             about the model. */}
@@ -205,7 +205,7 @@ export function FusionPanel({ results, fusionResult, patientContext: _patientCon
                     )}
                     {mod === 'spirometry' && r.results && (
                       <>
-                        <p><span className="text-[var(--text-faint)]">pattern</span> <span>{r.results.pattern}</span></p>
+                        <p><span className="text-[var(--text-faint)]">pattern</span> <span>{r.results.pattern ?? 'pattern not predicted'}</span></p>
                         {r.results.gold_stage && <p><span className="text-[var(--text-faint)]">gold</span> <span className="mono">{r.results.gold_stage}</span></p>}
                       </>
                     )}
@@ -231,8 +231,8 @@ export function FusionPanel({ results, fusionResult, patientContext: _patientCon
   }
 
   const fusion = fusionResult
-  const risk = fusion.fused_results?.risk_level || 'Unknown'
-  const tone = riskTone(risk)
+  const risk = fusion.fused_results?.risk_level ?? null
+  const tone = riskTone(risk ?? undefined)
 
   return (
     <div className="flex-1 max-w-4xl space-y-3">
@@ -245,7 +245,7 @@ export function FusionPanel({ results, fusionResult, patientContext: _patientCon
               cross-attention fusion of {successfulModalities.length} modalities
             </p>
           </div>
-          <span className="mono text-sm font-medium" style={{ color: tone }}>{risk} risk</span>
+          <span className="mono text-sm font-medium" style={{ color: tone }}>{risk ? `${risk} risk` : 'risk not reported'}</span>
         </div>
         <div className="p-3.5">
           <p className="text-[12px] text-[var(--text-muted)] leading-relaxed">{fusion.explanation}</p>
@@ -314,7 +314,7 @@ export function FusionPanel({ results, fusionResult, patientContext: _patientCon
                 <div className="text-[11.5px] text-[var(--text-muted)] space-y-1">
                   {mod === 'breath' && r.results && (
                     <>
-                      <p><span className="text-[var(--text-faint)]">prediction</span> <span className="mono text-[var(--text)]">{r.results.prediction}</span></p>
+                      <p><span className="text-[var(--text-faint)]">prediction</span> <span className="mono text-[var(--text)]">{r.results.prediction ?? 'not predicted'}</span></p>
                       {/* The probability that was not computed is
                           absent: a probability of zero is a statement
                           about the model. */}
@@ -347,7 +347,7 @@ export function FusionPanel({ results, fusionResult, patientContext: _patientCon
                   )}
                   {mod === 'spirometry' && r.results && (
                     <>
-                      <p><span className="text-[var(--text-faint)]">pattern</span> <span>{r.results.pattern}</span></p>
+                      <p><span className="text-[var(--text-faint)]">pattern</span> <span>{r.results.pattern ?? 'pattern not predicted'}</span></p>
                       {r.results.gold_stage && <p><span className="text-[var(--text-faint)]">gold</span> <span className="mono">{r.results.gold_stage}</span></p>}
                     </>
                   )}
