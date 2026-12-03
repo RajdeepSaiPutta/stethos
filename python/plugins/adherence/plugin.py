@@ -290,10 +290,10 @@ class AdherencePlugin(ModalityPlugin):
             ),
             "adherence_status_code": _adherence_status(len(actuations), doses_taken),
             "doses_taken_rule": (
-                f"A dose counts as taken when the model detected an "
-                f"actuation followed by an inhalation within "
-                f"{DOSE_WINDOW_SECONDS:g} s. The count is what the "
-                f"recording carries, not a proof that the drug was inhaled."
+                f"An inhalation is counted after an actuation when the model "
+                f"hears the inhalation within {DOSE_WINDOW_SECONDS:g} s. The "
+                f"count is what the recording carries, not a proof that the "
+                f"drug was inhaled."
             ),
             "warnings": _warnings(actuations, inhalations, techniques),
         }

@@ -164,7 +164,7 @@ class BreathPlugin(ModalityPlugin):
                     "The classifier was trained on the SPRSound corpus of "
                     "paediatric respiratory recordings, with a split by "
                     "patient. Its performance on adults is unknown, and its "
-                    "finding is not a clinical one: it says which class the "
+                    "finding is not clinically validated: it says which class the "
                     "network chose, not what is wrong with the patient."
                 ),
             },
