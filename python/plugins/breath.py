@@ -73,7 +73,7 @@ class BreathPlugin(ModalityPlugin):
                 "Classifies respiratory sounds into normal, crackle, wheeze, "
                 "or both using a CNN on log-mel spectrograms. The corpus was "
                 "paediatric, so the performance on adults is unknown and the "
-                "finding is not a clinical one."
+                "finding is not clinically validated."
             ),
             input_types=["audio/wav", "audio/x-wav", "application/x-npy"],
             output_types=["application/json"],

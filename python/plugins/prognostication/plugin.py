@@ -93,10 +93,12 @@ class PrognosticationPlugin(ModalityPlugin):
             description=(
                 "Places the patient in the training cohort from the planning "
                 "CT, the radiotherapy gross tumour volume and the clinical "
-                "table, and reports the survival probability at one, two and "
-                "five years. Without the structure set the gross tumour "
-                "volume was never measured, so the model refuses and reports "
-                "no risk."
+                "table, and reports a research estimate of survival at one, "
+                "two and five years from a Cox model. The estimate ranks "
+                "patients only moderately well (cross-validated C-index "
+                "0.61) and is not a validated prognostic model. Without the "
+                "structure set the gross tumour volume was never measured, "
+                "so the model refuses and reports no risk."
             ),
             input_types=["application/dicom", "application/zip", "application/x-npy"],
             output_types=["application/json"],

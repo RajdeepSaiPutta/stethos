@@ -111,11 +111,12 @@ class AdherencePlugin(ModalityPlugin):
             display_name="Inhaler Adherence & Technique",
             version="1.0",
             description=(
-                "Analyses a recording of an inhaler session: detects the "
-                "actuation, inhalation and exhalation events, reports whether "
-                "a dose was taken and the relative strength of every "
-                "inhalation. The absolute peak flow is reported only for a "
-                "calibrated recording."
+                "Analyses a recording of an inhaler session: hears the "
+                "actuation, inhalation and exhalation events and reports the "
+                "relative strength of every inhalation. It hears the sounds of "
+                "the session, so it cannot tell whether the drug was inhaled; "
+                "the count is of sounds, never of doses. The absolute peak "
+                "flow is reported only for a calibrated recording."
             ),
             input_types=["audio/wav", "application/x-npy"],
             output_types=["application/json"],
