@@ -157,9 +157,9 @@ const FIXTURES: Record<string, any> = {
         'the drug was inhaled.',
       adherence_status_code: 'inhalation_after_actuation',
       doses_taken_rule:
-        'A dose counts as taken when the model detected an actuation followed by an ' +
-        'inhalation within 5 s. The count is what the recording carries, not a proof ' +
-        'that the drug was inhaled.',
+        'An inhalation is counted after an actuation when the model hears the ' +
+        'inhalation within 5 s. The count is what the recording carries, not a ' +
+        'proof that the drug was inhaled.',
       doses_detected: 8,
       doses_taken: 5,
       // The absolute flow is only reported for a calibrated recording;
@@ -202,9 +202,9 @@ const FIXTURES: Record<string, any> = {
         'the drug was inhaled.',
       adherence_status_code: 'inhalation_after_actuation',
       doses_taken_rule:
-        'A dose counts as taken when the model detected an actuation followed by an ' +
-        'inhalation within 5 s. The count is what the recording carries, not a proof ' +
-        'that the drug was inhaled.',
+        'An inhalation is counted after an actuation when the model hears the ' +
+        'inhalation within 5 s. The count is what the recording carries, not a ' +
+        'proof that the drug was inhaled.',
       doses_detected: 8,
       doses_taken: 5,
       calibrated: false,
@@ -378,7 +378,7 @@ const SESSION_RESULTS: Record<string, any> = {
       clinical_note:
         'The classifier was trained on the SPRSound corpus of paediatric ' +
         'respiratory recordings, with a split by patient. Its performance on ' +
-        'adults is unknown, and its finding is not a clinical one: it says which ' +
+        'adults is unknown, and its finding is not clinically validated: it says which ' +
         'class the network chose, not what is wrong with the patient.',
     },
   },

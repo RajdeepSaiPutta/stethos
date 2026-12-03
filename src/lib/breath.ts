@@ -16,7 +16,7 @@
 export const BREATH_CAVEAT =
   'The model was trained on the SPRSound corpus of paediatric respiratory ' +
   'recordings, with a split by patient: its performance on adults is unknown, ' +
-  'and its finding is not a clinical one.'
+  'and its finding is not clinically validated.'
 
 /**
  * The interpretation of the model with the caveat behind it.

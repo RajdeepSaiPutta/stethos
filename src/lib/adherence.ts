@@ -21,8 +21,8 @@
 
 /** The rule that turns the sounds into a count. */
 export const ADHERENCE_RULE =
-  'A dose counts as taken when the model detected an actuation followed by ' +
-  'an inhalation within 5 s. The count is what the recording carries, not a ' +
+  'An inhalation is counted after an actuation when the model hears the ' +
+  'inhalation within 5 s. The count is what the recording carries, not a ' +
   'proof that the drug was inhaled.'
 
 /** What the model cannot do. */

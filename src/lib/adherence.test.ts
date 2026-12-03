@@ -21,6 +21,11 @@ test('the rule says what the count is and what it is not', () => {
   assert.ok(ADHERENCE_RULE.includes('actuation'), ADHERENCE_RULE)
   assert.ok(ADHERENCE_RULE.includes('within 5 s'), ADHERENCE_RULE)
   assert.ok(ADHERENCE_RULE.includes('not a proof that the drug was inhaled'), ADHERENCE_RULE)
+  // The rule itself must not say a dose was taken: that is the claim the
+  // recording cannot carry, and the sentence that defines the count is
+  // read on its own.
+  assert.ok(!/dose counts as taken/i.test(ADHERENCE_RULE), ADHERENCE_RULE)
+  assert.ok(ADHERENCE_RULE.includes('inhalation is counted'), ADHERENCE_RULE)
 })
 
 test('the caveat says that the model cannot tell', () => {

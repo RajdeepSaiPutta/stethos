@@ -407,7 +407,7 @@ export function AdherenceResult({ result }: { result: ModalityResult }) {
         ]}
       />
       <p className="text-[10.5px] text-[var(--text-faint)] leading-relaxed">
-        {ADHERENCE_RULE} {ADHERENCE_CAVEAT}
+        {r.doses_taken_rule || ADHERENCE_RULE} {ADHERENCE_CAVEAT}
       </p>
       {!calibrated && (
         <p className="text-[11px] text-[var(--text-faint)] leading-relaxed">

@@ -24,8 +24,8 @@ test('the caveat says that the performance on adults is unknown', () => {
   assert.ok(BREATH_CAVEAT.includes('adults is unknown'), BREATH_CAVEAT)
 })
 
-test('the caveat says that the finding is not a clinical one', () => {
-  assert.ok(BREATH_CAVEAT.includes('not a clinical one'), BREATH_CAVEAT)
+test('the caveat says that the finding is not clinically validated', () => {
+  assert.ok(BREATH_CAVEAT.includes('not clinically validated'), BREATH_CAVEAT)
 })
 
 test('the interpretation of the model travels with the caveat', () => {
