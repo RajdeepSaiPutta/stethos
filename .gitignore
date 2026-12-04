@@ -19,6 +19,11 @@ logs/
 python/dist/
 python/data/
 python/models_test/
+# The GLI-2012 reference table is shipped with the sidecar: it is a
+# published look-up table, not a corpus, and the spirometry report needs
+# it on a fresh clone.
+!python/clinical/data/
+!python/clinical/data/gli2012.csv
 src-tauri/binaries/
 
 # installer binaries are large (100 MB - 2.5 GB); CI attaches them to Releases

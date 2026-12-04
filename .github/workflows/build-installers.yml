@@ -51,7 +51,11 @@ jobs:
           # one, so it is not in requirements-sidecar.txt.
           # pdfminer.six reads the text of the PDF report, so the check
           # that the report says the right thing is not skipped.
-          pip install pytest httpx pdfminer.six
+          # tqdm is imported by the training front end that the breath
+          # parity test loads. It is declared in requirements-train.txt;
+          # the quality job is not a training job, so it installs the one
+          # module that test needs.
+          pip install pytest httpx pdfminer.six tqdm
 
       - name: Run the Python test suite
         working-directory: python
