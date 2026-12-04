@@ -12,5 +12,5 @@ the installer bundles the python inference engine and the model weights. a cuda-
 verify the download before installing:
 
 ```powershell
-Get-FileHash .\Stethos_0.1.0_x64-setup.exe -Algorithm SHA256
+Get-FileHash .\Stethos_0.2.0_x64-setup.exe -Algorithm SHA256
 ```

@@ -40,8 +40,8 @@ certutil -hashfile <file> SHA256         # windows
 | **rocm** | linux x64 | ~2.5–2.8 gb | runs every model on an amd gpu through the ROCm execution provider of onnx runtime. |
 
 the linux packages of the three builds have different names — the cpu one
-is `Stethos_0.1.0_amd64.deb`, the cuda one `Stethos_0.1.0_amd64-cuda.deb`
-and the rocm one `Stethos_0.1.0_amd64-rocm.deb` — so they can sit in the
+is `Stethos_0.2.0_amd64.deb`, the cuda one `Stethos_0.2.0_amd64-cuda.deb`
+and the rocm one `Stethos_0.2.0_amd64-rocm.deb` — so they can sit in the
 same download folder without overwriting each other. install **one or the
 other**, not both. if you don't have an nvidia or amd gpu, use the cpu
 build.

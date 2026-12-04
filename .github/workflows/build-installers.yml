@@ -312,7 +312,7 @@ jobs:
 
       # The publish job merges all artifact folders into one directory,
       # so the per-platform files need unique names. Without this the CPU,
-      # CUDA and ROCm legs would all write "Stethos_0.1.0_amd64.deb" and
+      # CUDA and ROCm legs would all write "Stethos_0.2.0_amd64.deb" and
       # the last one to finish would overwrite the other two.
       #
       # The renaming happens BEFORE the checksums are written: the build
@@ -326,7 +326,7 @@ jobs:
           if [ "${{ matrix.cuda }}" = "true" ]; then suffix="-cuda"; fi
           if [ "${{ matrix.rocm }}" = "true" ]; then suffix="-rocm"; fi
           # The installers themselves: the suffix goes in front of the
-          # extension ("Stethos_0.1.0_amd64.deb" -> "..._amd64-cuda.deb").
+          # extension ("Stethos_0.2.0_amd64.deb" -> "..._amd64-cuda.deb").
           # The one-line installer picks the CPU build by skipping every
           # asset whose name contains "cuda" or "rocm".
           if [ -n "$suffix" ]; then
