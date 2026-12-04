@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Calculator, CheckCircle, Info, Trash2, AlertCircle } from 'lucide-react'
+import { Calculator, CheckCircle, Info, Trash2, AlertCircle, Search } from 'lucide-react'
 
 import {
   computeClinicalScore,
@@ -40,6 +40,7 @@ export function ClinicalScoresPanel({ patientId }: { patientId: string }) {
   const [busy, setBusy] = useState(false)
   const [savedNote, setSavedNote] = useState('')
   const [stored, setStored] = useState<StoredClinicalScore[]>([])
+  const [query, setQuery] = useState('')
 
   useEffect(() => {
     let cancelled = false
@@ -89,14 +90,23 @@ export function ClinicalScoresPanel({ patientId }: { patientId: string }) {
   }, [selected])
 
   const grouped = useMemo(() => {
+    const needle = query.trim().toLowerCase()
     const groups = new Map<string, ScoreSpec[]>()
     for (const score of catalogue ?? []) {
+      if (
+        needle &&
+        !`${score.name} ${score.category} ${score.summary}`
+          .toLowerCase()
+          .includes(needle)
+      ) {
+        continue
+      }
       const list = groups.get(score.category) ?? []
       list.push(score)
       groups.set(score.category, list)
     }
     return Array.from(groups.entries())
-  }, [catalogue])
+  }, [catalogue, query])
 
   const missing = selected ? missingRequiredFields(selected, values) : []
 
@@ -200,6 +210,25 @@ export function ClinicalScoresPanel({ patientId }: { patientId: string }) {
             style={{ borderColor: 'var(--border-soft)' }}
             aria-label="Clinical scores"
           >
+            <label className="flex items-center gap-1.5 px-1 pb-1">
+              <Search
+                className="w-3 h-3 flex-shrink-0"
+                style={{ color: 'var(--text-faint)' }}
+                aria-hidden="true"
+              />
+              <input
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder="find a score"
+                aria-label="Find a clinical score"
+                className="w-full bg-[var(--bg)] border border-[var(--border-soft)] rounded-[3px] px-2 py-1 text-[11px] text-[var(--text)]"
+              />
+            </label>
+            {grouped.length === 0 && (
+              <p className="px-2 py-1 text-[11px] text-[var(--text-faint)]">
+                no score matches that name.
+              </p>
+            )}
             {grouped.map(([category, scores]) => (
               <div key={category}>
                 <p className="px-2 py-1 text-[9.5px] uppercase tracking-widest text-[var(--text-faint)]">
