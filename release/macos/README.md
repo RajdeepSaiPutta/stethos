@@ -3,14 +3,15 @@
 | file | notes |
 | --- | --- |
 | `Stethos_<version>_aarch64.dmg` | apple silicon (m1/m2/m3/m4) |
-| `Stethos_<version>_aarch64.app.zip` | raw `.app` bundle |
 
 open the `.dmg`, drag **stethos** into **applications**, and launch it from launchpad or spotlight. the bundle registers itself with launch services, so it shows up in applications immediately.
 
 the dmg is ad-hoc signed. if gatekeeper blocks the first launch, open **system settings → privacy & security** and choose **open anyway** once.
 
-the bundled inference engine uses metal (mps) on apple silicon and falls back to the cpu on intel.
+this is the **cpu** build. it runs the inference engine on the cpu; no metal, mps or other gpu build is shipped, and there is no intel build. the app reports the provider it selected in the status bar and on `http://127.0.0.1:8765/health`.
+
+verify the download before installing:
 
 ```bash
-shasum -a 256 -c SHA256SUMS.txt
+shasum -a 256 -c SHA256SUMS-macos.txt
 ```

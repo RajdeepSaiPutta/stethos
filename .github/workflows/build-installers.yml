@@ -52,10 +52,14 @@ jobs:
           # pdfminer.six reads the text of the PDF report, so the check
           # that the report says the right thing is not skipped.
           # tqdm is imported by the training front end that the breath
-          # parity test loads. It is declared in requirements-train.txt;
-          # the quality job is not a training job, so it installs the one
-          # module that test needs.
-          pip install pytest httpx pdfminer.six tqdm
+          # parity test loads. albumentations rebuilds the training
+          # transform that the preprocessing parity test compares with
+          # the runtime. Both are declared in requirements-train.txt; the
+          # quality job is not a training job, so it installs only the
+          # modules those tests need. Without albumentations the whole
+          # preprocessing module is skipped as one item, which hides
+          # seven tests behind a single "skipped" line.
+          pip install pytest httpx pdfminer.six tqdm albumentations
 
       - name: Run the Python test suite
         working-directory: python
@@ -347,6 +351,12 @@ jobs:
             done
           fi
           if [ -f SHA256SUMS.txt ]; then rm -f SHA256SUMS.txt; fi
+          # Each variant carries its own instructions. The CPU README
+          # would tell a CUDA user to install the CPU build.
+          readme=""
+          if [ "${{ matrix.cuda }}" = "true" ]; then readme="../cuda/linux/README.md"; fi
+          if [ "${{ matrix.rocm }}" = "true" ]; then readme="../cuda/rocm/README.md"; fi
+          if [ -n "$readme" ] && [ -f "$readme" ]; then cp "$readme" README.md; fi
           if [ -f README.md ]; then mv README.md "README-${{ matrix.platform }}${suffix}.md"; fi
 
       # One checksum file per platform and variant, written after the
@@ -380,6 +390,46 @@ jobs:
         with:
           path: dist
           merge-multiple: true
+
+      # GitHub rejects a release asset of 2 GiB or more. The CUDA
+      # installers are 2.09-2.16 GiB, so each one is split into parts
+      # below 2 GiB. The user joins them with `cat` and verifies the
+      # result against the SHA-256 the build job wrote for the whole
+      # file. The instructions travel with the release.
+      - name: Split assets above GitHub's 2 GiB limit
+        shell: bash
+        run: |
+          cd dist
+          list="$(mktemp)"
+          for file in *; do
+            [ -f "$file" ] || continue
+            size="$(stat -c %s "$file")"
+            # GitHub's limit is "less than 2147483648", so a file exactly
+            # at the limit is already too large.
+            if [ "$size" -ge 2147483648 ]; then
+              split -b 1900M -d -a 2 "$file" "$file.part"
+              rm "$file"
+              printf '%s\n' "$file" >> "$list"
+            fi
+          done
+          if [ -s "$list" ]; then
+            {
+              echo "# Reassembling the large installers"
+              echo
+              echo "GitHub does not accept a release asset of 2 GiB or more. The files below were split into numbered parts. Download every part of a file, join them in order, then verify the result against the matching \`SHA256SUMS\` asset."
+              echo
+              while IFS= read -r name; do
+                echo "## \`$name\`"
+                echo
+                echo '```bash'
+                echo "cat '$name'.part* > '$name'"
+                echo '```'
+                echo
+              done < "$list"
+              echo "Verify the joined file against the matching \`SHA256SUMS-*.txt\` asset. The checksum describes the whole file, not the parts."
+            } > REASSEMBLE.md
+          fi
+          rm -f "$list"
 
       - uses: softprops/action-gh-release@v2
         with:

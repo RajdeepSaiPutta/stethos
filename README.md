@@ -370,12 +370,12 @@ Download the installer from
 |---|---|---|
 | Linux x64 | `.deb`, `.rpm`, `.AppImage` | CPU, CUDA and ROCm variants |
 | Windows x64 | `.msi`, `-setup.exe` (NSIS) | CPU |
-| macOS arm64 | `.app`, `.dmg` | CPU (Apple Silicon) |
+| macOS arm64 | `.dmg` | CPU (Apple Silicon) |
 
 Windows CUDA and Windows ROCm are **not** built: there is no CUDA toolkit on
-the Windows runners, and AMD publishes no ROCm wheels for Windows. The
-Windows build runs on the CPU, which is what the sidecar falls back to
-anyway.
+the Windows runners, and AMD publishes no ROCm wheels for Windows. macOS
+ships a CPU build only, with no Metal/MPS path. The Windows and macOS builds
+run on the CPU, which is what the sidecar falls back to anyway.
 
 ## Quickstart
 
