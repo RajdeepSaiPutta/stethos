@@ -32,7 +32,7 @@ def sample_inputs(spec):
 
 def test_registry_is_complete_and_unique():
     scores = registry()
-    assert len(scores) == len(SCORE_IDS) == 19
+    assert len(scores) == len(SCORE_IDS) == 36
     ids = [score["id"] for score in scores]
     assert len(set(ids)) == len(ids)
     for score in scores:
@@ -535,3 +535,363 @@ def test_charlson_weights_and_age():
         "myocardial_infarction": True, "hemiplegia": True,
         "moderate_severe_liver_disease": True,
     })["score"] == 6
+
+
+# -- pneumonia severity and sepsis ------------------------------------------
+
+
+def psi_base(**overrides):
+    base = {
+        "age": 40, "sex": "male",
+        "nursing_home": False, "neoplastic_disease": False,
+        "liver_disease": False, "congestive_heart_failure": False,
+        "cerebrovascular_disease": False, "renal_disease": False,
+        "altered_mental_status": False,
+        "respiratory_rate": 18, "systolic_bp": 120,
+        "temperature_c": 37.0, "heart_rate": 80,
+        "ph": 7.40, "bun_mg_dl": 14, "sodium_mmol_l": 140,
+        "glucose_mg_dl": 100, "hematocrit_percent": 40,
+        "pao2_mmhg": 90, "spo2_percent": 96,
+        "pleural_effusion": False,
+    }
+    base.update(overrides)
+    return base
+
+
+def test_psi_class_one_is_a_screen_not_a_point_total():
+    result = compute("psi", psi_base())
+    assert result["score"] is None
+    assert result["band"] == "Class I"
+    assert result["score_display"] == "Class I"
+
+
+def test_psi_refuses_class_one_without_oxygenation():
+    result = compute("psi", psi_base(pao2_mmhg=None, spo2_percent=None))
+    assert result["band"] == "Indeterminate"
+    assert result["score"] is None
+
+
+def test_psi_stages_the_point_total():
+    assert compute("psi", psi_base(age=60))["band"] == "Class II"
+    assert compute("psi", psi_base(age=80))["band"] == "Class III"
+    assert compute("psi", psi_base(age=100))["band"] == "Class IV"
+    assert compute("psi", psi_base(age=100, neoplastic_disease=True))["score"] == 130
+    assert compute("psi", psi_base(
+        age=100, neoplastic_disease=True, nursing_home=True,
+    ))["band"] == "Class V"
+
+
+def test_psi_uses_the_female_age_adjustment():
+    result = compute("psi", psi_base(age=60, sex="female"))
+    assert result["score"] == 50
+
+
+def test_psi_says_when_the_total_is_a_lower_bound():
+    result = compute("psi", psi_base(
+        age=60, ph=None, bun_mg_dl=None, sodium_mmol_l=None,
+        glucose_mg_dl=None, hematocrit_percent=None,
+    ))
+    assert "lower bound" in result["detail"]
+    assert len(result["missing_inputs"]) == 5
+
+
+def test_qsofa_threshold():
+    absent = {"rr_ge_22": False, "altered_mentation": False, "sbp_le_100": False}
+    assert compute("qsofa", absent)["band"] == "not high risk"
+    one = {**absent, "rr_ge_22": True}
+    assert compute("qsofa", one)["band"] == "not high risk"
+    two = {**one, "sbp_le_100": True}
+    assert compute("qsofa", two)["band"] == "high risk"
+    assert compute("qsofa", two)["score"] == 2
+
+
+# -- pulmonary embolism prognosis and pretest probability --------------------
+
+
+def test_spesi_is_low_risk_only_at_zero():
+    absent = {
+        "age_gt_80": False, "cancer": False, "chronic_cardiopulmonary": False,
+        "heart_rate_ge_110": False, "sbp_lt_100": False, "spo2_lt_90": False,
+    }
+    low = compute("spesi", absent)
+    assert low["score"] == 0
+    assert low["band"] == "low risk"
+    high = compute("spesi", {**absent, "age_gt_80": True})
+    assert high["score"] == 1
+    assert high["band"] == "high risk"
+
+
+def test_revised_geneva_heart_rate_bands():
+    base = {
+        "age_gt_65": False, "previous_vte": False,
+        "surgery_or_fracture_1mo": False, "active_malignancy": False,
+        "unilateral_leg_pain": False, "haemoptysis": False,
+        "leg_palpation_edema": False,
+    }
+    assert compute("geneva_revised", {**base, "heart_rate": 74})["score"] == 0
+    assert compute("geneva_revised", {**base, "heart_rate": 75})["score"] == 3
+    assert compute("geneva_revised", {**base, "heart_rate": 94})["score"] == 3
+    assert compute("geneva_revised", {**base, "heart_rate": 95})["score"] == 5
+
+
+def test_revised_geneva_bands():
+    base = {
+        "age_gt_65": False, "previous_vte": False,
+        "surgery_or_fracture_1mo": False, "active_malignancy": False,
+        "unilateral_leg_pain": False, "haemoptysis": False,
+        "leg_palpation_edema": False, "heart_rate": 74,
+    }
+    assert compute("geneva_revised", base)["band"] == "low"
+    intermediate = {**base, "age_gt_65": True, "previous_vte": True, "heart_rate": 95}
+    assert compute("geneva_revised", intermediate)["band"] == "intermediate"
+    assert compute("geneva_revised", {
+        **intermediate, "unilateral_leg_pain": True,
+    })["band"] == "high"
+
+
+# -- pleural fluid -----------------------------------------------------------
+
+
+def test_lights_criteria_transudate_and_exudate():
+    transudate = compute("lights_criteria", {
+        "pleural_protein_g_dl": 1.0, "serum_protein_g_dl": 7.0,
+        "pleural_ldh_iu_l": 50, "serum_ldh_iu_l": 200,
+        "serum_ldh_upper_limit_iu_l": 250,
+    })
+    assert transudate["band"] == "transudate"
+
+    by_protein = compute("lights_criteria", {
+        "pleural_protein_g_dl": 4.0, "serum_protein_g_dl": 6.0,
+        "pleural_ldh_iu_l": 50, "serum_ldh_iu_l": 200,
+        "serum_ldh_upper_limit_iu_l": 250,
+    })
+    assert by_protein["band"] == "exudate"
+
+    by_ratio = compute("lights_criteria", {
+        "pleural_protein_g_dl": 1.0, "serum_protein_g_dl": 7.0,
+        "pleural_ldh_iu_l": 150, "serum_ldh_iu_l": 200,
+        "serum_ldh_upper_limit_iu_l": 250,
+    })
+    assert by_ratio["band"] == "exudate"
+
+    by_absolute = compute("lights_criteria", {
+        "pleural_protein_g_dl": 1.0, "serum_protein_g_dl": 7.0,
+        "pleural_ldh_iu_l": 100, "serum_ldh_iu_l": 200,
+        "serum_ldh_upper_limit_iu_l": 100,
+    })
+    assert by_absolute["band"] == "exudate"
+
+
+def test_lights_criteria_does_not_call_a_missing_criterion_negative():
+    result = compute("lights_criteria", {
+        "pleural_protein_g_dl": 1.0, "serum_protein_g_dl": 7.0,
+        "pleural_ldh_iu_l": 100, "serum_ldh_iu_l": 200,
+    })
+    assert result["band"] == "indeterminate"
+    third = result["components"][2]
+    assert third["points"] is None
+    assert "not assessable" in third["detail"]
+
+
+# -- ventilation -------------------------------------------------------------
+
+
+def test_rsbi_threshold():
+    assert compute("rsbi", {
+        "respiratory_rate": 20, "tidal_volume_ml": 500,
+    })["band"] == "favourable"
+    boundary = compute("rsbi", {
+        "respiratory_rate": 21, "tidal_volume_ml": 200,
+    })
+    assert boundary["score"] == 105
+    assert boundary["band"] == "unfavourable"
+
+
+def test_rox_index_bands():
+    low = compute("rox_index", {
+        "spo2_percent": 95, "fio2": 40, "respiratory_rate": 20,
+    })
+    assert low["band"] == "low risk of failure"
+    middle = compute("rox_index", {
+        "spo2_percent": 90, "fio2": 60, "respiratory_rate": 35,
+    })
+    assert middle["band"] == "indeterminate"
+    high = compute("rox_index", {
+        "spo2_percent": 90, "fio2": 100, "respiratory_rate": 30,
+    })
+    assert high["band"] == "high risk of failure"
+
+
+def test_rox_index_accepts_a_fio2_fraction():
+    as_fraction = compute("rox_index", {
+        "spo2_percent": 95, "fio2": 0.4, "respiratory_rate": 20,
+    })
+    as_percent = compute("rox_index", {
+        "spo2_percent": 95, "fio2": 40, "respiratory_rate": 20,
+    })
+    assert as_fraction["score"] == as_percent["score"]
+
+
+def test_ards_berlin_severity_and_definition():
+    def ards(pao2, peep=5, bilateral=True, alternative=False):
+        return compute("ards_berlin", {
+            "pao2_mmhg": pao2, "fio2": 100, "peep_cmh2o": peep,
+            "bilateral_infiltrates": bilateral,
+            "alternative_explanation": alternative,
+        })
+
+    assert ards(300)["band"] == "mild"
+    assert ards(250)["band"] == "mild"
+    assert ards(200)["band"] == "moderate"
+    assert ards(150)["band"] == "moderate"
+    assert ards(100)["band"] == "severe"
+    assert ards(80)["band"] == "severe"
+    assert ards(150, peep=4)["band"] == "does not meet the Berlin definition"
+    assert ards(150, bilateral=False)["band"] == "does not meet the Berlin definition"
+    assert ards(150, alternative=True)["band"] == "does not meet the Berlin definition"
+
+
+# -- COPD, interstitial disease and bronchiectasis ---------------------------
+
+
+def test_dose_index_points_and_threshold():
+    low = compute("dose_index", {
+        "mmrc": 1, "fev1_percent_predicted": 80,
+        "current_smoker": False, "exacerbations_past_year": 0,
+    })
+    assert low["score"] == 0
+    assert low["band"] == "lower risk"
+
+    high = compute("dose_index", {
+        "mmrc": 2, "fev1_percent_predicted": 30,
+        "current_smoker": True, "exacerbations_past_year": 2,
+    })
+    assert high["score"] == 4
+    assert high["band"] == "high risk"
+
+    worst = compute("dose_index", {
+        "mmrc": 4, "fev1_percent_predicted": 25,
+        "current_smoker": True, "exacerbations_past_year": 3,
+    })
+    assert worst["score"] == 7
+
+
+def test_composite_physiologic_index_formula():
+    result = compute("cpi", {
+        "dlco_percent_predicted": 50,
+        "fvc_percent_predicted": 70,
+        "fev1_percent_predicted": 80,
+    })
+    assert result["score"] == pytest.approx(48.6, abs=0.05)
+    assert "no published severity cut-off" in result["detail"]
+
+
+def test_faced_points_and_bands():
+    mild = compute("faced", {
+        "fev1_percent_predicted": 60, "age": 60,
+        "pseudomonas_colonization": False, "lobes_involved": 2, "mmrc": 1,
+    })
+    assert mild["score"] == 0
+    assert mild["band"] == "mild"
+
+    severe = compute("faced", {
+        "fev1_percent_predicted": 25, "age": 70,
+        "pseudomonas_colonization": True, "lobes_involved": 3, "mmrc": 3,
+    })
+    assert severe["score"] == 6
+    assert severe["band"] == "severe"
+
+
+# -- sleep, asthma and lung function interpretation --------------------------
+
+
+def test_osa_severity_bands():
+    assert compute("osa_severity", {"ahi": 4.9})["band"] == "no obstructive sleep apnoea"
+    assert compute("osa_severity", {"ahi": 5})["band"] == "mild"
+    assert compute("osa_severity", {"ahi": 14.9})["band"] == "mild"
+    assert compute("osa_severity", {"ahi": 15})["band"] == "moderate"
+    assert compute("osa_severity", {"ahi": 29.9})["band"] == "moderate"
+    assert compute("osa_severity", {"ahi": 30})["band"] == "severe"
+
+
+def test_feno_adult_thresholds():
+    assert compute("feno", {"feno_ppb": 24})["band"] == "low"
+    assert compute("feno", {"feno_ppb": 25})["band"] == "intermediate"
+    assert compute("feno", {"feno_ppb": 50})["band"] == "intermediate"
+    assert compute("feno", {"feno_ppb": 51})["band"] == "high"
+
+
+def test_spirometry_pattern_and_severity():
+    normal = compute("spirometry_pattern", {
+        "fev1_fvc_z": 0, "fvc_z": 0, "fev1_z": 0,
+    })
+    assert normal["band"] == "Normal spirometry"
+    assert "no reduction" in normal["detail"]
+
+    obstruction = compute("spirometry_pattern", {
+        "fev1_fvc_z": -2, "fvc_z": 0, "fev1_z": -2,
+    })
+    assert obstruction["band"] == "Obstructive pattern"
+    assert "mild reduction" in obstruction["detail"]
+
+    restriction = compute("spirometry_pattern", {
+        "fev1_fvc_z": 0, "fvc_z": -2, "fev1_z": -1,
+    })
+    assert restriction["band"] == "Restrictive pattern"
+
+    mixed = compute("spirometry_pattern", {
+        "fev1_fvc_z": -2, "fvc_z": -2, "fev1_z": -3,
+    })
+    assert mixed["band"] == "Mixed pattern"
+    assert "moderate reduction" in mixed["detail"]
+
+    assert "severe reduction" in compute("spirometry_pattern", {
+        "fev1_fvc_z": -2, "fvc_z": 0, "fev1_z": -4.1,
+    })["detail"]
+
+
+# -- performance status and cancer stage -------------------------------------
+
+
+def test_ecog_grades_and_descriptions():
+    assert compute("ecog", {"ecog": 0})["band"] == "ECOG 0"
+    assert "Fully active" in compute("ecog", {"ecog": 0})["detail"]
+    assert compute("ecog", {"ecog": 5})["band"] == "ECOG 5"
+
+
+def test_who_functional_class():
+    assert compute("who_fc", {"who_fc": 1})["band"] == "Class I"
+    assert compute("who_fc", {"who_fc": 4})["band"] == "Class IV"
+    assert compute("who_fc", {"who_fc": 3})["score_display"] == "WHO FC III"
+
+
+def test_tnm_eighth_edition_stage_groups():
+    def stage(t, n, m):
+        return compute("tnm_lung", {
+            "t_stage": t, "n_stage": n, "m_stage": m,
+        })["band"]
+
+    assert stage("tis", "n0", "m0") == "Stage 0"
+    assert stage("t1a", "n0", "m0") == "Stage IA1"
+    assert stage("t1c", "n0", "m0") == "Stage IA3"
+    assert stage("t2a", "n0", "m0") == "Stage IB"
+    assert stage("t2b", "n0", "m0") == "Stage IIA"
+    assert stage("t3", "n0", "m0") == "Stage IIB"
+    assert stage("t1a", "n1", "m0") == "Stage IIB"
+    assert stage("t3", "n1", "m0") == "Stage IIIA"
+    assert stage("t4", "n0", "m0") == "Stage IIIA"
+    assert stage("t2a", "n2", "m0") == "Stage IIIA"
+    assert stage("t3", "n2", "m0") == "Stage IIIB"
+    assert stage("t4", "n1", "m0") == "Stage IIIB"
+    assert stage("t1a", "n3", "m0") == "Stage IIIB"
+    assert stage("t3", "n3", "m0") == "Stage IIIC"
+    assert stage("t4", "n2", "m0") == "Stage IIIC"
+    assert stage("t4", "n3", "m0") == "Stage IIIC"
+    assert stage("t1a", "n0", "m1a") == "Stage IVA"
+    assert stage("t4", "n3", "m1b") == "Stage IVA"
+    assert stage("t1a", "n0", "m1c") == "Stage IVB"
+
+
+def test_tnm_refuses_carcinoma_in_situ_with_spread():
+    with pytest.raises(ValueError):
+        compute("tnm_lung", {"t_stage": "tis", "n_stage": "n1", "m_stage": "m0"})

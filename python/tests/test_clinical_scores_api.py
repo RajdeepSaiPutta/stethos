@@ -54,7 +54,7 @@ def test_the_catalogue_carries_the_form_of_every_score(client):
     response = client.get("/clinical/scores")
     assert response.status_code == 200
     scores = response.json()["scores"]
-    assert len(scores) == 19
+    assert len(scores) == 36
     ids = {score["id"] for score in scores}
     assert {"curb65", "bode", "gold_abe", "abg", "wells_pe", "gap_ipf"} <= ids
     for score in scores:
@@ -101,6 +101,44 @@ def test_a_score_is_stored_with_its_inputs(client, database):
     stored = database.list_clinical_scores("SC-1")
     assert len(stored) == 1
     assert stored[0]["result"]["score"] == 2
+
+
+def test_a_class_only_score_is_stored_without_a_zero(client, database):
+    """A rule that returns a class, not points, stores no number.
+
+    The PSI class I is a triage category. Writing it as zero points
+    would make a reader think the arithmetic had been done and the
+    patient had no risk factors.
+    """
+    database.upsert_patient({"patient_id": "SC-7"})
+    inputs = {
+        "age": 40, "sex": "male", "nursing_home": False,
+        "neoplastic_disease": False, "liver_disease": False,
+        "congestive_heart_failure": False, "cerebrovascular_disease": False,
+        "renal_disease": False, "altered_mental_status": False,
+        "respiratory_rate": 18, "systolic_bp": 120, "temperature_c": 37,
+        "heart_rate": 80, "ph": 7.40, "bun_mg_dl": 14,
+        "sodium_mmol_l": 140, "glucose_mg_dl": 100,
+        "hematocrit_percent": 40, "pao2_mmhg": 90, "spo2_percent": 96,
+        "pleural_effusion": False,
+    }
+    response = client.post(
+        "/patients/SC-7/clinical-scores",
+        json={"score_id": "psi", "inputs": inputs},
+    )
+    assert response.status_code == 200
+    record = response.json()["clinical_score"]
+    assert record["score_value"] is None
+    assert record["band"] == "Class I"
+    assert record["result"]["score"] is None
+    assert record["result"]["score_display"] == "Class I"
+
+    bundle = client.post(
+        "/export/fhir",
+        json={"patient_id": "SC-7", "modality_results": {}},
+    )
+    assert bundle.status_code == 200
+    assert "Class I" in bundle.text
 
 
 def test_the_save_endpoint_cannot_be_told_a_score(client, database):

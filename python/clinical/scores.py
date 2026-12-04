@@ -20,11 +20,17 @@ __all__ = ["CATEGORIES", "SCORE_IDS", "compute", "registry", "score_spec"]
 
 CATEGORIES = [
     "Pneumonia",
+    "Sepsis",
     "COPD",
     "Asthma",
     "Sleep",
     "Pulmonary embolism",
     "Interstitial lung disease",
+    "Pleural",
+    "Ventilation",
+    "Bronchiectasis",
+    "Pulmonary hypertension",
+    "Lung cancer",
     "Gas exchange",
     "Function",
     "Prognosis",
@@ -1303,6 +1309,953 @@ def _charlson(inputs: Dict[str, Any]) -> Dict[str, Any]:
 
 
 # ---------------------------------------------------------------------------
+# Pneumonia severity, sepsis and pleural fluid
+# ---------------------------------------------------------------------------
+
+
+def _psi(inputs: Dict[str, Any]) -> Dict[str, Any]:
+    """The Pneumonia Severity Index of Fine et al.
+
+    The index has two steps. A patient of 50 years or younger with no
+    comorbidity, no abnormal vital sign and no hypoxia is class I and is
+    **not assigned points**; the point total starts at step two. A class
+    that is not a number is returned as a class, never as a zero.
+    """
+    age = _num(inputs, "age", minimum=18, maximum=120)
+    sex = _choice_value(inputs, "sex", ["female", "male"])
+    nursing_home = _flag(inputs, "nursing_home")
+    neoplastic = _flag(inputs, "neoplastic_disease")
+    liver = _flag(inputs, "liver_disease")
+    chf = _flag(inputs, "congestive_heart_failure")
+    cva = _flag(inputs, "cerebrovascular_disease")
+    renal = _flag(inputs, "renal_disease")
+    altered = _flag(inputs, "altered_mental_status")
+    rr = _num(inputs, "respiratory_rate", minimum=0, maximum=80)
+    sbp = _num(inputs, "systolic_bp", minimum=20, maximum=300)
+    temp = _num(inputs, "temperature_c", minimum=25, maximum=45)
+    hr = _num(inputs, "heart_rate", minimum=20, maximum=300)
+    ph = _num(inputs, "ph", minimum=6.5, maximum=8.0, required=False)
+    bun = _num(inputs, "bun_mg_dl", minimum=0, maximum=200, required=False)
+    sodium = _num(inputs, "sodium_mmol_l", minimum=90, maximum=200, required=False)
+    glucose = _num(inputs, "glucose_mg_dl", minimum=0, maximum=1500, required=False)
+    haematocrit = _num(inputs, "hematocrit_percent", minimum=10, maximum=70, required=False)
+    pao2 = _num(inputs, "pao2_mmhg", minimum=10, maximum=700, required=False)
+    spo2 = _num(inputs, "spo2_percent", minimum=50, maximum=100, required=False)
+    effusion = _flag(inputs, "pleural_effusion")
+
+    abnormal_vital = (
+        altered
+        or rr >= 30
+        or sbp < 90
+        or temp < 35
+        or temp >= 40
+        or hr >= 125
+    )
+    hypoxia = (pao2 is not None and pao2 < 60) or (
+        spo2 is not None and spo2 < 90
+    )
+    comorbidity = neoplastic or liver or chf or cva or renal
+    oxygenation_missing = pao2 is None and spo2 is None
+
+    if age <= 50 and not comorbidity and not abnormal_vital and not hypoxia:
+        if oxygenation_missing:
+            return _result(
+                "psi",
+                score=None,
+                band="Indeterminate",
+                detail=(
+                    "The patient would be class I if oxygenation were normal, but "
+                    "neither PaO₂ nor SpO₂ was entered. Class I cannot be confirmed "
+                    "without an oxygenation assessment."
+                ),
+                components=[
+                    {
+                        "label": "Step 1 screen",
+                        "points": None,
+                        "detail": "Oxygenation was not measured.",
+                    }
+                ],
+                inputs=inputs,
+                notes=[
+                    "Class I requires a PaO₂ of 60 mmHg or more, or an SpO₂ of 90 % or "
+                    "more; without either value the class is not assigned.",
+                    "A class that was not confirmed is shown as indeterminate, not as "
+                    "the lowest-risk class.",
+                ],
+                extra={"score_display": "Indeterminate", "score_unit": "class"},
+            )
+        return _result(
+            "psi",
+            score=None,
+            band="Class I",
+            detail=(
+                "Class I: age 50 years or younger, no listed comorbidity, no abnormal "
+                "vital sign and no hypoxia. The derivation cohort mortality was 0.1 %."
+            ),
+            components=[
+                {
+                    "label": "Step 1 screen",
+                    "points": None,
+                    "detail": "No risk factor that moves the patient to step 2.",
+                }
+            ],
+            inputs=inputs,
+            notes=[
+                "Class I is a triage category, not a point total; no score is assigned.",
+                "The index was derived for community-acquired pneumonia and supports "
+                "the site of care. It is not an order to admit or discharge.",
+            ],
+            extra={"score_display": "Class I", "score_unit": "class"},
+        )
+
+    age_points = age if sex == "male" else age - 10
+    items = [
+        ("Age (female: age − 10)", age_points, f"{_fmt(age)} years, {sex}"),
+        ("Nursing home resident", 10 if nursing_home else 0, "yes" if nursing_home else "no"),
+        ("Neoplastic disease", 30 if neoplastic else 0, "yes" if neoplastic else "no"),
+        ("Liver disease", 20 if liver else 0, "yes" if liver else "no"),
+        ("Congestive heart failure", 10 if chf else 0, "yes" if chf else "no"),
+        ("Cerebrovascular disease", 10 if cva else 0, "yes" if cva else "no"),
+        ("Renal disease", 10 if renal else 0, "yes" if renal else "no"),
+        ("Altered mental status", 20 if altered else 0, "yes" if altered else "no"),
+        ("Respiratory rate ≥ 30/min", 20 if rr >= 30 else 0, f"{_fmt(rr)} /min"),
+        ("Systolic BP < 90 mmHg", 20 if sbp < 90 else 0, f"{_fmt(sbp)} mmHg"),
+        ("Temperature < 35 or ≥ 40 °C", 15 if (temp < 35 or temp >= 40) else 0, f"{_fmt(temp)} °C"),
+        ("Heart rate ≥ 125/min", 10 if hr >= 125 else 0, f"{_fmt(hr)} /min"),
+        ("pH < 7.35", 30 if ph is not None and ph < 7.35 else 0, "not measured" if ph is None else f"{ph:.2f}"),
+        ("BUN ≥ 30 mg/dL", 20 if bun is not None and bun >= 30 else 0, "not measured" if bun is None else f"{_fmt(bun)} mg/dL"),
+        ("Sodium < 130 mmol/L", 20 if sodium is not None and sodium < 130 else 0, "not measured" if sodium is None else f"{_fmt(sodium)} mmol/L"),
+        ("Glucose ≥ 250 mg/dL", 10 if glucose is not None and glucose >= 250 else 0, "not measured" if glucose is None else f"{_fmt(glucose)} mg/dL"),
+        ("Haematocrit < 30 %", 10 if haematocrit is not None and haematocrit < 30 else 0, "not measured" if haematocrit is None else f"{_fmt(haematocrit)} %"),
+        ("PaO₂ < 60 mmHg or SpO₂ < 90 %", 10 if hypoxia else 0, "yes" if hypoxia else "no"),
+        ("Pleural effusion", 10 if effusion else 0, "yes" if effusion else "no"),
+    ]
+    components = [
+        {"label": label, "points": _fmt(points), "detail": detail}
+        for label, points, detail in items
+    ]
+    score = sum(points for _, points, _ in items)
+    missing = []
+    if ph is None:
+        missing.append("arterial pH")
+    if bun is None:
+        missing.append("blood urea nitrogen")
+    if sodium is None:
+        missing.append("sodium")
+    if glucose is None:
+        missing.append("glucose")
+    if haematocrit is None:
+        missing.append("haematocrit")
+    if pao2 is None and spo2 is None:
+        missing.append("PaO₂ or SpO₂")
+    if score <= 70:
+        cls, mortality = "II", "0.6 %"
+        detail = f"Class II (≤ 70 points). Mortality in the derivation cohort was {mortality}."
+    elif score <= 90:
+        cls, mortality = "III", "2.8 %"
+        detail = f"Class III (71–90 points). Mortality in the derivation cohort was {mortality}."
+    elif score <= 130:
+        cls, mortality = "IV", "8.2 %"
+        detail = f"Class IV (91–130 points). Mortality in the derivation cohort was {mortality}."
+    else:
+        cls, mortality = "V", "29.2 %"
+        detail = f"Class V (> 130 points). Mortality in the derivation cohort was {mortality}."
+
+    if missing:
+        detail = (
+            f"{detail} These variables were not measured: {', '.join(missing)}. "
+            "The point total is therefore a lower bound and the class may be underestimated."
+        )
+    extra = {
+        "score_display": f"Class {cls} ({_fmt(score)} points)",
+        "score_unit": "points",
+    }
+    if missing:
+        extra["missing_inputs"] = missing
+    return _result(
+        "psi",
+        score=score,
+        band=f"Class {cls}",
+        detail=detail,
+        components=components,
+        inputs=inputs,
+        notes=[
+            "A laboratory value that was not measured adds no point, so the point total "
+            "is a lower bound; the missing values are listed and the class may be "
+            "underestimated.",
+            "The class describes the risk of the derivation cohort. It does not replace "
+            "the clinician's judgement about the site of care.",
+        ],
+        extra=extra,
+    )
+
+
+def _qsofa(inputs: Dict[str, Any]) -> Dict[str, Any]:
+    components = [
+        {"label": "Respiratory rate ≥ 22/min", "points": 1 if _flag(inputs, "rr_ge_22") else 0},
+        {"label": "Altered mentation (GCS < 15)", "points": 1 if _flag(inputs, "altered_mentation") else 0},
+        {"label": "Systolic BP ≤ 100 mmHg", "points": 1 if _flag(inputs, "sbp_le_100") else 0},
+    ]
+    score = sum(item["points"] for item in components)
+    if score >= 2:
+        band = "high risk"
+        detail = (
+            "Two or three criteria are present. In a patient with a suspected "
+            "infection, this identifies a higher risk of a poor outcome and prompts "
+            "assessment for organ dysfunction."
+        )
+    else:
+        band = "not high risk"
+        detail = "Fewer than two criteria are present; qSOFA does not identify a higher risk."
+    return _result(
+        "qsofa",
+        score=score,
+        band=band,
+        detail=detail,
+        components=components,
+        inputs=inputs,
+        notes=[
+            "qSOFA is a bedside prompt, not the definition of sepsis. Sepsis is "
+            "defined as a suspected infection with organ dysfunction, and the SOFA "
+            "score is the measure of that dysfunction.",
+            "A qSOFA below 2 does not exclude sepsis.",
+        ],
+    )
+
+
+def _spesi(inputs: Dict[str, Any]) -> Dict[str, Any]:
+    components = [
+        {"label": "Age > 80 years", "points": 1 if _flag(inputs, "age_gt_80") else 0},
+        {"label": "History of cancer", "points": 1 if _flag(inputs, "cancer") else 0},
+        {"label": "Chronic cardiopulmonary disease", "points": 1 if _flag(inputs, "chronic_cardiopulmonary") else 0},
+        {"label": "Heart rate ≥ 110/min", "points": 1 if _flag(inputs, "heart_rate_ge_110") else 0},
+        {"label": "Systolic BP < 100 mmHg", "points": 1 if _flag(inputs, "sbp_lt_100") else 0},
+        {"label": "SpO₂ < 90 %", "points": 1 if _flag(inputs, "spo2_lt_90") else 0},
+    ]
+    score = sum(item["points"] for item in components)
+    if score == 0:
+        band = "low risk"
+        detail = (
+            "No criterion is present. The 30-day mortality of this group in the "
+            "derivation cohort was about 1.0 %."
+        )
+    else:
+        band = "high risk"
+        detail = (
+            f"{score} criterion/criteria present. The 30-day mortality of this group "
+            "in the derivation cohort was about 10.9 %."
+        )
+    return _result(
+        "spesi",
+        score=score,
+        band=band,
+        detail=detail,
+        components=components,
+        inputs=inputs,
+        notes=[
+            "The simplified PESI is a prognostic rule for confirmed pulmonary "
+            "embolism; it is not a diagnostic score.",
+            "The mortality figures are cohort estimates, not a prediction for this patient.",
+        ],
+    )
+
+
+def _geneva_revised(inputs: Dict[str, Any]) -> Dict[str, Any]:
+    heart_rate = _num(inputs, "heart_rate", minimum=20, maximum=300)
+    if heart_rate < 75:
+        hr_points = 0
+        hr_detail = f"{_fmt(heart_rate)} /min (< 75)"
+    elif heart_rate < 95:
+        hr_points = 3
+        hr_detail = f"{_fmt(heart_rate)} /min (75–94)"
+    else:
+        hr_points = 5
+        hr_detail = f"{_fmt(heart_rate)} /min (≥ 95)"
+    components = [
+        {"label": "Age > 65 years", "points": 1 if _flag(inputs, "age_gt_65") else 0},
+        {"label": "Previous DVT or PE", "points": 3 if _flag(inputs, "previous_vte") else 0},
+        {"label": "Surgery or fracture within 1 month", "points": 2 if _flag(inputs, "surgery_or_fracture_1mo") else 0},
+        {"label": "Active malignancy", "points": 2 if _flag(inputs, "active_malignancy") else 0},
+        {"label": "Unilateral lower limb pain", "points": 3 if _flag(inputs, "unilateral_leg_pain") else 0},
+        {"label": "Haemoptysis", "points": 2 if _flag(inputs, "haemoptysis") else 0},
+        {"label": "Heart rate", "points": hr_points, "detail": hr_detail},
+        {"label": "Pain on deep palpation and unilateral oedema", "points": 4 if _flag(inputs, "leg_palpation_edema") else 0},
+    ]
+    score = sum(item["points"] for item in components)
+    band, detail = _band(
+        score,
+        [
+            (3, "low", "0–3: low probability of pulmonary embolism."),
+            (10, "intermediate", "4–10: intermediate probability."),
+            (None, "high", "11–22: high probability."),
+        ],
+    )
+    return _result(
+        "geneva_revised",
+        score=score,
+        band=band,
+        detail=detail,
+        components=components,
+        inputs=inputs,
+        notes=[
+            "This is the revised Geneva score of 2006, not the original Geneva score.",
+            "The score estimates pretest probability; it is not a diagnosis and it "
+            "does not replace the diagnostic algorithm of the clinician.",
+        ],
+    )
+
+
+def _lights_criteria(inputs: Dict[str, Any]) -> Dict[str, Any]:
+    pleural_protein = _num(inputs, "pleural_protein_g_dl", minimum=0.1, maximum=12)
+    serum_protein = _num(inputs, "serum_protein_g_dl", minimum=0.1, maximum=15)
+    pleural_ldh = _num(inputs, "pleural_ldh_iu_l", minimum=1, maximum=5000)
+    serum_ldh = _num(inputs, "serum_ldh_iu_l", minimum=1, maximum=5000)
+    ldh_uln = _num(inputs, "serum_ldh_upper_limit_iu_l", minimum=1, maximum=5000, required=False)
+
+    protein_ratio = pleural_protein / serum_protein
+    ldh_ratio = pleural_ldh / serum_ldh
+    protein_positive = protein_ratio > 0.5
+    ldh_ratio_positive = ldh_ratio > 0.6
+    ldh_absolute_positive = None if ldh_uln is None else pleural_ldh > (2.0 / 3.0) * ldh_uln
+
+    components = [
+        {
+            "label": "Pleural / serum protein > 0.5",
+            "points": 1 if protein_positive else 0,
+            "detail": f"{protein_ratio:.2f}",
+        },
+        {
+            "label": "Pleural / serum LDH > 0.6",
+            "points": 1 if ldh_ratio_positive else 0,
+            "detail": f"{ldh_ratio:.2f}",
+        },
+        {
+            "label": "Pleural LDH > 2/3 of the serum upper limit",
+            "points": None if ldh_absolute_positive is None else (1 if ldh_absolute_positive else 0),
+            "detail": (
+                "not assessable: the serum LDH upper limit was not entered"
+                if ldh_absolute_positive is None
+                else (
+                    f"{_fmt(pleural_ldh)} IU/L vs {_fmt((2.0 / 3.0) * ldh_uln)} IU/L"
+                )
+            ),
+        },
+    ]
+
+    if protein_positive or ldh_ratio_positive or ldh_absolute_positive is True:
+        band = "exudate"
+        detail = (
+            "At least one of Light's criteria is met, so the fluid is classified as an "
+            "exudate."
+        )
+    elif ldh_absolute_positive is None:
+        band = "indeterminate"
+        detail = (
+            "Neither the protein nor the LDH ratio is positive, but the third criterion "
+            "cannot be checked without the serum LDH upper limit. The fluid cannot be "
+            "called a transudate on this data."
+        )
+    else:
+        band = "transudate"
+        detail = "None of Light's three criteria is met, so the fluid is classified as a transudate."
+
+    return _result(
+        "lights_criteria",
+        score=None,
+        band=band,
+        detail=detail,
+        components=components,
+        inputs=inputs,
+        notes=[
+            "Light's criteria classify an effusion as an exudate when any one of the "
+            "three criteria is met.",
+            "The criteria misclassify some transudates as exudates, especially in "
+            "patients on diuretics or with heart failure. The serum-to-pleural protein "
+            "gradient and the clinical context remain part of the assessment.",
+            "A criterion that cannot be checked is shown as not assessable; it is never "
+            "counted as negative.",
+        ],
+        extra={"score_display": band.capitalize(), "score_unit": "class"},
+    )
+
+
+# ---------------------------------------------------------------------------
+# Ventilation and oxygenation
+# ---------------------------------------------------------------------------
+
+
+def _rsbi(inputs: Dict[str, Any]) -> Dict[str, Any]:
+    respiratory_rate = _num(inputs, "respiratory_rate", minimum=1, maximum=80)
+    tidal_volume_ml = _num(inputs, "tidal_volume_ml", minimum=50, maximum=2000)
+    rsbi = respiratory_rate / (tidal_volume_ml / 1000.0)
+    if rsbi < 105:
+        band = "favourable"
+        detail = (
+            "Below 105 breaths/min/L, the threshold below which the derivation cohort "
+            "was more likely to wean successfully."
+        )
+    else:
+        band = "unfavourable"
+        detail = (
+            "At or above 105 breaths/min/L, the threshold above which the derivation "
+            "cohort was more likely to fail a weaning trial."
+        )
+    components = [
+        {"label": "Respiratory rate", "points": None, "detail": f"{_fmt(respiratory_rate)} /min"},
+        {"label": "Tidal volume", "points": None, "detail": f"{_fmt(tidal_volume_ml)} mL"},
+        {"label": "Rapid shallow breathing index", "points": None, "detail": f"{rsbi:.1f} breaths/min/L"},
+    ]
+    return _result(
+        "rsbi",
+        score=round(rsbi, 1),
+        band=band,
+        detail=detail,
+        components=components,
+        inputs=inputs,
+        notes=[
+            "The index is measured during a spontaneous breathing trial, with the "
+            "patient breathing through a T-piece or with low pressure support.",
+            "The threshold of 105 was derived in a single-centre cohort; it supports, "
+            "but does not replace, the clinical assessment of readiness to extubate.",
+        ],
+        extra={"score_display": f"{rsbi:.0f} breaths/min/L", "score_unit": "breaths/min/L"},
+    )
+
+
+def _rox_index(inputs: Dict[str, Any]) -> Dict[str, Any]:
+    spo2 = _num(inputs, "spo2_percent", minimum=50, maximum=100)
+    fio2 = _num(inputs, "fio2", minimum=0.21, maximum=100)
+    respiratory_rate = _num(inputs, "respiratory_rate", minimum=1, maximum=80)
+    fio2_fraction = fio2 / 100.0 if fio2 > 1 else fio2
+    if fio2_fraction < 0.21:
+        raise ValueError("fio2 must be at least 0.21 or 21 %")
+    rox = (spo2 / fio2_fraction) / respiratory_rate
+    if rox >= 4.88:
+        band = "low risk of failure"
+        detail = (
+            "At or above 4.88, the value associated with success of high-flow nasal "
+            "cannula therapy in the derivation cohort."
+        )
+    elif rox < 3.85:
+        band = "high risk of failure"
+        detail = (
+            "Below 3.85, the value associated with failure of high-flow nasal cannula "
+            "therapy in the derivation cohort."
+        )
+    else:
+        band = "indeterminate"
+        detail = (
+            "Between 3.85 and 4.88, the zone in which the index did not separate "
+            "success from failure clearly."
+        )
+    components = [
+        {"label": "SpO₂", "points": None, "detail": f"{_fmt(spo2)} %"},
+        {"label": "FiO₂", "points": None, "detail": f"{fio2_fraction * 100:.0f} %"},
+        {"label": "Respiratory rate", "points": None, "detail": f"{_fmt(respiratory_rate)} /min"},
+        {"label": "ROX index", "points": None, "detail": f"{rox:.2f}"},
+    ]
+    return _result(
+        "rox_index",
+        score=round(rox, 2),
+        band=band,
+        detail=detail,
+        components=components,
+        inputs={**inputs, "fio2": fio2_fraction},
+        notes=[
+            "The index is read after 2, 6 and 12 hours of high-flow nasal cannula "
+            "therapy; a single value is not a decision.",
+            "The cut-offs come from a derivation cohort and have not been validated in "
+            "every cause of acute hypoxaemic respiratory failure.",
+        ],
+        extra={"score_display": f"{rox:.2f}", "score_unit": "index"},
+    )
+
+
+def _ards_berlin(inputs: Dict[str, Any]) -> Dict[str, Any]:
+    pao2 = _num(inputs, "pao2_mmhg", minimum=10, maximum=700)
+    fio2 = _num(inputs, "fio2", minimum=0.21, maximum=100)
+    peep = _num(inputs, "peep_cmh2o", minimum=0, maximum=40)
+    bilateral = _flag(inputs, "bilateral_infiltrates")
+    alternative = _flag(inputs, "alternative_explanation")
+    fio2_fraction = fio2 / 100.0 if fio2 > 1 else fio2
+    if fio2_fraction < 0.21:
+        raise ValueError("fio2 must be at least 0.21 or 21 %")
+    pf_ratio = pao2 / fio2_fraction
+
+    components = [
+        {"label": "PaO₂", "points": None, "detail": f"{_fmt(pao2)} mmHg"},
+        {"label": "FiO₂", "points": None, "detail": f"{fio2_fraction * 100:.0f} %"},
+        {"label": "PEEP", "points": None, "detail": f"{_fmt(peep)} cmH₂O"},
+        {"label": "Bilateral infiltrates", "points": None, "detail": "yes" if bilateral else "no"},
+        {"label": "Alternative explanation", "points": None, "detail": "yes" if alternative else "no"},
+        {"label": "PaO₂/FiO₂", "points": None, "detail": f"{pf_ratio:.0f} mmHg"},
+    ]
+
+    reasons = []
+    if not bilateral:
+        reasons.append("the opacities are not bilateral")
+    if alternative:
+        reasons.append("the respiratory failure is fully explained by another cause")
+    if peep < 5:
+        reasons.append("PEEP is below 5 cmH₂O")
+    if pf_ratio > 300:
+        reasons.append("the PaO₂/FiO₂ ratio is above 300 mmHg")
+    if reasons:
+        band = "does not meet the Berlin definition"
+        detail = "It does not meet the definition because " + "; ".join(reasons) + "."
+    elif pf_ratio > 200:
+        band = "mild"
+        detail = "Mild ARDS: PaO₂/FiO₂ above 200 and at most 300 mmHg with PEEP at least 5 cmH₂O."
+    elif pf_ratio > 100:
+        band = "moderate"
+        detail = "Moderate ARDS: PaO₂/FiO₂ above 100 and at most 200 mmHg with PEEP at least 5 cmH₂O."
+    else:
+        band = "severe"
+        detail = "Severe ARDS: PaO₂/FiO₂ at most 100 mmHg with PEEP at least 5 cmH₂O."
+
+    return _result(
+        "ards_berlin",
+        score=round(pf_ratio, 0),
+        band=band,
+        detail=detail,
+        components=components,
+        inputs={**inputs, "fio2": fio2_fraction},
+        notes=[
+            "The Berlin definition also requires onset within one week of a known "
+            "insult or new or worsening respiratory symptoms, and opacities that are "
+            "not fully explained by cardiac failure or fluid overload. The two "
+            "findings above record the clinician's assessment of the last point.",
+            "The severity bands are the ones of the Berlin definition; they are not a "
+            "treatment algorithm.",
+        ],
+        extra={"score_display": f"{pf_ratio:.0f} mmHg", "score_unit": "mmHg"},
+    )
+
+
+# ---------------------------------------------------------------------------
+# COPD, interstitial disease and bronchiectasis
+# ---------------------------------------------------------------------------
+
+
+def _dose_index(inputs: Dict[str, Any]) -> Dict[str, Any]:
+    mmrc = _int(inputs, "mmrc", minimum=0, maximum=4)
+    fev1 = _num(inputs, "fev1_percent_predicted", minimum=1, maximum=150)
+    current_smoker = _flag(inputs, "current_smoker")
+    exacerbations = _int(inputs, "exacerbations_past_year", minimum=0, maximum=50)
+
+    if mmrc <= 1:
+        dyspnoea_points = 0
+    elif mmrc == 2:
+        dyspnoea_points = 1
+    elif mmrc == 3:
+        dyspnoea_points = 2
+    else:
+        dyspnoea_points = 3
+    if fev1 >= 50:
+        obstruction_points = 0
+    elif fev1 >= 30:
+        obstruction_points = 1
+    else:
+        obstruction_points = 2
+    smoking_points = 1 if current_smoker else 0
+    exacerbation_points = 1 if exacerbations >= 2 else 0
+
+    components = [
+        {"label": "Dyspnoea (mMRC)", "points": dyspnoea_points, "detail": f"grade {mmrc}"},
+        {"label": "Airflow obstruction", "points": obstruction_points, "detail": f"FEV₁ {_fmt(fev1)} % predicted"},
+        {"label": "Current smoker", "points": smoking_points, "detail": "yes" if current_smoker else "no"},
+        {"label": "Exacerbations in the past year", "points": exacerbation_points, "detail": f"{exacerbations}"},
+    ]
+    score = sum(item["points"] for item in components)
+    if score >= 4:
+        band = "high risk"
+        detail = (
+            "A DOSE index of 4 or more, the threshold associated with an increased "
+            "risk of exacerbation and death in the derivation and validation cohorts."
+        )
+    else:
+        band = "lower risk"
+        detail = "A DOSE index below 4."
+    return _result(
+        "dose_index",
+        score=score,
+        band=band,
+        detail=detail,
+        components=components,
+        inputs=inputs,
+        notes=[
+            "The DOSE index was derived in COPD; it combines dyspnoea, obstruction, "
+            "smoking and exacerbation history.",
+            "It does not replace the exacerbation history or the clinical assessment.",
+        ],
+    )
+
+
+def _cpi(inputs: Dict[str, Any]) -> Dict[str, Any]:
+    dlco = _num(inputs, "dlco_percent_predicted", minimum=1, maximum=150)
+    fvc = _num(inputs, "fvc_percent_predicted", minimum=1, maximum=150)
+    fev1 = _num(inputs, "fev1_percent_predicted", minimum=1, maximum=150)
+    cpi = 91.0 - 0.65 * dlco - 0.53 * fvc + 0.34 * fev1
+    components = [
+        {"label": "DLCO % predicted", "points": None, "detail": f"{_fmt(dlco)} %"},
+        {"label": "FVC % predicted", "points": None, "detail": f"{_fmt(fvc)} %"},
+        {"label": "FEV₁ % predicted", "points": None, "detail": f"{_fmt(fev1)} %"},
+        {"label": "Composite physiologic index", "points": None, "detail": f"{cpi:.1f}"},
+    ]
+    return _result(
+        "cpi",
+        score=round(cpi, 1),
+        band="index",
+        detail=(
+            "A continuous index of physiologic impairment. Higher values indicate worse "
+            "physiology; the index has no published severity cut-off."
+        ),
+        components=components,
+        inputs=inputs,
+        notes=[
+            "The CPI was derived in idiopathic pulmonary fibrosis and correlates with "
+            "the extent of disease on CT.",
+            "It is a continuous index, not a stage and not a prediction of survival for "
+            "this patient.",
+        ],
+        extra={"score_display": f"{cpi:.1f}", "score_unit": "index"},
+    )
+
+
+def _faced(inputs: Dict[str, Any]) -> Dict[str, Any]:
+    fev1 = _num(inputs, "fev1_percent_predicted", minimum=1, maximum=150)
+    age = _num(inputs, "age", minimum=18, maximum=110)
+    pseudomonas = _flag(inputs, "pseudomonas_colonization")
+    lobes = _int(inputs, "lobes_involved", minimum=1, maximum=6)
+    mmrc = _int(inputs, "mmrc", minimum=0, maximum=4)
+
+    if fev1 >= 50:
+        fev1_points = 0
+    elif fev1 >= 30:
+        fev1_points = 1
+    else:
+        fev1_points = 2
+    age_points = 1 if age >= 70 else 0
+    pseudomonas_points = 1 if pseudomonas else 0
+    extension_points = 1 if lobes >= 3 else 0
+    dyspnoea_points = 1 if mmrc >= 3 else 0
+
+    components = [
+        {"label": "FEV₁", "points": fev1_points, "detail": f"{_fmt(fev1)} % predicted"},
+        {"label": "Age", "points": age_points, "detail": f"{_fmt(age)} years"},
+        {"label": "Pseudomonas colonisation", "points": pseudomonas_points, "detail": "yes" if pseudomonas else "no"},
+        {"label": "Lobes involved", "points": extension_points, "detail": f"{lobes}"},
+        {"label": "Dyspnoea (mMRC)", "points": dyspnoea_points, "detail": f"grade {mmrc}"},
+    ]
+    score = sum(item["points"] for item in components)
+    if score <= 2:
+        band, mortality = "mild", "4 %"
+        detail = f"Mild FACED (0–2). Five-year mortality in the derivation cohort was {mortality}."
+    elif score <= 4:
+        band, mortality = "moderate", "25 %"
+        detail = f"Moderate FACED (3–4). Five-year mortality in the derivation cohort was {mortality}."
+    else:
+        band, mortality = "severe", "56 %"
+        detail = f"Severe FACED (5–7). Five-year mortality in the derivation cohort was {mortality}."
+    return _result(
+        "faced",
+        score=score,
+        band=band,
+        detail=detail,
+        components=components,
+        inputs=inputs,
+        notes=[
+            "FACED was derived in non-cystic fibrosis bronchiectasis and predicts "
+            "mortality and exacerbation risk.",
+            "The mortality figures are cohort estimates, not a prediction for this patient.",
+        ],
+    )
+
+
+# ---------------------------------------------------------------------------
+# Sleep, asthma and lung function interpretation
+# ---------------------------------------------------------------------------
+
+
+def _osa_severity(inputs: Dict[str, Any]) -> Dict[str, Any]:
+    ahi = _num(inputs, "ahi", minimum=0, maximum=200)
+    if ahi < 5:
+        band = "no obstructive sleep apnoea"
+        detail = "An apnoea–hypopnoea index below 5 events per hour."
+    elif ahi < 15:
+        band = "mild"
+        detail = "Mild obstructive sleep apnoea: 5 to fewer than 15 events per hour."
+    elif ahi < 30:
+        band = "moderate"
+        detail = "Moderate obstructive sleep apnoea: 15 to fewer than 30 events per hour."
+    else:
+        band = "severe"
+        detail = "Severe obstructive sleep apnoea: 30 or more events per hour."
+    components = [
+        {"label": "Apnoea–hypopnoea index", "points": None, "detail": f"{ahi:.1f} events/h"},
+    ]
+    return _result(
+        "osa_severity",
+        score=round(ahi, 1),
+        band=band,
+        detail=detail,
+        components=components,
+        inputs=inputs,
+        notes=[
+            "The severity bands are the ones of the American Academy of Sleep Medicine.",
+            "The diagnosis of obstructive sleep apnoea also requires symptoms or a "
+            "comorbidity; the index alone is not the diagnosis.",
+        ],
+        extra={"score_display": f"{ahi:.1f} events/h", "score_unit": "events/h"},
+    )
+
+
+def _feno(inputs: Dict[str, Any]) -> Dict[str, Any]:
+    feno = _num(inputs, "feno_ppb", minimum=0, maximum=300)
+    if feno < 25:
+        band = "low"
+        detail = (
+            "Below 25 ppb. In an adult, a low value argues against eosinophilic "
+            "airway inflammation."
+        )
+    elif feno <= 50:
+        band = "intermediate"
+        detail = "25–50 ppb. The value does not clearly separate the two states."
+    else:
+        band = "high"
+        detail = (
+            "Above 50 ppb. In an adult, a high value supports eosinophilic airway "
+            "inflammation and a response to corticosteroids."
+        )
+    components = [{"label": "FeNO", "points": None, "detail": f"{feno:.0f} ppb"}]
+    return _result(
+        "feno",
+        score=round(feno, 1),
+        band=band,
+        detail=detail,
+        components=components,
+        inputs=inputs,
+        notes=[
+            "These are the adult thresholds of the ATS clinical practice guideline; "
+            "the thresholds for children are lower.",
+            "Smoking and inhaled or oral corticosteroids lower FeNO. The value supports "
+            "the assessment; it does not diagnose asthma by itself.",
+        ],
+        extra={"score_display": f"{feno:.0f} ppb", "score_unit": "ppb"},
+    )
+
+
+def _spirometry_pattern(inputs: Dict[str, Any]) -> Dict[str, Any]:
+    ratio_z = _num(inputs, "fev1_fvc_z", minimum=-10, maximum=10)
+    fvc_z = _num(inputs, "fvc_z", minimum=-10, maximum=10)
+    fev1_z = _num(inputs, "fev1_z", minimum=-10, maximum=10)
+
+    obstruction = ratio_z < -1.645
+    low_fvc = fvc_z < -1.645
+    if obstruction and low_fvc:
+        pattern = "Mixed pattern"
+        pattern_detail = (
+            "The FEV₁/FVC ratio and the FVC are both below the lower limit of normal. "
+            "A low FVC with obstruction can be pseudorestriction from air trapping; "
+            "confirm restriction with lung volumes."
+        )
+    elif obstruction:
+        pattern = "Obstructive pattern"
+        pattern_detail = "The FEV₁/FVC ratio is below the lower limit of normal."
+    elif low_fvc:
+        pattern = "Restrictive pattern"
+        pattern_detail = (
+            "The FVC is below the lower limit of normal with a preserved FEV₁/FVC "
+            "ratio. Confirm restriction with lung volumes."
+        )
+    else:
+        pattern = "Normal spirometry"
+        pattern_detail = (
+            "The FEV₁/FVC ratio and the FVC are at or above the lower limit of normal."
+        )
+
+    if fev1_z >= -1.645:
+        severity = "no reduction"
+    elif fev1_z >= -2.5:
+        severity = "mild reduction"
+    elif fev1_z >= -4.0:
+        severity = "moderate reduction"
+    else:
+        severity = "severe reduction"
+
+    components = [
+        {"label": "FEV₁/FVC z-score", "points": None, "detail": f"{ratio_z:.2f}"},
+        {"label": "FVC z-score", "points": None, "detail": f"{fvc_z:.2f}"},
+        {"label": "FEV₁ z-score", "points": None, "detail": f"{fev1_z:.2f}"},
+        {"label": "Pattern", "points": None, "detail": pattern},
+        {"label": "Severity", "points": None, "detail": f"{severity} in FEV₁"},
+    ]
+    return _result(
+        "spirometry_pattern",
+        score=None,
+        band=pattern,
+        detail=f"{pattern}: {pattern_detail} FEV₁ shows {severity}.",
+        components=components,
+        inputs=inputs,
+        notes=[
+            "The lower limit of normal is a z-score of −1.645 (the fifth percentile) "
+            "in the ERS/ATS 2022 interpretive strategy.",
+            "The severity scale is the one of the same standard: mild −1.65 to −2.5, "
+            "moderate −2.5 to −4.0 and severe below −4.0.",
+            "A restrictive pattern on spirometry is a suggestion; total lung capacity "
+            "is needed to confirm restriction.",
+        ],
+        extra={"score_display": pattern, "score_unit": "pattern"},
+    )
+
+
+# ---------------------------------------------------------------------------
+# Performance status and cancer stage
+# ---------------------------------------------------------------------------
+
+
+def _ecog(inputs: Dict[str, Any]) -> Dict[str, Any]:
+    grade = _int(inputs, "ecog", minimum=0, maximum=5)
+    descriptions = {
+        0: "Fully active, able to carry on all pre-disease performance without restriction.",
+        1: "Restricted in physically strenuous activity but ambulatory and able to carry out light work.",
+        2: "Ambulatory and capable of all self-care but unable to carry out any work; up and about more than 50 % of waking hours.",
+        3: "Capable of only limited self-care; confined to bed or chair more than 50 % of waking hours.",
+        4: "Completely disabled; cannot carry out any self-care; totally confined to bed or chair.",
+        5: "Dead.",
+    }
+    return _result(
+        "ecog",
+        score=grade,
+        band=f"ECOG {grade}",
+        detail=descriptions[grade],
+        components=[{"label": "ECOG performance status", "points": grade, "detail": descriptions[grade]}],
+        inputs=inputs,
+        notes=[
+            "Performance status is assigned by the clinician from the patient's "
+            "function; it is not computed from the other values.",
+            "The grade is used in oncology and in the assessment for lung "
+            "transplantation; it is not a treatment decision by itself.",
+        ],
+        extra={"score_display": f"ECOG {grade}", "score_unit": "grade"},
+    )
+
+
+def _who_fc(inputs: Dict[str, Any]) -> Dict[str, Any]:
+    functional_class = _int(inputs, "who_fc", minimum=1, maximum=4)
+    descriptions = {
+        1: "No limitation of physical activity; ordinary physical activity does not cause undue dyspnoea or fatigue.",
+        2: "Slight limitation of physical activity; comfortable at rest, but ordinary activity causes dyspnoea or fatigue.",
+        3: "Marked limitation of physical activity; comfortable at rest, but less than ordinary activity causes dyspnoea or fatigue.",
+        4: "Unable to carry out any physical activity without symptoms; dyspnoea or fatigue may be present at rest.",
+    }
+    roman = {1: "I", 2: "II", 3: "III", 4: "IV"}[functional_class]
+    return _result(
+        "who_fc",
+        score=functional_class,
+        band=f"Class {roman}",
+        detail=descriptions[functional_class],
+        components=[{"label": "WHO functional class", "points": functional_class, "detail": descriptions[functional_class]}],
+        inputs=inputs,
+        notes=[
+            "The WHO functional class is a clinical judgement about breathlessness "
+            "and activity in pulmonary hypertension.",
+            "It is not derived from haemodynamics and it is not a treatment decision.",
+        ],
+        extra={"score_display": f"WHO FC {roman}", "score_unit": "class"},
+    )
+
+
+def _tnm_lung(inputs: Dict[str, Any]) -> Dict[str, Any]:
+    t = _choice_value(inputs, "t_stage", ["tis", "t1a", "t1b", "t1c", "t2a", "t2b", "t3", "t4"])
+    n = _choice_value(inputs, "n_stage", ["n0", "n1", "n2", "n3"])
+    m = _choice_value(inputs, "m_stage", ["m0", "m1a", "m1b", "m1c"])
+
+    if t == "tis" and (n != "n0" or m != "m0"):
+        raise ValueError("carcinoma in situ is only staged as Tis N0 M0")
+
+    if m in ("m1a", "m1b"):
+        stage = "IVA"
+    elif m == "m1c":
+        stage = "IVB"
+    elif t == "tis":
+        stage = "0"
+    elif n == "n0":
+        stage = {
+            "t1a": "IA1",
+            "t1b": "IA2",
+            "t1c": "IA3",
+            "t2a": "IB",
+            "t2b": "IIA",
+            "t3": "IIB",
+            "t4": "IIIA",
+        }[t]
+    elif n == "n1":
+        if t in ("t1a", "t1b", "t1c", "t2a", "t2b"):
+            stage = "IIB"
+        elif t == "t3":
+            stage = "IIIA"
+        else:
+            stage = "IIIB"
+    elif n == "n2":
+        if t in ("t1a", "t1b", "t1c", "t2a", "t2b"):
+            stage = "IIIA"
+        elif t == "t3":
+            stage = "IIIB"
+        else:
+            stage = "IIIC"
+    else:
+        if t in ("t1a", "t1b", "t1c", "t2a", "t2b"):
+            stage = "IIIB"
+        else:
+            stage = "IIIC"
+
+    labels = {
+        "tis": "Tis",
+        "t1a": "T1a",
+        "t1b": "T1b",
+        "t1c": "T1c",
+        "t2a": "T2a",
+        "t2b": "T2b",
+        "t3": "T3",
+        "t4": "T4",
+        "n0": "N0",
+        "n1": "N1",
+        "n2": "N2",
+        "n3": "N3",
+        "m0": "M0",
+        "m1a": "M1a",
+        "m1b": "M1b",
+        "m1c": "M1c",
+    }
+    components = [
+        {"label": "Primary tumour", "points": None, "detail": labels[t]},
+        {"label": "Regional nodes", "points": None, "detail": labels[n]},
+        {"label": "Distant metastasis", "points": None, "detail": labels[m]},
+    ]
+    return _result(
+        "tnm_lung",
+        score=None,
+        band=f"Stage {stage}",
+        detail=(
+            f"Stage {stage} of the IASLC eighth edition for {labels[t]} {labels[n]} "
+            f"{labels[m]} non-small cell lung cancer."
+        ),
+        components=components,
+        inputs=inputs,
+        notes=[
+            "The stage grouping is the eighth edition of the IASLC/UICC TNM "
+            "classification for non-small cell lung cancer.",
+            "The group does not distinguish clinical from pathologic stage, and it "
+            "does not apply to small cell lung cancer or mesothelioma.",
+            "The T, N and M descriptors are assigned from imaging, biopsy and "
+            "surgical findings by the clinical team.",
+        ],
+        extra={"score_display": f"Stage {stage}", "score_unit": "stage"},
+    )
+
+
+# ---------------------------------------------------------------------------
 # citations and the registry
 # ---------------------------------------------------------------------------
 
@@ -1379,6 +2332,84 @@ _CHARLSON_CITATION = (
     "Charlson ME, Pompei P, Ales KL, MacKenzie CR. A new method of classifying "
     "prognostic comorbidity in longitudinal studies: development and validation. "
     "J Chronic Dis. 1987;40(5):373–383."
+)
+_PSI_CITATION = (
+    "Fine MJ, Auble TE, Yealy DM, et al. A prediction rule to identify low-risk "
+    "patients with community-acquired pneumonia. N Engl J Med. 1997;336(4):243–250."
+)
+_QSOFA_CITATION = (
+    "Singer M, Deutschman CS, Seymour CW, et al. The Third International Consensus "
+    "Definitions for Sepsis and Septic Shock (Sepsis-3). JAMA. 2016;315(8):801–810."
+)
+_SPESI_CITATION = (
+    "Jiménez D, Aujesky D, Moores L, et al. Simplification of the pulmonary embolism "
+    "severity index for prognostication in patients with acute symptomatic pulmonary "
+    "embolism. Arch Intern Med. 2010;170(15):1383–1389."
+)
+_GENEVA_CITATION = (
+    "Le Gal G, Righini M, Roy PM, et al. Prediction of pulmonary embolism in the "
+    "emergency department: the revised Geneva score. Ann Intern Med. 2006;144(3):165–171."
+)
+_LIGHT_CITATION = (
+    "Light RW, Macgregor MI, Luchsinger PC, Ball WC Jr. Pleural effusions: the "
+    "diagnostic separation of transudates and exudates. Ann Intern Med. "
+    "1972;77(4):507–513."
+)
+_RSBI_CITATION = (
+    "Yang KL, Tobin MJ. A prospective study of indexes predicting the outcome of "
+    "trials of weaning from mechanical ventilation. N Engl J Med. 1991;324(21):1445–1450."
+)
+_ROX_CITATION = (
+    "Roca O, Caralt B, Messika J, et al. An index combining respiratory rate and "
+    "oxygenation to predict outcome of nasal high-flow therapy. Am J Respir Crit Care "
+    "Med. 2019;199(11):1368–1376."
+)
+_ARDS_CITATION = (
+    "ARDS Definition Task Force; Ranieri VM, Rubenfeld GD, Thompson BT, et al. Acute "
+    "respiratory distress syndrome: the Berlin Definition. JAMA. 2012;307(23):2526–2533."
+)
+_DOSE_CITATION = (
+    "Jones RC, Donaldson GC, Chavannes NH, et al. Derivation and validation of a "
+    "composite index of severity in patients with COPD. Thorax. 2009;64(8):678–683."
+)
+_CPI_CITATION = (
+    "Wells AU, Desai SR, Rubens MB, et al. Idiopathic pulmonary fibrosis: a composite "
+    "physiologic index derived from disease extent observed by computed tomography. "
+    "Am J Respir Crit Care Med. 2003;167(7):962–969."
+)
+_FACED_CITATION = (
+    "Martinez-Garcia MA, de Gracia J, Vendrell Relat M, et al. Multidimensional approach "
+    "to non-cystic fibrosis bronchiectasis: the FACED score. Eur Respir J. "
+    "2014;43(5):1357–1365."
+)
+_AHI_CITATION = (
+    "Kapur VK, Auckley DH, Chowdhuri S, et al. Clinical practice guideline for "
+    "diagnostic testing for adult obstructive sleep apnea: an American Academy of Sleep "
+    "Medicine clinical practice guideline. J Clin Sleep Med. 2017;13(3):479–504."
+)
+_FENO_CITATION = (
+    "Dweik RA, Boggs PB, Erzurum SC, et al. An official ATS clinical practice "
+    "guideline: interpretation of exhaled nitric oxide levels (FENO) for clinical "
+    "applications. Am J Respir Crit Care Med. 2011;184(5):602–615."
+)
+_SPIRO_PATTERN_CITATION = (
+    "Stanojevic S, Kaminsky DA, Miller MR, et al. ERS/ATS technical standard on "
+    "interpretive strategies for routine lung function tests. Eur Respir J. "
+    "2022;60(1):2101499."
+)
+_ECOG_CITATION = (
+    "Oken MM, Creech RH, Tormey DC, et al. Toxicity and response criteria of the "
+    "Eastern Cooperative Oncology Group. Am J Clin Oncol. 1982;5(6):649–655."
+)
+_WHO_FC_CITATION = (
+    "Rich S, ed. Primary pulmonary hypertension: executive summary from the World "
+    "Symposium on Primary Pulmonary Hypertension 1998. World Health Organization; 1998."
+)
+_TNM_CITATION = (
+    "Goldstraw P, Chansky K, Crowley J, et al. The IASLC Lung Cancer Staging Project: "
+    "proposals for revision of the TNM stage groupings in the forthcoming (eighth) "
+    "edition of the TNM classification for lung cancer. J Thorac Oncol. "
+    "2016;11(1):39–51."
 )
 
 
@@ -1722,6 +2753,303 @@ _SPEC_LIST = [
         ],
         _charlson,
         41,
+    ),
+    _spec(
+        "psi",
+        "Pneumonia Severity Index (PSI)",
+        "Pneumonia",
+        "The Fine class and point total for community-acquired pneumonia.",
+        _PSI_CITATION,
+        [
+            _number("age", "Age", unit="years", minimum=18, maximum=120),
+            _choice(
+                "sex",
+                "Sex",
+                [{"value": "female", "label": "Female"}, {"value": "male", "label": "Male"}],
+            ),
+            _bool("nursing_home", "Nursing home resident"),
+            _bool("neoplastic_disease", "Neoplastic disease"),
+            _bool("liver_disease", "Liver disease"),
+            _bool("congestive_heart_failure", "Congestive heart failure"),
+            _bool("cerebrovascular_disease", "Cerebrovascular disease"),
+            _bool("renal_disease", "Renal disease"),
+            _bool("altered_mental_status", "Altered mental status"),
+            _number("respiratory_rate", "Respiratory rate", unit="/min", minimum=0, maximum=80),
+            _number("systolic_bp", "Systolic blood pressure", unit="mmHg", minimum=20, maximum=300),
+            _number("temperature_c", "Temperature", unit="°C", minimum=25, maximum=45, step=0.1),
+            _number("heart_rate", "Heart rate", unit="/min", minimum=20, maximum=300),
+            _number("ph", "Arterial pH", minimum=6.5, maximum=8.0, step=0.01, optional=True),
+            _number("bun_mg_dl", "Blood urea nitrogen", unit="mg/dL", minimum=0, maximum=200, optional=True),
+            _number("sodium_mmol_l", "Sodium", unit="mmol/L", minimum=90, maximum=200, optional=True),
+            _number("glucose_mg_dl", "Glucose", unit="mg/dL", minimum=0, maximum=1500, optional=True),
+            _number("hematocrit_percent", "Haematocrit", unit="%", minimum=10, maximum=70, optional=True),
+            _number("pao2_mmhg", "PaO₂", unit="mmHg", minimum=10, maximum=700, optional=True),
+            _number("spo2_percent", "SpO₂", unit="%", minimum=50, maximum=100, optional=True),
+            _bool("pleural_effusion", "Pleural effusion"),
+        ],
+        _psi,
+        405,
+    ),
+    _spec(
+        "qsofa",
+        "qSOFA",
+        "Sepsis",
+        "The three bedside criteria of Sepsis-3 for a suspected infection.",
+        _QSOFA_CITATION,
+        [
+            _bool("rr_ge_22", "Respiratory rate ≥ 22/min"),
+            _bool("altered_mentation", "Altered mentation (GCS < 15)"),
+            _bool("sbp_le_100", "Systolic BP ≤ 100 mmHg"),
+        ],
+        _qsofa,
+        3,
+    ),
+    _spec(
+        "spesi",
+        "Simplified PESI (sPESI)",
+        "Pulmonary embolism",
+        "Six items that identify low-risk pulmonary embolism.",
+        _SPESI_CITATION,
+        [
+            _bool("age_gt_80", "Age > 80 years"),
+            _bool("cancer", "History of cancer"),
+            _bool("chronic_cardiopulmonary", "Chronic cardiopulmonary disease"),
+            _bool("heart_rate_ge_110", "Heart rate ≥ 110/min"),
+            _bool("sbp_lt_100", "Systolic BP < 100 mmHg"),
+            _bool("spo2_lt_90", "SpO₂ < 90 %"),
+        ],
+        _spesi,
+        6,
+    ),
+    _spec(
+        "geneva_revised",
+        "Revised Geneva score",
+        "Pulmonary embolism",
+        "The revised Geneva pretest probability of pulmonary embolism.",
+        _GENEVA_CITATION,
+        [
+            _bool("age_gt_65", "Age > 65 years"),
+            _bool("previous_vte", "Previous DVT or PE"),
+            _bool("surgery_or_fracture_1mo", "Surgery or fracture within 1 month"),
+            _bool("active_malignancy", "Active malignancy"),
+            _bool("unilateral_leg_pain", "Unilateral lower limb pain"),
+            _bool("haemoptysis", "Haemoptysis"),
+            _number("heart_rate", "Heart rate", unit="/min", minimum=20, maximum=300),
+            _bool("leg_palpation_edema", "Pain on deep palpation and unilateral oedema"),
+        ],
+        _geneva_revised,
+        22,
+    ),
+    _spec(
+        "lights_criteria",
+        "Light's criteria",
+        "Pleural",
+        "The pleural fluid protein and LDH criteria for an exudate.",
+        _LIGHT_CITATION,
+        [
+            _number("pleural_protein_g_dl", "Pleural fluid protein", unit="g/dL", minimum=0.1, maximum=12, step=0.1),
+            _number("serum_protein_g_dl", "Serum protein", unit="g/dL", minimum=0.1, maximum=15, step=0.1),
+            _number("pleural_ldh_iu_l", "Pleural fluid LDH", unit="IU/L", minimum=1, maximum=5000),
+            _number("serum_ldh_iu_l", "Serum LDH", unit="IU/L", minimum=1, maximum=5000),
+            _number("serum_ldh_upper_limit_iu_l", "Serum LDH upper limit of normal", unit="IU/L", minimum=1, maximum=5000, optional=True),
+        ],
+        _lights_criteria,
+        0,
+    ),
+    _spec(
+        "rsbi",
+        "Rapid shallow breathing index",
+        "Ventilation",
+        "Respiratory rate divided by tidal volume, for a weaning trial.",
+        _RSBI_CITATION,
+        [
+            _number("respiratory_rate", "Respiratory rate", unit="/min", minimum=1, maximum=80),
+            _number("tidal_volume_ml", "Tidal volume", unit="mL", minimum=50, maximum=2000),
+        ],
+        _rsbi,
+        0,
+    ),
+    _spec(
+        "rox_index",
+        "ROX index",
+        "Ventilation",
+        "SpO₂/FiO₂ divided by respiratory rate, for high-flow nasal cannula.",
+        _ROX_CITATION,
+        [
+            _number("spo2_percent", "SpO₂", unit="%", minimum=50, maximum=100),
+            _number("fio2", "FiO₂", unit="%", minimum=21, maximum=100),
+            _number("respiratory_rate", "Respiratory rate", unit="/min", minimum=1, maximum=80),
+        ],
+        _rox_index,
+        0,
+    ),
+    _spec(
+        "ards_berlin",
+        "ARDS severity (Berlin)",
+        "Ventilation",
+        "The Berlin definition and severity of acute respiratory distress syndrome.",
+        _ARDS_CITATION,
+        [
+            _number("pao2_mmhg", "PaO₂", unit="mmHg", minimum=10, maximum=700),
+            _number("fio2", "FiO₂", unit="%", minimum=21, maximum=100),
+            _number("peep_cmh2o", "PEEP", unit="cmH₂O", minimum=0, maximum=40),
+            _bool("bilateral_infiltrates", "Bilateral opacities on imaging"),
+            _bool("alternative_explanation", "Fully explained by cardiac failure or fluid overload"),
+        ],
+        _ards_berlin,
+        0,
+    ),
+    _spec(
+        "dose_index",
+        "DOSE index",
+        "COPD",
+        "Dyspnoea, obstruction, smoking and exacerbations in COPD.",
+        _DOSE_CITATION,
+        [
+            _number("mmrc", "mMRC grade", minimum=0, maximum=4),
+            _number("fev1_percent_predicted", "FEV₁ % predicted", unit="%", minimum=1, maximum=150, step=0.1),
+            _bool("current_smoker", "Current smoker"),
+            _number("exacerbations_past_year", "Exacerbations in the past year", minimum=0, maximum=50),
+        ],
+        _dose_index,
+        7,
+    ),
+    _spec(
+        "cpi",
+        "Composite Physiologic Index (CPI)",
+        "Interstitial lung disease",
+        "A continuous index of physiologic impairment in fibrotic disease.",
+        _CPI_CITATION,
+        [
+            _number("dlco_percent_predicted", "DLCO % predicted", unit="%", minimum=1, maximum=150, step=0.1),
+            _number("fvc_percent_predicted", "FVC % predicted", unit="%", minimum=1, maximum=150, step=0.1),
+            _number("fev1_percent_predicted", "FEV₁ % predicted", unit="%", minimum=1, maximum=150, step=0.1),
+        ],
+        _cpi,
+        100,
+    ),
+    _spec(
+        "faced",
+        "FACED score",
+        "Bronchiectasis",
+        "Five items that predict mortality in non-cystic fibrosis bronchiectasis.",
+        _FACED_CITATION,
+        [
+            _number("fev1_percent_predicted", "FEV₁ % predicted", unit="%", minimum=1, maximum=150, step=0.1),
+            _number("age", "Age", unit="years", minimum=18, maximum=110),
+            _bool("pseudomonas_colonization", "Chronic Pseudomonas colonisation"),
+            _number("lobes_involved", "Lobes involved", minimum=1, maximum=6),
+            _number("mmrc", "mMRC grade", minimum=0, maximum=4),
+        ],
+        _faced,
+        7,
+    ),
+    _spec(
+        "osa_severity",
+        "OSA severity (AHI)",
+        "Sleep",
+        "The AASM severity bands of the apnoea–hypopnoea index.",
+        _AHI_CITATION,
+        [
+            _number("ahi", "Apnoea–hypopnoea index", unit="events/h", minimum=0, maximum=200, step=0.1),
+        ],
+        _osa_severity,
+        0,
+    ),
+    _spec(
+        "feno",
+        "FeNO interpretation",
+        "Asthma",
+        "The adult ATS thresholds for exhaled nitric oxide.",
+        _FENO_CITATION,
+        [
+            _number("feno_ppb", "FeNO", unit="ppb", minimum=0, maximum=300, step=1),
+        ],
+        _feno,
+        0,
+    ),
+    _spec(
+        "spirometry_pattern",
+        "Spirometry pattern (ERS/ATS 2022)",
+        "Function",
+        "Obstruction, restriction and severity from the z-scores.",
+        _SPIRO_PATTERN_CITATION,
+        [
+            _number("fev1_fvc_z", "FEV₁/FVC z-score", minimum=-10, maximum=10, step=0.01),
+            _number("fvc_z", "FVC z-score", minimum=-10, maximum=10, step=0.01),
+            _number("fev1_z", "FEV₁ z-score", minimum=-10, maximum=10, step=0.01),
+        ],
+        _spirometry_pattern,
+        0,
+    ),
+    _spec(
+        "ecog",
+        "ECOG performance status",
+        "Lung cancer",
+        "The six grades of the Eastern Cooperative Oncology Group.",
+        _ECOG_CITATION,
+        [
+            _number("ecog", "ECOG grade", minimum=0, maximum=5),
+        ],
+        _ecog,
+        5,
+    ),
+    _spec(
+        "who_fc",
+        "WHO functional class",
+        "Pulmonary hypertension",
+        "The four functional classes of the World Health Organization.",
+        _WHO_FC_CITATION,
+        [
+            _number("who_fc", "WHO functional class", minimum=1, maximum=4),
+        ],
+        _who_fc,
+        4,
+    ),
+    _spec(
+        "tnm_lung",
+        "Lung cancer TNM stage (8th)",
+        "Lung cancer",
+        "The IASLC eighth edition stage group from T, N and M.",
+        _TNM_CITATION,
+        [
+            _choice(
+                "t_stage",
+                "Primary tumour (T)",
+                [
+                    {"value": "tis", "label": "Tis"},
+                    {"value": "t1a", "label": "T1a"},
+                    {"value": "t1b", "label": "T1b"},
+                    {"value": "t1c", "label": "T1c"},
+                    {"value": "t2a", "label": "T2a"},
+                    {"value": "t2b", "label": "T2b"},
+                    {"value": "t3", "label": "T3"},
+                    {"value": "t4", "label": "T4"},
+                ],
+            ),
+            _choice(
+                "n_stage",
+                "Regional nodes (N)",
+                [
+                    {"value": "n0", "label": "N0"},
+                    {"value": "n1", "label": "N1"},
+                    {"value": "n2", "label": "N2"},
+                    {"value": "n3", "label": "N3"},
+                ],
+            ),
+            _choice(
+                "m_stage",
+                "Distant metastasis (M)",
+                [
+                    {"value": "m0", "label": "M0"},
+                    {"value": "m1a", "label": "M1a"},
+                    {"value": "m1b", "label": "M1b"},
+                    {"value": "m1c", "label": "M1c"},
+                ],
+            ),
+        ],
+        _tnm_lung,
+        0,
     ),
 ]
 
