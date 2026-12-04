@@ -14,6 +14,24 @@ import logging
 logger = logging.getLogger(__name__)
 
 
+def _fhir_instant(value: datetime) -> str:
+    """Format a datetime as a FHIR instant.
+
+    FHIR wants UTC written with a ``Z`` suffix. ``isoformat`` on an
+    aware UTC datetime already ends in ``+00:00``, so appending ``Z``
+    produced ``...+00:00Z``, which the official validator rejects. A
+    naive value is taken as UTC, because every caller here means UTC.
+    """
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    return (
+        value.astimezone(timezone.utc)
+        .replace(tzinfo=None)
+        .isoformat(timespec="seconds")
+        + "Z"
+    )
+
+
 class FHIRResourceType(Enum):
     DIAGNOSTIC_REPORT = "DiagnosticReport"
     SERVICE_REQUEST = "ServiceRequest"
@@ -253,7 +271,7 @@ class FHIRBundleBuilder:
                 "display": "ambulatory",
             },
             "subject": {"reference": f"Patient/{self.patient_id}"},
-            "period": {"start": started.isoformat() + "Z"},
+            "period": {"start": _fhir_instant(started)},
         }
         self.entries.insert(1, {"resource": encounter, "fullUrl": f"urn:uuid:{self.encounter_id}"})
         return self.encounter_id
@@ -424,7 +442,7 @@ class FHIRBundleBuilder:
             "description": text,
             "subject": {"reference": f"Patient/{self.patient_id}"},
             "encounter": {"reference": f"Encounter/{self.encounter_id}"},
-            "created": made.isoformat() + "Z",
+            "created": _fhir_instant(made),
             "note": [
                 {
                     "text": (
@@ -507,8 +525,8 @@ class FHIRBundleBuilder:
             },
             "subject": {"reference": f"Patient/{self.patient_id}"},
             "encounter": {"reference": f"Encounter/{self.encounter_id}"},
-            "effectiveDateTime": issued.isoformat() + "Z",
-            "issued": issued.isoformat() + "Z",
+            "effectiveDateTime": _fhir_instant(issued),
+            "issued": _fhir_instant(issued),
             "performer": [{"reference": f"Device/{performer_id}", "display": performer_id}],
             "conclusion": conclusion,
             "conclusionCode": self._build_conclusion_codes(modality, result),
@@ -608,8 +626,8 @@ class FHIRBundleBuilder:
             "code": {"coding": [code]},
             "subject": {"reference": f"Patient/{subject_id}"},
             "encounter": {"reference": f"Encounter/{encounter_id}"},
-            "effectiveDateTime": issued.isoformat() + "Z",
-            "issued": issued.isoformat() + "Z",
+            "effectiveDateTime": _fhir_instant(issued),
+            "issued": _fhir_instant(issued),
         }
         if value_quantity is not None:
             obs["valueQuantity"] = value_quantity
@@ -1181,8 +1199,8 @@ class FHIRBundleBuilder:
             },
             "subject": {"reference": f"Patient/{self.patient_id}"},
             "encounter": {"reference": f"Encounter/{self.encounter_id}"},
-            "effectiveDateTime": issued.isoformat() + "Z",
-            "issued": issued.isoformat() + "Z",
+            "effectiveDateTime": _fhir_instant(issued),
+            "issued": _fhir_instant(issued),
             "valueCodeableConcept": {
                 "coding": [{
                     "system": "http://snomed.info/sct",
@@ -1245,7 +1263,7 @@ class FHIRBundleBuilder:
                     },
                     "subject": {"reference": f"Patient/{self.patient_id}"},
                     "encounter": {"reference": f"Encounter/{self.encounter_id}"},
-                    "effectiveDateTime": issued.isoformat() + "Z",
+                    "effectiveDateTime": _fhir_instant(issued),
                     "valueCodeableConcept": {
                         "coding": [{
                             "system": "http://snomed.info/sct",
@@ -1287,7 +1305,7 @@ class FHIRBundleBuilder:
                     },
                     "subject": {"reference": f"Patient/{self.patient_id}"},
                     "encounter": {"reference": f"Encounter/{self.encounter_id}"},
-                    "effectiveDateTime": issued.isoformat() + "Z",
+                    "effectiveDateTime": _fhir_instant(issued),
                     "valueQuantity": {
                         "value": float(value),
                         "unit": "ratio",
@@ -1349,7 +1367,7 @@ class FHIRBundleBuilder:
                 },
                 "subject": {"reference": f"Patient/{self.patient_id}"},
                 "encounter": {"reference": f"Encounter/{self.encounter_id}"},
-                "effectiveDateTime": issued.isoformat() + "Z",
+                "effectiveDateTime": _fhir_instant(issued),
                 "valueQuantity": {
                     "value": value,
                     "unit": unit,
@@ -1395,7 +1413,7 @@ class FHIRBundleBuilder:
                 },
                 "subject": {"reference": f"Patient/{self.patient_id}"},
                 "encounter": {"reference": f"Encounter/{self.encounter_id}"},
-                "effectiveDateTime": issued.isoformat() + "Z",
+                "effectiveDateTime": _fhir_instant(issued),
                 "valueCodeableConcept": {
                     "coding": [{
                         "system": "http://snomed.info/sct",
@@ -1764,7 +1782,7 @@ class FHIRBundleBuilder:
             "type": "collection",
             "id": str(uuid.uuid4()),
             "meta": {
-                "lastUpdated": datetime.now(timezone.utc).isoformat() + "Z"
+                "lastUpdated": _fhir_instant(datetime.now(timezone.utc))
             },
             "entry": self.entries
         }

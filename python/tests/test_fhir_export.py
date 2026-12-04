@@ -619,3 +619,47 @@ def test_the_conclusion_codes_are_codeable_concepts():
         coding = concept["coding"][0]
         assert coding["system"]
         assert coding["code"]
+
+
+def _instants(resource: dict):
+    """Every FHIR instant a resource carries."""
+    for key in ("effectiveDateTime", "issued", "created", "lastUpdated"):
+        value = resource.get(key)
+        if isinstance(value, str):
+            yield key, value
+    period = resource.get("period")
+    if isinstance(period, dict) and isinstance(period.get("start"), str):
+        yield "period.start", period["start"]
+    meta = resource.get("meta")
+    if isinstance(meta, dict) and isinstance(meta.get("lastUpdated"), str):
+        yield "meta.lastUpdated", meta["lastUpdated"]
+
+
+def test_every_instant_is_utc_with_one_timezone_marker():
+    """FHIR wants `...Z`, not the `...+00:00Z` of isoformat plus a suffix.
+
+    The official validator rejects the doubled zone with HAPI-1830, and
+    every DiagnosticReport, Observation, Encounter and CarePlan carries
+    the defect, so the whole bundle fails to parse.
+    """
+    import re
+
+    output = export_fhir_from_stethos(
+        "PAT-5",
+        {
+            "spirometry": {
+                "success": True,
+                "results": {"predicted_values": {"FVC": 3.2}, "pattern": "Normal"},
+            }
+        },
+        care_plan={"intent": "Review in the clinic in three months."},
+    )
+    bundle = output["bundle"]
+    stamps = list(_instants(bundle))
+    for entry in bundle["entry"]:
+        stamps.extend(_instants(entry["resource"]))
+
+    assert stamps
+    pattern = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
+    for key, stamp in stamps:
+        assert pattern.match(stamp), f"{key} is not a FHIR instant: {stamp}"
