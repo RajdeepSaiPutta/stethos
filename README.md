@@ -284,12 +284,33 @@ patient cascades to their studies and still leaves the audit row.
 
 ### Clinical scores
 
-The **Clinical Scores** view computes **19 published rules** — CURB-65,
-CRB-65, BODE, the GOLD grade and the GOLD ABE group, mMRC, CAT, DECAF, the
-Asthma Control Test, STOP-BANG, the Epworth sleepiness scale, the Wells
-score for pulmonary embolism, PERC, the GAP index of IPF, the arterial
-blood gas and compensation panel, the DLCO severity grade, the six-minute
-walk distance, the bronchodilator response and the Charlson index.
+The **Clinical Scores** view computes **36 published instruments**, grouped
+by the part of respiratory practice they belong to:
+
+- **Pneumonia and sepsis** — CURB-65, CRB-65, the Pneumonia Severity Index
+  (PSI) and qSOFA.
+- **COPD** — BODE, the GOLD grade, the GOLD ABE group, mMRC, CAT, DECAF and
+  the DOSE index.
+- **Asthma and sleep** — the Asthma Control Test, FeNO interpretation,
+  STOP-BANG, the Epworth sleepiness scale and the AASM severity of the
+  apnoea–hypopnoea index.
+- **Pulmonary embolism** — the Wells score, PERC, the revised Geneva score
+  and the simplified PESI.
+- **Interstitial lung disease and bronchiectasis** — the GAP index of IPF,
+  the Composite Physiologic Index and the FACED score.
+- **Pleural disease** — Light's criteria for a pleural exudate.
+- **Ventilation and gas exchange** — the arterial blood gas and
+  compensation panel, the rapid shallow breathing index, the ROX index, the
+  Berlin definition of ARDS and the DLCO severity grade.
+- **Function** — the six-minute walk distance, the bronchodilator response
+  and the ERS/ATS 2022 spirometry pattern and severity.
+- **Prognosis and cancer** — the Charlson index, ECOG performance status,
+  the WHO functional class of pulmonary hypertension and the IASLC eighth
+  edition lung cancer stage group.
+
+The toolkit is a calculator and an interpreter, not a procedure simulator.
+It does not perform a bronchoscopy, an EBUS, a thoracentesis or a
+cardiopulmonary exercise test, and it does not write a procedure note.
 
 - Every score is a **rule that was published**, implemented once in
   `python/clinical/` together with its citation. The form the app draws is
@@ -532,7 +553,7 @@ VRAM budget, CUDA and ROCm detection, a sidecar that will not start and the
 │   │   ├── ModalityPanel.tsx     # the drop zone and the result of one modality
 │   │   ├── ClinicalResults.tsx   # the five clinical workstations
 │   │   ├── ClinicalOptions.tsx   # the clinical input forms
-│   │   ├── ClinicalScoresPanel.tsx # the 19 published scores, with citations
+│   │   ├── ClinicalScoresPanel.tsx # the 36 published instruments, with citations
 │   │   └── Xray3DViewer.tsx      # 3d mpr + volume + lung meshes
 ├── src-tauri/                 # rust backend + tauri config
 ├── python/                    # fastapi sidecar
