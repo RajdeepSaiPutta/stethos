@@ -1,0 +1,36 @@
+{
+  "score_id": "psi",
+  "name": "Pneumonia Severity Index (PSI)",
+  "synthetic": true,
+  "note": "Synthetic placeholder values for a demo or a test. They are not the measurements of a patient and they are not a clinical finding.",
+  "not_measured": [
+    "pao2_mmhg",
+    "spo2_percent"
+  ],
+  "expectation": "With neither PaO2 nor SpO2 entered the result is Indeterminate, not class I: the missing oxygen value is not a value of zero.",
+  "expected_outcome": "computed",
+  "expected_band": "Class II",
+  "expected_score": 68,
+  "expected_error": null,
+  "inputs": {
+    "age": 68,
+    "sex": "male",
+    "nursing_home": false,
+    "neoplastic_disease": false,
+    "liver_disease": false,
+    "congestive_heart_failure": false,
+    "cerebrovascular_disease": false,
+    "renal_disease": false,
+    "altered_mental_status": false,
+    "respiratory_rate": 24,
+    "systolic_bp": 118,
+    "temperature_c": 38.6,
+    "heart_rate": 104,
+    "ph": 7.38,
+    "bun_mg_dl": 26,
+    "sodium_mmol_l": 136,
+    "glucose_mg_dl": 128,
+    "hematocrit_percent": 38,
+    "pleural_effusion": false
+  }
+}

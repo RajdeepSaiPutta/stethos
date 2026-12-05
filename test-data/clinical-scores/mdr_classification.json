@@ -1,0 +1,17 @@
+{
+  "score_id": "mdr_classification",
+  "name": "Multidrug resistance classification",
+  "category": "Infection",
+  "summary": "MDR, XDR and PDR from the susceptibility of the isolate.",
+  "citation": "Magiorakos G, Srinivasan A, Landry H, et al. Multidrug-resistant, extensively drug-resistant and pandrug-resistant bacteria: an international expert proposal for the standardisation of terminology and definitions. Clin Microbiol Infect. 2012;18(3):265–274.",
+  "synthetic": true,
+  "note": "Synthetic placeholder values for a demo or a test. They are not the measurements of a patient and they are not a clinical finding.",
+  "inputs": {
+    "categories_tested": 8,
+    "categories_non_susceptible": 2,
+    "non_susceptible_carbapenems": false,
+    "non_susceptible_cephalosporins": false,
+    "non_susceptible_fluoroquinolones": false,
+    "non_susceptible_to_every_agent": false
+  }
+}

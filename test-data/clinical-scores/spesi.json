@@ -1,0 +1,17 @@
+{
+  "score_id": "spesi",
+  "name": "Simplified PESI (sPESI)",
+  "category": "Pulmonary embolism",
+  "summary": "Six items that identify low-risk pulmonary embolism.",
+  "citation": "Jiménez D, Aujesky D, Moores L, et al. Simplification of the pulmonary embolism severity index for prognostication in patients with acute symptomatic pulmonary embolism. Arch Intern Med. 2010;170(15):1383–1389.",
+  "synthetic": true,
+  "note": "Synthetic placeholder values for a demo or a test. They are not the measurements of a patient and they are not a clinical finding.",
+  "inputs": {
+    "age_gt_80": false,
+    "cancer": false,
+    "chronic_cardiopulmonary": true,
+    "heart_rate_ge_110": false,
+    "sbp_lt_100": false,
+    "spo2_lt_90": false
+  }
+}

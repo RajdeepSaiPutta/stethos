@@ -1,0 +1,12 @@
+{
+  "score_id": "osa_severity",
+  "name": "OSA severity (AHI)",
+  "category": "Sleep",
+  "summary": "The AASM severity bands of the apnoea–hypopnoea index.",
+  "citation": "Kapur VK, Auckley DH, Chowdhuri S, et al. Clinical practice guideline for diagnostic testing for adult obstructive sleep apnea: an American Academy of Sleep Medicine clinical practice guideline. J Clin Sleep Med. 2017;13(3):479–504.",
+  "synthetic": true,
+  "note": "Synthetic placeholder values for a demo or a test. They are not the measurements of a patient and they are not a clinical finding.",
+  "inputs": {
+    "ahi": 28.0
+  }
+}

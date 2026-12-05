@@ -1,0 +1,8 @@
+{
+  "patient_id": "DEMO-PAT-001",
+  "age": 68,
+  "sex": "male",
+  "height_cm": 172.0,
+  "weight_kg": 78.0,
+  "note": "Synthetic placeholder values for a demo or a test. They are not the measurements of a patient and they are not a clinical finding."
+}

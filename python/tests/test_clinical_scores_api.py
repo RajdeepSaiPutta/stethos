@@ -54,7 +54,7 @@ def test_the_catalogue_carries_the_form_of_every_score(client):
     response = client.get("/clinical/scores")
     assert response.status_code == 200
     scores = response.json()["scores"]
-    assert len(scores) == 36
+    assert len(scores) == 45
     ids = {score["id"] for score in scores}
     assert {"curb65", "bode", "gold_abe", "abg", "wells_pe", "gap_ipf"} <= ids
     for score in scores:

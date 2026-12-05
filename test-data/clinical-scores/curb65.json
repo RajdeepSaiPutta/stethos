@@ -1,0 +1,16 @@
+{
+  "score_id": "curb65",
+  "name": "CURB-65",
+  "category": "Pneumonia",
+  "summary": "Five-item severity score for community-acquired pneumonia.",
+  "citation": "Lim WS, van der Eerden MM, Laing R, et al. Defining community acquired pneumonia severity on presentation to hospital: an international derivation and validation study. Thorax. 2003;58(5):377–382.",
+  "synthetic": true,
+  "note": "Synthetic placeholder values for a demo or a test. They are not the measurements of a patient and they are not a clinical finding.",
+  "inputs": {
+    "confusion": false,
+    "urea_gt_7": true,
+    "rr_ge_30": false,
+    "hypotension": false,
+    "age_ge_65": true
+  }
+}

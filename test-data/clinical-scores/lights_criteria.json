@@ -1,0 +1,16 @@
+{
+  "score_id": "lights_criteria",
+  "name": "Light's criteria",
+  "category": "Pleural",
+  "summary": "The pleural fluid protein and LDH criteria for an exudate.",
+  "citation": "Light RW, Macgregor MI, Luchsinger PC, Ball WC Jr. Pleural effusions: the diagnostic separation of transudates and exudates. Ann Intern Med. 1972;77(4):507–513.",
+  "synthetic": true,
+  "note": "Synthetic placeholder values for a demo or a test. They are not the measurements of a patient and they are not a clinical finding.",
+  "inputs": {
+    "pleural_protein_g_dl": 2.8,
+    "serum_protein_g_dl": 6.5,
+    "pleural_ldh_iu_l": 140,
+    "serum_ldh_iu_l": 200,
+    "serum_ldh_upper_limit_iu_l": 240
+  }
+}

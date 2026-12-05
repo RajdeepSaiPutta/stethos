@@ -1,0 +1,31 @@
+{
+  "score_id": "charlson",
+  "name": "Charlson Comorbidity Index",
+  "category": "Prognosis",
+  "summary": "Nineteen weighted comorbidities plus age, for the burden of comorbidity.",
+  "citation": "Charlson ME, Pompei P, Ales KL, MacKenzie CR. A new method of classifying prognostic comorbidity in longitudinal studies: development and validation. J Chronic Dis. 1987;40(5):373–383.",
+  "synthetic": true,
+  "note": "Synthetic placeholder values for a demo or a test. They are not the measurements of a patient and they are not a clinical finding.",
+  "inputs": {
+    "myocardial_infarction": false,
+    "congestive_heart_failure": false,
+    "peripheral_vascular_disease": false,
+    "cerebrovascular_disease": false,
+    "dementia": false,
+    "chronic_pulmonary_disease": true,
+    "connective_tissue_disease": false,
+    "peptic_ulcer_disease": false,
+    "mild_liver_disease": false,
+    "diabetes": true,
+    "hemiplegia": false,
+    "moderate_severe_renal_disease": false,
+    "diabetes_with_complications": false,
+    "any_tumour": false,
+    "leukaemia": false,
+    "lymphoma": false,
+    "moderate_severe_liver_disease": false,
+    "metastatic_solid_tumour": false,
+    "aids": false,
+    "age": 68
+  }
+}

@@ -1,0 +1,230 @@
+{
+  "note": "What the local rule computes from the placeholder files in this folder. A test can compare the app against this.",
+  "results": {
+    "curb65": {
+      "score": 2,
+      "band": "moderate",
+      "score_display": null
+    },
+    "crb65": {
+      "score": 1,
+      "band": "intermediate",
+      "score_display": null
+    },
+    "bode": {
+      "score": 4,
+      "band": "Q2",
+      "score_display": null
+    },
+    "gold_grade": {
+      "score": 45,
+      "band": "GOLD 3",
+      "score_display": null
+    },
+    "gold_abe": {
+      "score": null,
+      "band": "B",
+      "score_display": null
+    },
+    "mmrc": {
+      "score": 2,
+      "band": "2–4",
+      "score_display": null
+    },
+    "cat": {
+      "score": 13,
+      "band": "medium",
+      "score_display": null
+    },
+    "decaf": {
+      "score": 2,
+      "band": "intermediate",
+      "score_display": null
+    },
+    "act": {
+      "score": 18,
+      "band": "not well controlled",
+      "score_display": null
+    },
+    "stop_bang": {
+      "score": 7,
+      "band": "high",
+      "score_display": null
+    },
+    "epworth": {
+      "score": 11,
+      "band": "mild",
+      "score_display": null
+    },
+    "wells_pe": {
+      "score": 6,
+      "band": "moderate",
+      "score_display": null
+    },
+    "perc": {
+      "score": 2,
+      "band": "PERC positive",
+      "score_display": null
+    },
+    "gap_ipf": {
+      "score": 5,
+      "band": "Stage II",
+      "score_display": null
+    },
+    "abg": {
+      "score": null,
+      "band": "Normal acid–base balance",
+      "score_display": null
+    },
+    "dlco_severity": {
+      "score": 44,
+      "band": "mild",
+      "score_display": null
+    },
+    "six_mwt": {
+      "score": 62.2,
+      "band": "below predicted",
+      "score_display": null
+    },
+    "bronchodilator_response": {
+      "score": 0.23,
+      "band": "positive",
+      "score_display": null
+    },
+    "charlson": {
+      "score": 4,
+      "band": "moderate",
+      "score_display": null
+    },
+    "psi": {
+      "score": 68,
+      "band": "Class II",
+      "score_display": null
+    },
+    "qsofa": {
+      "score": 1,
+      "band": "not high risk",
+      "score_display": null
+    },
+    "spesi": {
+      "score": 1,
+      "band": "high risk",
+      "score_display": null
+    },
+    "geneva_revised": {
+      "score": 7,
+      "band": "intermediate",
+      "score_display": null
+    },
+    "lights_criteria": {
+      "score": null,
+      "band": "exudate",
+      "score_display": null
+    },
+    "rsbi": {
+      "score": 81.2,
+      "band": "favourable",
+      "score_display": null
+    },
+    "rox_index": {
+      "score": 8.85,
+      "band": "low risk of failure",
+      "score_display": null
+    },
+    "ards_berlin": {
+      "score": 170,
+      "band": "moderate",
+      "score_display": null
+    },
+    "dose_index": {
+      "score": 3,
+      "band": "lower risk",
+      "score_display": null
+    },
+    "cpi": {
+      "score": 44.8,
+      "band": "index",
+      "score_display": null
+    },
+    "faced": {
+      "score": 2,
+      "band": "mild",
+      "score_display": null
+    },
+    "osa_severity": {
+      "score": 28,
+      "band": "moderate",
+      "score_display": null
+    },
+    "feno": {
+      "score": 38,
+      "band": "intermediate",
+      "score_display": null
+    },
+    "spirometry_pattern": {
+      "score": null,
+      "band": "Obstructive pattern",
+      "score_display": null
+    },
+    "ecog": {
+      "score": 1,
+      "band": "ECOG 1",
+      "score_display": null
+    },
+    "who_fc": {
+      "score": 2,
+      "band": "Class II",
+      "score_display": null
+    },
+    "tnm_lung": {
+      "score": null,
+      "band": "Stage IIB",
+      "score_display": null
+    },
+    "acid_base_solver": {
+      "score": null,
+      "band": "metabolic acidosis",
+      "score_display": null
+    },
+    "smoking_history": {
+      "score": 5,
+      "band": "moderate dependence",
+      "score_display": null
+    },
+    "cockcroft_gault": {
+      "score": 70.9,
+      "band": "estimated creatinine clearance",
+      "score_display": null
+    },
+    "ckd_epi_2021": {
+      "score": 73.1,
+      "band": "eGFR G2",
+      "score_display": null
+    },
+    "volume_doubling_time": {
+      "score": 659.3,
+      "band": "the volume grew",
+      "score_display": null
+    },
+    "ct_cardiac_ratios": {
+      "score": 1.11,
+      "band": "the right ventricle is at least as wide as the left",
+      "score_display": null
+    },
+    "lus_bline_score": {
+      "score": 12,
+      "band": "interstitial syndrome",
+      "score_display": null
+    },
+    "mdr_classification": {
+      "score": null,
+      "band": "not multidrug-resistant",
+      "score_display": null
+    },
+    "cpap_adherence": {
+      "score": 60,
+      "band": "not adherent",
+      "score_display": null
+    }
+  }
+}

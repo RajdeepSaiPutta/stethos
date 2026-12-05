@@ -1,0 +1,12 @@
+{
+  "score_id": "ecog",
+  "name": "ECOG performance status",
+  "category": "Lung cancer",
+  "summary": "The six grades of the Eastern Cooperative Oncology Group.",
+  "citation": "Oken MM, Creech RH, Tormey DC, et al. Toxicity and response criteria of the Eastern Cooperative Oncology Group. Am J Clin Oncol. 1982;5(6):649–655.",
+  "synthetic": true,
+  "note": "Synthetic placeholder values for a demo or a test. They are not the measurements of a patient and they are not a clinical finding.",
+  "inputs": {
+    "ecog": 1
+  }
+}

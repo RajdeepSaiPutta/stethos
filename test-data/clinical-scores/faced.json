@@ -1,0 +1,16 @@
+{
+  "score_id": "faced",
+  "name": "FACED score",
+  "category": "Bronchiectasis",
+  "summary": "Five items that predict mortality in non-cystic fibrosis bronchiectasis.",
+  "citation": "Martinez-Garcia MA, de Gracia J, Vendrell Relat M, et al. Multidimensional approach to non-cystic fibrosis bronchiectasis: the FACED score. Eur Respir J. 2014;43(5):1357–1365.",
+  "synthetic": true,
+  "note": "Synthetic placeholder values for a demo or a test. They are not the measurements of a patient and they are not a clinical finding.",
+  "inputs": {
+    "fev1_percent_predicted": 45.0,
+    "age": 68,
+    "pseudomonas_colonization": false,
+    "lobes_involved": 3,
+    "mmrc": 2
+  }
+}

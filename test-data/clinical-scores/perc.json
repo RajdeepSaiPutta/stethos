@@ -1,0 +1,19 @@
+{
+  "score_id": "perc",
+  "name": "PERC rule",
+  "category": "Pulmonary embolism",
+  "summary": "Eight criteria that, when all absent, exclude PE in a low-probability patient.",
+  "citation": "Kline JA, Mitchell AM, Kabrhel C, et al. Clinical criteria to prevent unnecessary diagnostic testing in emergency department patients with suspected pulmonary embolism. J Thromb Haemost. 2004;2(8):1247–1255.",
+  "synthetic": true,
+  "note": "Synthetic placeholder values for a demo or a test. They are not the measurements of a patient and they are not a clinical finding.",
+  "inputs": {
+    "age_ge_50": true,
+    "heart_rate_ge_100": false,
+    "spo2_lt_95": true,
+    "haemoptysis": false,
+    "oestrogen_use": false,
+    "prior_vte": false,
+    "unilateral_leg_swelling": false,
+    "surgery_trauma_4wk": false
+  }
+}

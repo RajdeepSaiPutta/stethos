@@ -1,0 +1,14 @@
+{
+  "score_id": "volume_doubling_time",
+  "name": "Volume doubling time",
+  "category": "Imaging",
+  "summary": "The time a measured volume needs to double between two examinations.",
+  "citation": "MacMahon H, Baldwin DR, Tammemägi MC, et al. Nodules for the Radiologist: The 2017 Fleischner Society Statement. Radiology. 2017;284(1):228–243.",
+  "synthetic": true,
+  "note": "Synthetic placeholder values for a demo or a test. They are not the measurements of a patient and they are not a clinical finding.",
+  "inputs": {
+    "baseline_volume_mm3": 120,
+    "followup_volume_mm3": 145,
+    "interval_days": 180
+  }
+}

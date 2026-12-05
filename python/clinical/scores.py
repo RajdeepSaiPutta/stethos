@@ -15,6 +15,8 @@ from __future__ import annotations
 
 from typing import Any, Callable, Dict, List, Optional
 
+from .toolkit import TOOLS as _TOOLS
+
 __all__ = ["CATEGORIES", "SCORE_IDS", "compute", "registry", "score_spec"]
 
 
@@ -34,6 +36,11 @@ CATEGORIES = [
     "Gas exchange",
     "Function",
     "Prognosis",
+    "Smoking",
+    "Renal function",
+    "Imaging",
+    "Point-of-care ultrasound",
+    "Infection",
 ]
 
 
@@ -2193,14 +2200,14 @@ def _tnm_lung(inputs: Dict[str, Any]) -> Dict[str, Any]:
     elif n == "n1":
         if t in ("t1a", "t1b", "t1c", "t2a", "t2b"):
             stage = "IIB"
-        elif t == "t3":
+        elif t in ("t3", "t4"):
             stage = "IIIA"
         else:
             stage = "IIIB"
     elif n == "n2":
         if t in ("t1a", "t1b", "t1c", "t2a", "t2b"):
             stage = "IIIA"
-        elif t == "t3":
+        elif t in ("t3", "t4"):
             stage = "IIIB"
         else:
             stage = "IIIC"
@@ -2411,6 +2418,70 @@ _TNM_CITATION = (
     "edition of the TNM classification for lung cancer. J Thorac Oncol. "
     "2016;11(1):39–51."
 )
+_ACID_BASE_CITATION = (
+    "Bates D. A Guide to Blood Gas Analysis and Interpretation. 2nd ed. Philadelphia: "
+    "Lippincott Williams & Wilkins; 2011. (Winter's formula, the anion gap and the "
+    "delta ratio.) Rose BD, Post TW. Clinical Physiology of Acid-Base and Electrolyte "
+    "Disorders. 5th ed. McGraw-Hill; 2001."
+)
+_FAGERSTROM_CITATION = (
+    "Fagerström KO, Brismare T. The Fagerström Test for Nicotine Dependence: a "
+    "revision of the original test. J Behav Ther Exp Psychiatry. 1981;12(2):121–125."
+)
+_COCKCROFT_CITATION = (
+    "Cockcroft DW, Gault MH. Calculation of creatinine clearance without measuring "
+    "urine. Nephron. 1976;16(3):231–241."
+)
+_CKD_EPI_CITATION = (
+    "Inker LA, Endfoldt C, Tattersall J, et al. New Creatinine- and Cystatin C-Based "
+    "Equations to Estimate GFR without Race. N Engl J Med. 2021;385(19):1737–1749."
+)
+_VDT_CITATION = (
+    "MacMahon H, Baldwin DR, Tammemägi MC, et al. Nodules for the Radiologist: The "
+    "2017 Fleischner Society Statement. Radiology. 2017;284(1):228–243."
+)
+_CARDIAC_RATIO_CITATION = (
+    "Monreal L, Konstantinides S, Torbica A, et al. 2019 ESC Guidelines for the "
+    "management of acute pulmonary embolism. Eur Heart J. 2019;40(22):1930–1947. "
+    "(The RV/LV diameter ratio of 1.0.) Hansmann TW, et al. Pulmonary artery diameter "
+    "to aorta diameter ratio: a CT indicator of pulmonary hypertension? Eur Radiol. "
+    "2013;23(9):2351–2358."
+)
+_LUS_CITATION = (
+    "Volpicelli C, Mussa A, Garofalo G, et al. Bedside lung ultrasound in the "
+    "assessment of alveolar-interstitial syndrome. Am J Emerg Med. 2006;24(5):689–696. "
+    "(The eight-zone B-line protocol and its score.)"
+)
+_MDR_CITATION = (
+    "Magiorakos G, Srinivasan A, Landry H, et al. Multidrug-resistant, extensively "
+    "drug-resistant and pandrug-resistant bacteria: an international expert proposal "
+    "for the standardisation of terminology and definitions. Clin Microbiol Infect. "
+    "2012;18(3):265–274."
+)
+_CPAP_CITATION = (
+    "Patil SP, Ayappa IA, Caples SM, Kimoff RJ, Patel SR, Harrod CG. Optimizing "
+    "sleep therapy: overview of the PAP adherence issue. J Clin Sleep Med. "
+    "2013;9(8):809–816. (The four-hour and seventy-per-cent criterion.)"
+)
+
+
+def _tool(score_id: str) -> Callable[[Dict[str, Any]], Dict[str, Any]]:
+    """The compute function of a tool from :mod:`clinical.toolkit`."""
+
+    def compute(inputs: Dict[str, Any]) -> Dict[str, Any]:
+        payload = _TOOLS[score_id](inputs)
+        return _result(
+            score_id,
+            score=payload.get("score"),
+            band=payload["band"],
+            detail=payload["detail"],
+            components=payload["components"],
+            inputs=inputs,
+            notes=payload.get("notes"),
+            extra=payload.get("extra"),
+        )
+
+    return compute
 
 
 def _spec(
@@ -3050,6 +3121,208 @@ _SPEC_LIST = [
         ],
         _tnm_lung,
         0,
+    ),
+    _spec(
+        "acid_base_solver",
+        "Acid-base solver",
+        "Gas exchange",
+        "Winter's formula, the anion gap, the delta ratio and the A-a gradient.",
+        _ACID_BASE_CITATION,
+        [
+            _number("ph", "Arterial pH", minimum=6.5, maximum=8.0, step=0.01),
+            _number("paco2_mmhg", "PaCO₂", unit="mmHg", minimum=5, maximum=150, step=0.1),
+            _number("hco3_mmol_l", "Bicarbonate", unit="mmol/L", minimum=1, maximum=60, step=0.1),
+            _number("sodium_mmol_l", "Sodium", unit="mmol/L", minimum=90, maximum=200),
+            _number("chloride_mmol_l", "Chloride", unit="mmol/L", minimum=60, maximum=160),
+            _number(
+                "albumin_g_dl", "Albumin", unit="g/dL", minimum=1, maximum=6, step=0.1,
+                optional=True,
+            ),
+            _number(
+                "pao2_mmhg", "PaO₂", unit="mmHg", minimum=10, maximum=700, step=0.1,
+                optional=True,
+            ),
+            _number(
+                "fio2", "FiO₂ (0.21 or 21 %)", minimum=0.21, maximum=100, step=0.01,
+                optional=True,
+            ),
+            _number(
+                "barometric_pressure_mmhg", "Barometric pressure", unit="mmHg",
+                minimum=400, maximum=800, optional=True, default=760,
+            ),
+        ],
+        _tool("acid_base_solver"),
+        1,
+    ),
+    _spec(
+        "smoking_history",
+        "Smoking history and Fagerström score",
+        "Smoking",
+        "The exposure in pack-years and the dependence on nicotine.",
+        _FAGERSTROM_CITATION,
+        [
+            _number("cigarettes_per_day", "Cigarettes per day", minimum=1, maximum=100),
+            _number("years_smoking", "Years of smoking", unit="years", minimum=0, maximum=80),
+            _choice(
+                "time_to_first_cigarette",
+                "Time to the first cigarette of the day",
+                [
+                    {"value": "5 or less", "label": "Within 5 minutes"},
+                    {"value": "6 to 30", "label": "6 to 30 minutes"},
+                    {"value": "31 to 60", "label": "31 to 60 minutes"},
+                    {"value": "more than 60", "label": "More than 60 minutes"},
+                ],
+            ),
+            _bool("smoke_more_often_now", "Smokes more often now than in the past"),
+            _bool("hardest_to_give_up", "Hardest cigarette of the day to give up"),
+            _bool("smoke_when_ill", "Smokes when ill"),
+        ],
+        _tool("smoking_history"),
+        10,
+    ),
+    _spec(
+        "cockcroft_gault",
+        "Creatinine clearance (Cockcroft-Gault)",
+        "Renal function",
+        "The creatinine clearance estimated from the body weight and the creatinine.",
+        _COCKCROFT_CITATION,
+        [
+            _number("age", "Age", unit="years", minimum=18, maximum=120),
+            _number("weight_kg", "Weight", unit="kg", minimum=20, maximum=300, step=0.1),
+            _choice(
+                "sex",
+                "Sex",
+                [{"value": "female", "label": "Female"}, {"value": "male", "label": "Male"}],
+            ),
+            _number(
+                "creatinine_mg_dl", "Serum creatinine", unit="mg/dL",
+                minimum=0.1, maximum=20, step=0.01,
+            ),
+        ],
+        _tool("cockcroft_gault"),
+        1,
+    ),
+    _spec(
+        "ckd_epi_2021",
+        "eGFR (CKD-EPI 2021)",
+        "Renal function",
+        "The estimated glomerular filtration rate of the 2021 equation, without race.",
+        _CKD_EPI_CITATION,
+        [
+            _number(
+                "creatinine_mg_dl", "Serum creatinine", unit="mg/dL",
+                minimum=0.1, maximum=20, step=0.01,
+            ),
+            _number("age", "Age", unit="years", minimum=18, maximum=120),
+            _choice(
+                "sex",
+                "Sex",
+                [{"value": "female", "label": "Female"}, {"value": "male", "label": "Male"}],
+            ),
+        ],
+        _tool("ckd_epi_2021"),
+        1,
+    ),
+    _spec(
+        "volume_doubling_time",
+        "Volume doubling time",
+        "Imaging",
+        "The time a measured volume needs to double between two examinations.",
+        _VDT_CITATION,
+        [
+            _number("baseline_volume_mm3", "Baseline volume", unit="mm³", minimum=0.01, step=0.1),
+            _number("followup_volume_mm3", "Follow-up volume", unit="mm³", minimum=0.01, step=0.1),
+            _number(
+                "interval_days", "Interval between the examinations", unit="days",
+                minimum=1, maximum=3650,
+            ),
+        ],
+        _tool("volume_doubling_time"),
+        1,
+    ),
+    _spec(
+        "ct_cardiac_ratios",
+        "CT cardiac ratios",
+        "Imaging",
+        "The RV/LV diameter ratio and the pulmonary artery to aorta ratio.",
+        _CARDIAC_RATIO_CITATION,
+        [
+            _number(
+                "rv_diameter_mm", "Right ventricle, maximal diameter", unit="mm",
+                minimum=1, maximum=300, step=0.1,
+            ),
+            _number(
+                "lv_diameter_mm", "Left ventricle, maximal diameter", unit="mm",
+                minimum=1, maximum=300, step=0.1,
+            ),
+            _number(
+                "pa_diameter_mm", "Main pulmonary artery, diameter", unit="mm",
+                minimum=1, maximum=100, step=0.1,
+            ),
+            _number(
+                "aorta_diameter_mm", "Ascending aorta, diameter", unit="mm",
+                minimum=1, maximum=100, step=0.1,
+            ),
+        ],
+        _tool("ct_cardiac_ratios"),
+        1,
+    ),
+    _spec(
+        "lus_bline_score",
+        "Lung ultrasound B-line score",
+        "Point-of-care ultrasound",
+        "The B-line score of the eight-zone protocol.",
+        _LUS_CITATION,
+        [
+            _number("b_lines_zone1", "Zone 1 (right upper)", minimum=0, maximum=20),
+            _number("b_lines_zone2", "Zone 2 (right lower)", minimum=0, maximum=20),
+            _number("b_lines_zone3", "Zone 3 (right anterior)", minimum=0, maximum=20),
+            _number("b_lines_zone4", "Zone 4 (right lateral)", minimum=0, maximum=20),
+            _number("b_lines_zone5", "Zone 5 (left upper)", minimum=0, maximum=20),
+            _number("b_lines_zone6", "Zone 6 (left lower)", minimum=0, maximum=20),
+            _number("b_lines_zone7", "Zone 7 (left anterior)", minimum=0, maximum=20),
+            _number("b_lines_zone8", "Zone 8 (left lateral)", minimum=0, maximum=20),
+        ],
+        _tool("lus_bline_score"),
+        24,
+    ),
+    _spec(
+        "mdr_classification",
+        "Multidrug resistance classification",
+        "Infection",
+        "MDR, XDR and PDR from the susceptibility of the isolate.",
+        _MDR_CITATION,
+        [
+            _number("categories_tested", "Antimicrobial categories tested", minimum=1, maximum=20),
+            _number(
+                "categories_non_susceptible", "Categories with a non-susceptible isolate",
+                minimum=0, maximum=20,
+            ),
+            _bool("non_susceptible_carbapenems", "Non-susceptible to at least one carbapenem"),
+            _bool("non_susceptible_cephalosporins", "Non-susceptible to at least one cephalosporin"),
+            _bool("non_susceptible_fluoroquinolones", "Non-susceptible to at least one fluoroquinolone"),
+            _bool("non_susceptible_to_every_agent", "Non-susceptible to every agent of every category"),
+        ],
+        _tool("mdr_classification"),
+        1,
+    ),
+    _spec(
+        "cpap_adherence",
+        "PAP adherence",
+        "Sleep",
+        "The four-hour and seventy-per-cent criterion of positive airway pressure therapy.",
+        _CPAP_CITATION,
+        [
+            _number("nights_used", "Nights the device was used", minimum=1, maximum=365),
+            _number("nights_over_4_hours", "Nights with at least four hours of use", minimum=0, maximum=365),
+            _number(
+                "average_hours_per_night", "Mean use per night", unit="h",
+                minimum=0, maximum=24, step=0.1,
+            ),
+            _number("ahi", "Residual AHI on therapy", unit="events/h", minimum=0, maximum=200, step=0.1),
+        ],
+        _tool("cpap_adherence"),
+        100,
     ),
 ]
 

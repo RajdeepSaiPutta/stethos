@@ -1,0 +1,19 @@
+{
+  "score_id": "six_mwt",
+  "name": "Six-minute walk test",
+  "category": "Function",
+  "summary": "Distance walked against the Enright reference equation.",
+  "citation": "Enright PL, Sherrill DL. Reference equations for the six-minute walk in healthy adults. Am J Respir Crit Care Med. 1998;158(5 Pt 1):1384–1387.",
+  "synthetic": true,
+  "note": "Synthetic placeholder values for a demo or a test. They are not the measurements of a patient and they are not a clinical finding.",
+  "inputs": {
+    "distance_m": 320,
+    "age": 68,
+    "height_cm": 172.0,
+    "weight_kg": 78.0,
+    "sex": "male",
+    "pre_spo2": 93,
+    "post_spo2": 89,
+    "borg_dyspnoea": 4
+  }
+}

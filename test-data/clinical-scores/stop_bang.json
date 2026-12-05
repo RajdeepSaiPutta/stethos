@@ -1,0 +1,19 @@
+{
+  "score_id": "stop_bang",
+  "name": "STOP-BANG",
+  "category": "Sleep",
+  "summary": "Eight yes/no items that screen for obstructive sleep apnoea.",
+  "citation": "Chung F, Abdullah HR, Liao P. STOP-Bang Questionnaire: A Practical Approach to Screen for Obstructive Sleep Apnea. Chest. 2016;149(3):631–638.",
+  "synthetic": true,
+  "note": "Synthetic placeholder values for a demo or a test. They are not the measurements of a patient and they are not a clinical finding.",
+  "inputs": {
+    "snoring": true,
+    "tired": true,
+    "observed_apnoea": true,
+    "hypertension": true,
+    "bmi_gt_35": false,
+    "age_gt_50": true,
+    "neck_gt_40": true,
+    "male": true
+  }
+}

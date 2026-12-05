@@ -1,0 +1,16 @@
+{
+  "score_id": "ards_berlin",
+  "name": "ARDS severity (Berlin)",
+  "category": "Ventilation",
+  "summary": "The Berlin definition and severity of acute respiratory distress syndrome.",
+  "citation": "ARDS Definition Task Force; Ranieri VM, Rubenfeld GD, Thompson BT, et al. Acute respiratory distress syndrome: the Berlin Definition. JAMA. 2012;307(23):2526–2533.",
+  "synthetic": true,
+  "note": "Synthetic placeholder values for a demo or a test. They are not the measurements of a patient and they are not a clinical finding.",
+  "inputs": {
+    "pao2_mmhg": 68,
+    "fio2": 40,
+    "peep_cmh2o": 5,
+    "bilateral_infiltrates": true,
+    "alternative_explanation": false
+  }
+}

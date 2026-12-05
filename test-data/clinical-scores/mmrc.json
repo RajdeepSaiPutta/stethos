@@ -1,0 +1,12 @@
+{
+  "score_id": "mmrc",
+  "name": "mMRC dyspnoea scale",
+  "category": "COPD",
+  "summary": "The five-grade Medical Research Council dyspnoea scale.",
+  "citation": "Bestall JC, Paul EA, Garrod R, et al. Usefulness of the Medical Research Council (MRC) dyspnoea scale as a measure of disability in patients with chronic obstructive pulmonary disease. Thorax. 1999;54(7):581–586.",
+  "synthetic": true,
+  "note": "Synthetic placeholder values for a demo or a test. They are not the measurements of a patient and they are not a clinical finding.",
+  "inputs": {
+    "mmrc": 2
+  }
+}

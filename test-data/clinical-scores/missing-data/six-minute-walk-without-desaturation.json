@@ -1,0 +1,23 @@
+{
+  "score_id": "six_mwt",
+  "name": "Six-minute walk test",
+  "synthetic": true,
+  "note": "Synthetic placeholder values for a demo or a test. They are not the measurements of a patient and they are not a clinical finding.",
+  "not_measured": [
+    "post_spo2"
+  ],
+  "expectation": "The walk distance was measured and the saturation after the walk was not, so the report states the distance and says nothing about desaturation.",
+  "expected_outcome": "computed",
+  "expected_band": "below predicted",
+  "expected_score": 62.2,
+  "expected_error": null,
+  "inputs": {
+    "distance_m": 320,
+    "age": 68,
+    "height_cm": 172.0,
+    "weight_kg": 78.0,
+    "sex": "male",
+    "pre_spo2": 93,
+    "borg_dyspnoea": 4
+  }
+}

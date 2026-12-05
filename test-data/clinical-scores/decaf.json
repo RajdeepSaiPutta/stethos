@@ -1,0 +1,16 @@
+{
+  "score_id": "decaf",
+  "name": "DECAF score",
+  "category": "COPD",
+  "summary": "In-hospital mortality in an acute exacerbation of COPD.",
+  "citation": "Steer J, Gibson J, Bourke SC. The DECAF Score: predicting hospital mortality in exacerbations of chronic obstructive pulmonary disease. Thorax. 2012;67(11):970–976.",
+  "synthetic": true,
+  "note": "Synthetic placeholder values for a demo or a test. They are not the measurements of a patient and they are not a clinical finding.",
+  "inputs": {
+    "emrcd": "5a",
+    "eosinopenia": false,
+    "consolidation": false,
+    "acidosis": false,
+    "atrial_fibrillation": true
+  }
+}

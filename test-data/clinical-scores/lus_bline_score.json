@@ -1,0 +1,19 @@
+{
+  "score_id": "lus_bline_score",
+  "name": "Lung ultrasound B-line score",
+  "category": "Point-of-care ultrasound",
+  "summary": "The B-line score of the eight-zone protocol.",
+  "citation": "Volpicelli C, Mussa A, Garofalo G, et al. Bedside lung ultrasound in the assessment of alveolar-interstitial syndrome. Am J Emerg Med. 2006;24(5):689–696. (The eight-zone B-line protocol and its score.)",
+  "synthetic": true,
+  "note": "Synthetic placeholder values for a demo or a test. They are not the measurements of a patient and they are not a clinical finding.",
+  "inputs": {
+    "b_lines_zone1": 2,
+    "b_lines_zone2": 3,
+    "b_lines_zone3": 1,
+    "b_lines_zone4": 0,
+    "b_lines_zone5": 2,
+    "b_lines_zone6": 3,
+    "b_lines_zone7": 1,
+    "b_lines_zone8": 0
+  }
+}

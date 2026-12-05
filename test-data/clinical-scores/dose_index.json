@@ -1,0 +1,15 @@
+{
+  "score_id": "dose_index",
+  "name": "DOSE index",
+  "category": "COPD",
+  "summary": "Dyspnoea, obstruction, smoking and exacerbations in COPD.",
+  "citation": "Jones RC, Donaldson GC, Chavannes NH, et al. Derivation and validation of a composite index of severity in patients with COPD. Thorax. 2009;64(8):678–683.",
+  "synthetic": true,
+  "note": "Synthetic placeholder values for a demo or a test. They are not the measurements of a patient and they are not a clinical finding.",
+  "inputs": {
+    "mmrc": 2,
+    "fev1_percent_predicted": 45.0,
+    "current_smoker": true,
+    "exacerbations_past_year": 1
+  }
+}

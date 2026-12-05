@@ -1,0 +1,15 @@
+{
+  "score_id": "bode",
+  "name": "BODE index",
+  "category": "COPD",
+  "summary": "BMI, airflow obstruction, dyspnoea and exercise capacity.",
+  "citation": "Celli BR, Cote CG, Marin JM, et al. The body-mass index, airflow obstruction, dyspnea, and exercise capacity index in chronic obstructive pulmonary disease. N Engl J Med. 2004;350(10):1005–1012.",
+  "synthetic": true,
+  "note": "Synthetic placeholder values for a demo or a test. They are not the measurements of a patient and they are not a clinical finding.",
+  "inputs": {
+    "bmi": 26.4,
+    "fev1_percent_predicted": 45.0,
+    "mmrc": 2,
+    "six_minute_walk_m": 320
+  }
+}

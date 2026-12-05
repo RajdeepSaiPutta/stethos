@@ -1,0 +1,20 @@
+{
+  "score_id": "acid_base_solver",
+  "name": "Acid-base solver",
+  "category": "Gas exchange",
+  "summary": "Winter's formula, the anion gap, the delta ratio and the A-a gradient.",
+  "citation": "Bates D. A Guide to Blood Gas Analysis and Interpretation. 2nd ed. Philadelphia: Lippincott Williams & Wilkins; 2011. (Winter's formula, the anion gap and the delta ratio.) Rose BD, Post TW. Clinical Physiology of Acid-Base and Electrolyte Disorders. 5th ed. McGraw-Hill; 2001.",
+  "synthetic": true,
+  "note": "Synthetic placeholder values for a demo or a test. They are not the measurements of a patient and they are not a clinical finding.",
+  "inputs": {
+    "ph": 7.32,
+    "paco2_mmhg": 36,
+    "hco3_mmol_l": 19,
+    "sodium_mmol_l": 138,
+    "chloride_mmol_l": 104,
+    "albumin_g_dl": 3.8,
+    "pao2_mmhg": 72,
+    "fio2": 0.21,
+    "barometric_pressure_mmhg": 760
+  }
+}

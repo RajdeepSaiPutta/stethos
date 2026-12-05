@@ -1,0 +1,12 @@
+{
+  "score_id": "who_fc",
+  "name": "WHO functional class",
+  "category": "Pulmonary hypertension",
+  "summary": "The four functional classes of the World Health Organization.",
+  "citation": "Rich S, ed. Primary pulmonary hypertension: executive summary from the World Symposium on Primary Pulmonary Hypertension 1998. World Health Organization; 1998.",
+  "synthetic": true,
+  "note": "Synthetic placeholder values for a demo or a test. They are not the measurements of a patient and they are not a clinical finding.",
+  "inputs": {
+    "who_fc": 2
+  }
+}

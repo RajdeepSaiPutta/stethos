@@ -1,0 +1,12 @@
+{
+  "score_id": "feno",
+  "name": "FeNO interpretation",
+  "category": "Asthma",
+  "summary": "The adult ATS thresholds for exhaled nitric oxide.",
+  "citation": "Dweik RA, Boggs PB, Erzurum SC, et al. An official ATS clinical practice guideline: interpretation of exhaled nitric oxide levels (FENO) for clinical applications. Am J Respir Crit Care Med. 2011;184(5):602–615.",
+  "synthetic": true,
+  "note": "Synthetic placeholder values for a demo or a test. They are not the measurements of a patient and they are not a clinical finding.",
+  "inputs": {
+    "feno_ppb": 38
+  }
+}

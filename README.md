@@ -284,7 +284,7 @@ patient cascades to their studies and still leaves the audit row.
 
 ### Clinical scores
 
-The **Clinical Scores** view computes **36 published instruments**, grouped
+The **Clinical Scores** view computes **45 published instruments**, grouped
 by the part of respiratory practice they belong to:
 
 - **Pneumonia and sepsis** — CURB-65, CRB-65, the Pneumonia Severity Index
@@ -307,6 +307,17 @@ by the part of respiratory practice they belong to:
 - **Prognosis and cancer** — the Charlson index, ECOG performance status,
   the WHO functional class of pulmonary hypertension and the IASLC eighth
   edition lung cancer stage group.
+- **Calculators that solve rather than score** — the acid-base solver
+  (Winter's formula, the anion gap, the delta ratio and the A-a
+  gradient), the smoking history with the Fagerström score and the
+  pack-years, the Cockcroft-Gault creatinine clearance, the CKD-EPI 2021
+  eGFR, the volume doubling time of a measured lesion, the RV/LV and
+  pulmonary artery-to-aorta ratios of a CT, the eight-zone lung
+  ultrasound B-line score, the MDR/XDR/PDR classification of an isolate
+  and the PAP adherence criterion.
+
+Each of the nine calculators carries the citation of the paper or the
+standard it follows, in `python/clinical/toolkit.py`.
 
 The toolkit is a calculator and an interpreter, not a procedure simulator.
 It does not perform a bronchoscopy, an EBUS, a thoracentesis or a
@@ -368,9 +379,17 @@ Download the installer from
 
 | platform | packages | GPU |
 |---|---|---|
-| Linux x64 | `.deb`, `.rpm`, `.AppImage` | CPU, CUDA and ROCm variants |
+| Linux x64 | `.deb`, `.rpm`, `.AppImage` | CPU and NVIDIA CUDA in one package; a separate package for CPU and AMD ROCm |
 | Windows x64 | `.msi`, `-setup.exe` (NSIS) | CPU |
 | macOS arm64 | `.dmg` | CPU (Apple Silicon) |
+
+Every Linux package installs the same program, `/usr/bin/stethos`. The
+NVIDIA package carries the CPU runtime **and** the CUDA 12.9 runtime in
+one executable, so the models run on an NVIDIA GPU when the machine has
+one and on the CPU when it does not; the AMD package does the same with
+ROCm 6.1. The sidecar asks the driver whether a GPU is really there
+before it asks ONNX Runtime for a GPU provider, so the device it reports
+is the device that runs the models.
 
 Windows CUDA and Windows ROCm are **not** built: there is no CUDA toolkit on
 the Windows runners, and AMD publishes no ROCm wheels for Windows. macOS
@@ -553,7 +572,7 @@ VRAM budget, CUDA and ROCm detection, a sidecar that will not start and the
 │   │   ├── ModalityPanel.tsx     # the drop zone and the result of one modality
 │   │   ├── ClinicalResults.tsx   # the five clinical workstations
 │   │   ├── ClinicalOptions.tsx   # the clinical input forms
-│   │   ├── ClinicalScoresPanel.tsx # the 36 published instruments, with citations
+│   │   ├── ClinicalScoresPanel.tsx # the 45 published instruments, with citations
 │   │   └── Xray3DViewer.tsx      # 3d mpr + volume + lung meshes
 ├── src-tauri/                 # rust backend + tauri config
 ├── python/                    # fastapi sidecar

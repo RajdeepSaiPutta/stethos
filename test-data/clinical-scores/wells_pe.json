@@ -1,0 +1,18 @@
+{
+  "score_id": "wells_pe",
+  "name": "Wells score for pulmonary embolism",
+  "category": "Pulmonary embolism",
+  "summary": "The seven-item pretest probability score for PE.",
+  "citation": "Wells PS, Anderson DR, Rodger M, et al. Derivation of a simple clinical model to categorize patients probability of pulmonary embolism: increasing the models utility with the SimpliRED D-dimer. Thromb Haemost. 2000;83(3):416–420.",
+  "synthetic": true,
+  "note": "Synthetic placeholder values for a demo or a test. They are not the measurements of a patient and they are not a clinical finding.",
+  "inputs": {
+    "clinical_signs_dvt": true,
+    "pe_more_likely": true,
+    "heart_rate_gt_100": false,
+    "immobilisation_or_surgery": false,
+    "previous_vte": false,
+    "haemoptysis": false,
+    "malignancy": false
+  }
+}

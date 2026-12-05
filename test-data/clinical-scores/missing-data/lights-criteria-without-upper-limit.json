@@ -1,0 +1,20 @@
+{
+  "score_id": "lights_criteria",
+  "name": "Light's criteria",
+  "synthetic": true,
+  "note": "Synthetic placeholder values for a demo or a test. They are not the measurements of a patient and they are not a clinical finding.",
+  "not_measured": [
+    "serum_ldh_upper_limit_iu_l"
+  ],
+  "expectation": "The third criterion of Light's criteria is shown as not assessable and the fluid cannot be called a transudate on this data.",
+  "expected_outcome": "computed",
+  "expected_band": "indeterminate",
+  "expected_score": null,
+  "expected_error": null,
+  "inputs": {
+    "pleural_protein_g_dl": 0.4,
+    "serum_protein_g_dl": 6.5,
+    "pleural_ldh_iu_l": 30,
+    "serum_ldh_iu_l": 200
+  }
+}

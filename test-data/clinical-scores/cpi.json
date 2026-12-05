@@ -1,0 +1,14 @@
+{
+  "score_id": "cpi",
+  "name": "Composite Physiologic Index (CPI)",
+  "category": "Interstitial lung disease",
+  "summary": "A continuous index of physiologic impairment in fibrotic disease.",
+  "citation": "Wells AU, Desai SR, Rubens MB, et al. Idiopathic pulmonary fibrosis: a composite physiologic index derived from disease extent observed by computed tomography. Am J Respir Crit Care Med. 2003;167(7):962–969.",
+  "synthetic": true,
+  "note": "Synthetic placeholder values for a demo or a test. They are not the measurements of a patient and they are not a clinical finding.",
+  "inputs": {
+    "dlco_percent_predicted": 44.0,
+    "fvc_percent_predicted": 62.0,
+    "fev1_percent_predicted": 45.0
+  }
+}

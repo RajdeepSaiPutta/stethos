@@ -1,0 +1,17 @@
+{
+  "score_id": "smoking_history",
+  "name": "Smoking history and Fagerström score",
+  "category": "Smoking",
+  "summary": "The exposure in pack-years and the dependence on nicotine.",
+  "citation": "Fagerström KO, Brismare T. The Fagerström Test for Nicotine Dependence: a revision of the original test. J Behav Ther Exp Psychiatry. 1981;12(2):121–125.",
+  "synthetic": true,
+  "note": "Synthetic placeholder values for a demo or a test. They are not the measurements of a patient and they are not a clinical finding.",
+  "inputs": {
+    "cigarettes_per_day": 20,
+    "years_smoking": 30,
+    "time_to_first_cigarette": "6 to 30",
+    "smoke_more_often_now": true,
+    "hardest_to_give_up": true,
+    "smoke_when_ill": false
+  }
+}

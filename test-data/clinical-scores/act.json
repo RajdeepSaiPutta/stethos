@@ -1,0 +1,16 @@
+{
+  "score_id": "act",
+  "name": "Asthma Control Test (ACT)",
+  "category": "Asthma",
+  "summary": "Five items, each scored 1–5, for asthma control in the past four weeks.",
+  "citation": "Nathan RA, Sorkness CA, Kosinski M, et al. Development of the Asthma Control Test: a survey for assessing asthma control. J Allergy Clin Immunol. 2004;113(1):59–65.",
+  "synthetic": true,
+  "note": "Synthetic placeholder values for a demo or a test. They are not the measurements of a patient and they are not a clinical finding.",
+  "inputs": {
+    "act1": 3,
+    "act2": 4,
+    "act3": 3,
+    "act4": 4,
+    "act5": 4
+  }
+}

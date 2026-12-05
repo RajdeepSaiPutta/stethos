@@ -1,0 +1,15 @@
+{
+  "score_id": "ct_cardiac_ratios",
+  "name": "CT cardiac ratios",
+  "category": "Imaging",
+  "summary": "The RV/LV diameter ratio and the pulmonary artery to aorta ratio.",
+  "citation": "Monreal L, Konstantinides S, Torbica A, et al. 2019 ESC Guidelines for the management of acute pulmonary embolism. Eur Heart J. 2019;40(22):1930–1947. (The RV/LV diameter ratio of 1.0.) Hansmann TW, et al. Pulmonary artery diameter to aorta diameter ratio: a CT indicator of pulmonary hypertension? Eur Radiol. 2013;23(9):2351–2358.",
+  "synthetic": true,
+  "note": "Synthetic placeholder values for a demo or a test. They are not the measurements of a patient and they are not a clinical finding.",
+  "inputs": {
+    "rv_diameter_mm": 42,
+    "lv_diameter_mm": 38,
+    "pa_diameter_mm": 32,
+    "aorta_diameter_mm": 30
+  }
+}

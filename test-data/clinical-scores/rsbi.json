@@ -1,0 +1,13 @@
+{
+  "score_id": "rsbi",
+  "name": "Rapid shallow breathing index",
+  "category": "Ventilation",
+  "summary": "Respiratory rate divided by tidal volume, for a weaning trial.",
+  "citation": "Yang KL, Tobin MJ. A prospective study of indexes predicting the outcome of trials of weaning from mechanical ventilation. N Engl J Med. 1991;324(21):1445–1450.",
+  "synthetic": true,
+  "note": "Synthetic placeholder values for a demo or a test. They are not the measurements of a patient and they are not a clinical finding.",
+  "inputs": {
+    "respiratory_rate": 26,
+    "tidal_volume_ml": 320
+  }
+}

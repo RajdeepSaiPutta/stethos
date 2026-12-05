@@ -1,0 +1,13 @@
+{
+  "score_id": "gold_grade",
+  "name": "GOLD airflow limitation grade",
+  "category": "COPD",
+  "summary": "GOLD 1–4 from the post-bronchodilator FEV₁.",
+  "citation": "Global Initiative for Chronic Obstructive Lung Disease (GOLD). Global Strategy for the Diagnosis, Management, and Prevention of COPD. 2024 report.",
+  "synthetic": true,
+  "note": "Synthetic placeholder values for a demo or a test. They are not the measurements of a patient and they are not a clinical finding.",
+  "inputs": {
+    "fev1_percent_predicted": 45.0,
+    "fev1_fvc_ratio_percent": 52.0
+  }
+}

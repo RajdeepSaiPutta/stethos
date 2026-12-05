@@ -1,0 +1,81 @@
+{
+  "note": "The placeholder input of every panel of the app. The file path is relative to the root of the repository.",
+  "panels": [
+    {
+      "panel": "breath",
+      "title": "Breath Sounds",
+      "file": "test-data/breath/breath_normal_1.wav",
+      "options": {},
+      "note": "A generated recording. The classifier was trained on the paediatric SPRSound corpus and carries no clinical validation."
+    },
+    {
+      "panel": "cxr",
+      "title": "Chest X-Ray",
+      "file": "test-data/cxr-high-risk.png",
+      "options": {},
+      "note": "A synthetic radiograph. Both chest X-ray models were trained on synthetic data and carry no clinical validation."
+    },
+    {
+      "panel": "spirometry",
+      "title": "Spirometry",
+      "file": "test-data/spirometry/case_obstructive_declining.json",
+      "options": {},
+      "note": "A synthetic flow-volume trace. The pattern model learned from synthetic traces and carries no clinical validation."
+    },
+    {
+      "panel": "ct_emphysema",
+      "title": "CT Emphysema",
+      "file": "test-data/ct/emphysema/subject10_bottom.tiff",
+      "options": {},
+      "note": "One labelled slice of the Copenhagen CT Emphysema Database, the cohort behind the validation of this model."
+    },
+    {
+      "panel": "ct_quant",
+      "title": "CT Quantification",
+      "file": "test-data/ct/nsclc/LUNG1-001-chest.nii.gz",
+      "options": {},
+      "note": "A chest CT with its voxel size in the NIfTI header, so the millilitres are measured and not guessed."
+    },
+    {
+      "panel": "classical_cv",
+      "title": "Classical CT Rules",
+      "file": "test-data/ct/nsclc/LUNG1-001-chest.nii.gz",
+      "options": {
+        "analysis": "nodule"
+      },
+      "note": "The same CT, read by the published nodule and mass rules."
+    },
+    {
+      "panel": "prognostication",
+      "title": "Survival Risk Stratification",
+      "file": "test-data/ct/nsclc/LUNG1-001-chest.nii.gz",
+      "options": {
+        "age": 68,
+        "gender": "male",
+        "stage": "III"
+      },
+      "note": "The same CT with the clinical context of one patient of the TCIA NSCLC-Radiomics cohort."
+    },
+    {
+      "panel": "sleep_staging",
+      "title": "Sleep Staging",
+      "file": "test-data/sleep/SC4001E0-PSG-2h.edf",
+      "options": {},
+      "note": "Two hours of one PSG recording of the Sleep-EDF cohort, the cohort behind the validation of this model."
+    },
+    {
+      "panel": "adherence",
+      "title": "Inhaler Adherence & Technique",
+      "file": "test-data/adherence/inhaler-placeholder.wav",
+      "options": {},
+      "note": "A synthetic recording with three puffs. The counts are sounds the model heard, not doses the patient inhaled."
+    },
+    {
+      "panel": "fusion",
+      "title": "Multimodal Fusion",
+      "file": null,
+      "options": {},
+      "note": "The fusion head of this build was never trained, so it reports no finding. The panel takes the results of the other panels."
+    }
+  ]
+}

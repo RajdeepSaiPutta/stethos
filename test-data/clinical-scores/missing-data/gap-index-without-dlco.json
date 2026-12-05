@@ -1,0 +1,19 @@
+{
+  "score_id": "gap_ipf",
+  "name": "GAP index",
+  "synthetic": true,
+  "note": "Synthetic placeholder values for a demo or a test. They are not the measurements of a patient and they are not a clinical finding.",
+  "not_measured": [
+    "dlco_percent_predicted"
+  ],
+  "expectation": "The DLCO is a required input of the GAP index, so the rule refuses to compute it. The app reports the refusal; it does not compute the index without the component and it does not count the missing DLCO as normal.",
+  "expected_outcome": "refused",
+  "expected_band": null,
+  "expected_score": null,
+  "expected_error": "dlco_percent_predicted is required",
+  "inputs": {
+    "sex": "male",
+    "age": 68,
+    "fvc_percent_predicted": 62.0
+  }
+}

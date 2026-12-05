@@ -32,7 +32,7 @@ def sample_inputs(spec):
 
 def test_registry_is_complete_and_unique():
     scores = registry()
-    assert len(scores) == len(SCORE_IDS) == 36
+    assert len(scores) == len(SCORE_IDS) == 45
     ids = [score["id"] for score in scores]
     assert len(set(ids)) == len(ids)
     for score in scores:
@@ -882,10 +882,13 @@ def test_tnm_eighth_edition_stage_groups():
     assert stage("t4", "n0", "m0") == "Stage IIIA"
     assert stage("t2a", "n2", "m0") == "Stage IIIA"
     assert stage("t3", "n2", "m0") == "Stage IIIB"
-    assert stage("t4", "n1", "m0") == "Stage IIIB"
+    # The eighth edition puts a T4 with N1 in stage IIIA and a T4 with N2
+    # in stage IIIB: stage IIIA holds T4 N0/N1 and T3/T4 N1, stage IIIB
+    # holds T3/T4 N2. The table is in Goldstraw et al. 2016, Table 5.
+    assert stage("t4", "n1", "m0") == "Stage IIIA"
+    assert stage("t4", "n2", "m0") == "Stage IIIB"
     assert stage("t1a", "n3", "m0") == "Stage IIIB"
     assert stage("t3", "n3", "m0") == "Stage IIIC"
-    assert stage("t4", "n2", "m0") == "Stage IIIC"
     assert stage("t4", "n3", "m0") == "Stage IIIC"
     assert stage("t1a", "n0", "m1a") == "Stage IVA"
     assert stage("t4", "n3", "m1b") == "Stage IVA"

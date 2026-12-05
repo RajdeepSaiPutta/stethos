@@ -1,0 +1,15 @@
+{
+  "score_id": "gap_ipf",
+  "name": "GAP index",
+  "category": "Interstitial lung disease",
+  "summary": "Gender, age, FVC and DLCO staging for idiopathic pulmonary fibrosis.",
+  "citation": "Ley B, Ryerson CJ, Vittinghoff E, et al. A multidimensional index and staging system for idiopathic pulmonary fibrosis. Ann Intern Med. 2012;156(10):684–691.",
+  "synthetic": true,
+  "note": "Synthetic placeholder values for a demo or a test. They are not the measurements of a patient and they are not a clinical finding.",
+  "inputs": {
+    "sex": "male",
+    "age": 68,
+    "fvc_percent_predicted": 62.0,
+    "dlco_percent_predicted": 44.0
+  }
+}

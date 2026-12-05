@@ -1,0 +1,14 @@
+{
+  "score_id": "rox_index",
+  "name": "ROX index",
+  "category": "Ventilation",
+  "summary": "SpO₂/FiO₂ divided by respiratory rate, for high-flow nasal cannula.",
+  "citation": "Roca O, Caralt B, Messika J, et al. An index combining respiratory rate and oxygenation to predict outcome of nasal high-flow therapy. Am J Respir Crit Care Med. 2019;199(11):1368–1376.",
+  "synthetic": true,
+  "note": "Synthetic placeholder values for a demo or a test. They are not the measurements of a patient and they are not a clinical finding.",
+  "inputs": {
+    "spo2_percent": 92,
+    "fio2": 40,
+    "respiratory_rate": 26
+  }
+}

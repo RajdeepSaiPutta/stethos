@@ -1,0 +1,18 @@
+{
+  "score_id": "abg",
+  "name": "Arterial blood gas",
+  "category": "Gas exchange",
+  "summary": "Primary acid–base disorder, compensation and the alveolar–arterial gradient.",
+  "citation": "Rose BD, Post TW. Clinical Physiology of Acid-Base and Electrolyte Disorders. 5th ed. McGraw-Hill; 2001. (Boston rules and Winter's formula.)",
+  "synthetic": true,
+  "note": "Synthetic placeholder values for a demo or a test. They are not the measurements of a patient and they are not a clinical finding.",
+  "inputs": {
+    "ph": 7.38,
+    "paco2_mmhg": 42.0,
+    "hco3_mmol_l": 23.0,
+    "pao2_mmhg": 68.0,
+    "fio2": 0.21,
+    "age": 68,
+    "barometric_pressure_mmhg": 760
+  }
+}

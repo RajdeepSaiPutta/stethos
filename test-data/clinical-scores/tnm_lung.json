@@ -1,0 +1,14 @@
+{
+  "score_id": "tnm_lung",
+  "name": "Lung cancer TNM stage (8th)",
+  "category": "Lung cancer",
+  "summary": "The IASLC eighth edition stage group from T, N and M.",
+  "citation": "Goldstraw P, Chansky K, Crowley J, et al. The IASLC Lung Cancer Staging Project: proposals for revision of the TNM stage groupings in the forthcoming (eighth) edition of the TNM classification for lung cancer. J Thorac Oncol. 2016;11(1):39–51.",
+  "synthetic": true,
+  "note": "Synthetic placeholder values for a demo or a test. They are not the measurements of a patient and they are not a clinical finding.",
+  "inputs": {
+    "t_stage": "t2b",
+    "n_stage": "n1",
+    "m_stage": "m0"
+  }
+}

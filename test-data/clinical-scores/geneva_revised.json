@@ -1,0 +1,19 @@
+{
+  "score_id": "geneva_revised",
+  "name": "Revised Geneva score",
+  "category": "Pulmonary embolism",
+  "summary": "The revised Geneva pretest probability of pulmonary embolism.",
+  "citation": "Le Gal G, Righini M, Roy PM, et al. Prediction of pulmonary embolism in the emergency department: the revised Geneva score. Ann Intern Med. 2006;144(3):165–171.",
+  "synthetic": true,
+  "note": "Synthetic placeholder values for a demo or a test. They are not the measurements of a patient and they are not a clinical finding.",
+  "inputs": {
+    "age_gt_65": true,
+    "previous_vte": false,
+    "surgery_or_fracture_1mo": false,
+    "active_malignancy": false,
+    "unilateral_leg_pain": true,
+    "haemoptysis": false,
+    "heart_rate": 88,
+    "leg_palpation_edema": false
+  }
+}

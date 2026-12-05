@@ -1,0 +1,15 @@
+{
+  "score_id": "gold_abe",
+  "name": "GOLD ABE group",
+  "category": "COPD",
+  "summary": "The current GOLD grouping from exacerbation history and symptoms.",
+  "citation": "Global Initiative for Chronic Obstructive Lung Disease (GOLD). Global Strategy for the Diagnosis, Management, and Prevention of COPD. 2024 report.",
+  "synthetic": true,
+  "note": "Synthetic placeholder values for a demo or a test. They are not the measurements of a patient and they are not a clinical finding.",
+  "inputs": {
+    "moderate_exacerbations": 1,
+    "hospitalised_exacerbation": false,
+    "cat": 12,
+    "mmrc": 2
+  }
+}

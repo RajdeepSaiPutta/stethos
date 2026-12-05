@@ -1,0 +1,19 @@
+{
+  "score_id": "cat",
+  "name": "COPD Assessment Test (CAT)",
+  "category": "COPD",
+  "summary": "Eight items, each scored 0–5, for the impact of COPD on health status.",
+  "citation": "Jones PW, Harding G, Berry P, et al. Development and first validation of the COPD Assessment Test. Eur Respir J. 2009;34(3):648–654.",
+  "synthetic": true,
+  "note": "Synthetic placeholder values for a demo or a test. They are not the measurements of a patient and they are not a clinical finding.",
+  "inputs": {
+    "cat1": 2,
+    "cat2": 2,
+    "cat3": 1,
+    "cat4": 2,
+    "cat5": 1,
+    "cat6": 2,
+    "cat7": 1,
+    "cat8": 2
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "score_id": "cockcroft_gault",
+  "name": "Creatinine clearance (Cockcroft-Gault)",
+  "category": "Renal function",
+  "summary": "The creatinine clearance estimated from the body weight and the creatinine.",
+  "citation": "Cockcroft DW, Gault MH. Calculation of creatinine clearance without measuring urine. Nephron. 1976;16(3):231–241.",
+  "synthetic": true,
+  "note": "Synthetic placeholder values for a demo or a test. They are not the measurements of a patient and they are not a clinical finding.",
+  "inputs": {
+    "age": 68,
+    "weight_kg": 78,
+    "sex": "male",
+    "creatinine_mg_dl": 1.1
+  }
+}

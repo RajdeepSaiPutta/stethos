@@ -1,0 +1,14 @@
+{
+  "score_id": "qsofa",
+  "name": "qSOFA",
+  "category": "Sepsis",
+  "summary": "The three bedside criteria of Sepsis-3 for a suspected infection.",
+  "citation": "Singer M, Deutschman CS, Seymour CW, et al. The Third International Consensus Definitions for Sepsis and Septic Shock (Sepsis-3). JAMA. 2016;315(8):801–810.",
+  "synthetic": true,
+  "note": "Synthetic placeholder values for a demo or a test. They are not the measurements of a patient and they are not a clinical finding.",
+  "inputs": {
+    "rr_ge_22": true,
+    "altered_mentation": false,
+    "sbp_le_100": false
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "score_id": "ckd_epi_2021",
+  "name": "eGFR (CKD-EPI 2021)",
+  "category": "Renal function",
+  "summary": "The estimated glomerular filtration rate of the 2021 equation, without race.",
+  "citation": "Inker LA, Endfoldt C, Tattersall J, et al. New Creatinine- and Cystatin C-Based Equations to Estimate GFR without Race. N Engl J Med. 2021;385(19):1737–1749.",
+  "synthetic": true,
+  "note": "Synthetic placeholder values for a demo or a test. They are not the measurements of a patient and they are not a clinical finding.",
+  "inputs": {
+    "creatinine_mg_dl": 1.1,
+    "age": 68,
+    "sex": "male"
+  }
+}

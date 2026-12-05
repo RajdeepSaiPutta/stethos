@@ -1,0 +1,19 @@
+{
+  "score_id": "epworth",
+  "name": "Epworth Sleepiness Scale",
+  "category": "Sleep",
+  "summary": "Eight situations, each scored 0–3, for daytime sleepiness.",
+  "citation": "Johns MW. A new method for measuring daytime sleepiness: the Epworth sleepiness scale. Sleep. 1991;14(6):540–545.",
+  "synthetic": true,
+  "note": "Synthetic placeholder values for a demo or a test. They are not the measurements of a patient and they are not a clinical finding.",
+  "inputs": {
+    "ess1": 2,
+    "ess2": 2,
+    "ess3": 1,
+    "ess4": 2,
+    "ess5": 1,
+    "ess6": 1,
+    "ess7": 2,
+    "ess8": 0
+  }
+}

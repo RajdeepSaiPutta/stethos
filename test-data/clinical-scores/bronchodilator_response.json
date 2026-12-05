@@ -1,0 +1,15 @@
+{
+  "score_id": "bronchodilator_response",
+  "name": "Bronchodilator response",
+  "category": "Function",
+  "summary": "The ATS/ERS 12 % and 200 mL criterion for reversibility.",
+  "citation": "Stanojevic S, Kaminsky DA, Miller MR, et al. ERS/ATS technical standard on interpretive strategies for routine lung function tests. Eur Respir J. 2022;60(1):2101499.",
+  "synthetic": true,
+  "note": "Synthetic placeholder values for a demo or a test. They are not the measurements of a patient and they are not a clinical finding.",
+  "inputs": {
+    "pre_fev1_l": 1.4,
+    "post_fev1_l": 1.63,
+    "pre_fvc_l": 2.8,
+    "post_fvc_l": 3.0
+  }
+}

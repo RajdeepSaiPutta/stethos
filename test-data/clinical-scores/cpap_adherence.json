@@ -1,0 +1,15 @@
+{
+  "score_id": "cpap_adherence",
+  "name": "PAP adherence",
+  "category": "Sleep",
+  "summary": "The four-hour and seventy-per-cent criterion of positive airway pressure therapy.",
+  "citation": "Patil SP, Ayappa IA, Caples SM, Kimoff RJ, Patel SR, Harrod CG. Optimizing sleep therapy: overview of the PAP adherence issue. J Clin Sleep Med. 2013;9(8):809–816. (The four-hour and seventy-per-cent criterion.)",
+  "synthetic": true,
+  "note": "Synthetic placeholder values for a demo or a test. They are not the measurements of a patient and they are not a clinical finding.",
+  "inputs": {
+    "nights_used": 30,
+    "nights_over_4_hours": 18,
+    "average_hours_per_night": 4.6,
+    "ahi": 3.2
+  }
+}
