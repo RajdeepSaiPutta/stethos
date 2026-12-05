@@ -355,11 +355,11 @@ PLACEHOLDERS: Dict[str, Dict[str, Any]] = {
         "aorta_diameter_mm": 30,
     },
     "lus_bline_score": {
-        "b_lines_zone1": 2,
+        "b_lines_zone1": 3,
         "b_lines_zone2": 3,
         "b_lines_zone3": 1,
         "b_lines_zone4": 0,
-        "b_lines_zone5": 2,
+        "b_lines_zone5": 3,
         "b_lines_zone6": 3,
         "b_lines_zone7": 1,
         "b_lines_zone8": 0,

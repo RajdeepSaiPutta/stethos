@@ -7,11 +7,11 @@
   "synthetic": true,
   "note": "Synthetic placeholder values for a demo or a test. They are not the measurements of a patient and they are not a clinical finding.",
   "inputs": {
-    "b_lines_zone1": 2,
+    "b_lines_zone1": 3,
     "b_lines_zone2": 3,
     "b_lines_zone3": 1,
     "b_lines_zone4": 0,
-    "b_lines_zone5": 2,
+    "b_lines_zone5": 3,
     "b_lines_zone6": 3,
     "b_lines_zone7": 1,
     "b_lines_zone8": 0

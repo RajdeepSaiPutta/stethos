@@ -107,11 +107,12 @@ def acid_base_solver(inputs: Dict[str, Any]) -> Dict[str, Any]:
         required=False, default=760,
     )
 
-    # Winter's formula: the respiratory compensation of a metabolic acidosis.
-    expected_paco2 = 0.7 * hco3 + 20
-    if paco2 > expected_paco2 + 5:
+    # Winter's formula (Albert, Dell and Winters, 1967): the expected
+    # PaCO2 of a metabolic acidosis.
+    expected_paco2 = 1.5 * hco3 + 8
+    if paco2 > expected_paco2 + 2:
         compensation = "a concurrent respiratory acidosis"
-    elif paco2 < expected_paco2 - 5:
+    elif paco2 < expected_paco2 - 2:
         compensation = "a concurrent respiratory alkalosis"
     else:
         compensation = "an appropriate respiratory compensation"
@@ -125,7 +126,7 @@ def acid_base_solver(inputs: Dict[str, Any]) -> Dict[str, Any]:
         {
             "label": "Winter's formula: expected PaCO₂",
             "points": None,
-            "detail": f"{_round(expected_paco2, 1)} ± 5 mmHg",
+            "detail": f"{_round(expected_paco2, 1)} ± 2 mmHg",
         },
         {
             "label": "PaCO₂",
@@ -153,24 +154,31 @@ def acid_base_solver(inputs: Dict[str, Any]) -> Dict[str, Any]:
     elif corrected_gap <= 12:
         delta_detail = "not computed: the anion gap is not elevated"
     else:
-        # The delta ratio uses the measured anion gap; the albumin
-        # correction decides whether the gap is truly elevated.
-        delta_ratio = (24 - hco3) / (anion_gap - 12)
+        # Delta ratio = (anion gap - 12) / (24 - bicarbonate): the rise in
+        # the anion gap over the fall in bicarbonate (Rose and Post). The
+        # albumin-corrected gap is used on both sides of the decision so the
+        # ratio is computed from the same gap that was called elevated.
+        delta_ratio = (corrected_gap - 12) / (24 - hco3)
+        # The delta ratio table of Rose and Post: below 0.4 the acidosis is
+        # purely hyperchloraemic; 0.4 to 1.0 is a mixed normal gap and high
+        # gap acidosis; 1.0 to 2.0 is a pure high gap acidosis; above 2.0 the
+        # bicarbonate fell less than the gap rose, which means a metabolic
+        # alkalosis is running alongside.
         if delta_ratio < 0.4:
-            delta_detail = "a pure metabolic acidosis"
-        elif delta_ratio < 0.8:
-            delta_detail = "a metabolic acidosis with a respiratory acidosis"
+            delta_detail = "a pure normal anion gap (hyperchloraemic) metabolic acidosis"
+        elif delta_ratio < 1.0:
+            delta_detail = "a mixed normal anion gap and high anion gap metabolic acidosis"
         elif delta_ratio <= 2.0:
-            delta_detail = "a pure metabolic acidosis"
+            delta_detail = "a pure high anion gap metabolic acidosis"
         else:
-            delta_detail = "a metabolic acidosis with a respiratory alkalosis"
+            delta_detail = "a high anion gap metabolic acidosis with a metabolic alkalosis"
     components.append(
         {
             "label": "Delta ratio",
             "points": None,
             "detail": (
                 f"{_round(delta_ratio, 2)} — {delta_detail} "
-                f"((24 − bicarbonate) ÷ (anion gap − 12))"
+                f"((anion gap − 12) ÷ (24 − bicarbonate))"
                 if delta_ratio is not None
                 else delta_detail
             ),
@@ -178,21 +186,46 @@ def acid_base_solver(inputs: Dict[str, Any]) -> Dict[str, Any]:
     )
 
     if ph < 7.35:
-        if hco3 < 22:
+        if hco3 < 22 and paco2 > 45:
+            primary = "a mixed metabolic and respiratory acidosis"
+        elif hco3 < 22:
             primary = "metabolic acidosis"
         elif paco2 > 45:
             primary = "respiratory acidosis"
         else:
-            primary = "a disorder of both arms"
+            primary = "an acidaemia without a clear primary disorder"
     elif ph > 7.45:
-        if hco3 > 26:
+        if hco3 > 26 and paco2 < 35:
+            primary = "a mixed metabolic and respiratory alkalosis"
+        elif hco3 > 26:
             primary = "metabolic alkalosis"
         elif paco2 < 35:
             primary = "respiratory alkalosis"
         else:
-            primary = "a disorder of both arms"
+            primary = "an alkalaemia without a clear primary disorder"
     else:
-        primary = "no acid-base disorder"
+        # A normal pH does not mean a normal blood gas: a compensation can
+        # hold the pH in range while the bicarbonate or the PaCO2 is not.
+        if hco3 < 22 and paco2 < 35:
+            primary = (
+                "a compensated metabolic acidosis or a compensated respiratory "
+                "alkalosis"
+            )
+        elif hco3 > 26 and paco2 > 45:
+            primary = (
+                "a compensated metabolic alkalosis or a compensated respiratory "
+                "acidosis"
+            )
+        elif hco3 < 22:
+            primary = "metabolic acidosis with respiratory compensation"
+        elif hco3 > 26:
+            primary = "metabolic alkalosis with respiratory compensation"
+        elif paco2 > 45:
+            primary = "respiratory acidosis with renal compensation"
+        elif paco2 < 35:
+            primary = "respiratory alkalosis with renal compensation"
+        else:
+            primary = "no acid-base disorder"
 
     gradient = None
     if pao2 is not None and fio2 is not None:
@@ -222,9 +255,10 @@ def acid_base_solver(inputs: Dict[str, Any]) -> Dict[str, Any]:
             "acidosis. It does not describe the compensation of a metabolic "
             "alkalosis.",
             "The delta ratio separates a pure metabolic acidosis from a mixed one. It "
-            "is not meaningful when the anion gap is normal. It uses the measured "
-            "anion gap; the correction for albumin decides whether the gap is truly "
-            "elevated.",            "A single blood gas does not distinguish a disorder of both arms from a "
+            "is not meaningful when the anion gap is normal. It uses the anion gap "
+            "corrected for albumin when the albumin is known, because "
+            "hypoalbuminaemia lowers the measured gap.",
+            "A single blood gas does not distinguish a disorder of both arms from a "
             "disorder of one arm with an unmasked second disorder; a repeat sample "
             "and the history carry that.",
         ],
@@ -260,7 +294,8 @@ def smoking_history(inputs: Dict[str, Any]) -> Dict[str, Any]:
     if first is None:
         raise MissingInput("time_to_first_cigarette is required")
 
-    pack_years = cigarettes * years
+    # A pack is twenty cigarettes.
+    pack_years = cigarettes / 20 * years
     if cigarettes <= 10:
         per_day = 0
     elif cigarettes <= 20:
@@ -319,8 +354,9 @@ def smoking_history(inputs: Dict[str, Any]) -> Dict[str, Any]:
             },
         ],
         "notes": [
-            "A pack-year is the product of the cigarettes smoked per day and the years "
-            "of smoking. It describes the exposure, not the harm.",
+            "A pack-year is the product of the packs smoked a day and the years of "
+            "smoking, and a pack is twenty cigarettes. It describes the exposure, not "
+            "the harm.",
             "The Fagerström score measures the dependence on nicotine, not the "
             "likelihood of quitting.",
         ],
@@ -618,17 +654,25 @@ def lus_bline_score(inputs: Dict[str, Any]) -> Dict[str, Any]:
     )
 
     if total == 0:
-        band = "no interstitial syndrome"
+        band = "no B-line counted"
         detail = "No B-line was counted in any of the eight zones."
-    else:
+    elif right_positive >= 2 and left_positive >= 2:
+        # Volpicelli's positive scan: at least two positive zones on each
+        # side. One positive zone on one side is not the pattern.
         band = "interstitial syndrome"
-        positive_hemithoraces = right_positive + left_positive
+        detail = (
+            f"The B-line score is {total} of 24. Both hemithoraces carry at least two "
+            f"positive zones ({right_positive} on the right, {left_positive} on the "
+            f"left), which is the positive scan of Volpicelli's eight-zone protocol."
+        )
+    else:
+        band = "B-lines without the bilateral pattern"
         detail = (
             f"The B-line score is {total} of 24, with {right_positive} positive zone(s) "
-            f"on the right and {left_positive} on the left. A score above 16, or two "
-            f"positive hemithoraxes, is the pattern Volpicelli's protocol treats as "
-            f"pulmonary oedema; a smaller score is seen in other causes of an "
-            f"interstitial syndrome."
+            f"on the right and {left_positive} on the left. The protocol calls a scan "
+            f"positive when both hemithoraces carry at least two positive zones, so "
+            f"this is not the bilateral pattern; B-lines in fewer zones are seen in "
+            f"pneumonia, contusion and other focal causes."
         )
     return {
         "score": total,
@@ -668,14 +712,15 @@ def mdr_classification(inputs: Dict[str, Any]) -> Dict[str, Any]:
             "categories_non_susceptible cannot be larger than categories_tested"
         )
 
-    carbapenems = _flag(inputs, "non_susceptible_carbapenems")
-    cephalosporins = _flag(inputs, "non_susceptible_cephalosporins")
-    fluoroquinolones = _flag(inputs, "non_susceptible_fluoroquinolones")
     every_agent = _flag(inputs, "non_susceptible_to_every_agent")
 
-    mdr = non_susceptible >= tested - 2 and non_susceptible > 0
-    xdr = mdr and carbapenems and cephalosporins and fluoroquinolones
-    pdr = xdr and every_agent
+    # Magiorakos and colleagues: MDR is non-susceptibility to at least one
+    # agent in three or more categories; XDR is non-susceptibility to at
+    # least one agent in all but two or fewer categories; PDR is
+    # non-susceptibility to every agent of every category.
+    mdr = non_susceptible >= 3
+    xdr = mdr and non_susceptible >= tested - 2
+    pdr = xdr and non_susceptible == tested and every_agent
 
     if pdr:
         band = "pan-drug-resistant (PDR)"
@@ -702,30 +747,19 @@ def mdr_classification(inputs: Dict[str, Any]) -> Dict[str, Any]:
                 "detail": f"{int(non_susceptible)}",
             },
             {
-                "label": "Carbapenems",
+                "label": "Every agent of every category non-susceptible",
                 "points": None,
-                "detail": "non-susceptible" if carbapenems else "susceptible or not tested",
-            },
-            {
-                "label": "Cephalosporins",
-                "points": None,
-                "detail": "non-susceptible" if cephalosporins else "susceptible or not tested",
-            },
-            {
-                "label": "Fluoroquinolones",
-                "points": None,
-                "detail": "non-susceptible" if fluoroquinolones else "susceptible or not tested",
+                "detail": "yes" if every_agent else "no",
             },
         ],
         "notes": [
             "The definition needs the susceptibility of every agent of every category "
             "that was tested. A category that was not tested is not a category the "
             "isolate is susceptible in.",
-            "MDR means non-susceptibility to at least one agent in all but two of the "
-            "antimicrobial categories; XDR adds non-susceptibility to at least one "
-            "agent in all three of the carbapenems, the cephalosporins and the "
-            "fluoroquinolones; PDR adds non-susceptibility to every agent in every "
-            "category.",
+            "MDR means non-susceptibility to at least one agent in three or more "
+            "antimicrobial categories. XDR means non-susceptibility to at least one "
+            "agent in all but two or fewer categories. PDR means non-susceptibility to "
+            "every agent in every category.",
             "The definitions describe the isolate, not the treatment. The choice of an "
             "agent follows the local guidance and the patient.",
         ],
@@ -768,7 +802,7 @@ def cpap_adherence(inputs: Dict[str, Any]) -> Dict[str, Any]:
                 "detail": f"{int(over_four)}",
             },
             {
-                "label": "Nights with at least four hours",
+                "label": "Share of nights with at least four hours",
                 "points": None,
                 "detail": f"{_round(percentage, 1)} %",
             },

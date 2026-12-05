@@ -99,14 +99,67 @@ def test_winters_formula_and_the_anion_gap():
         "pao2_mmhg": 70,
         "fio2": 0.21,
     })
-    # Winter's formula: 0.7 x 15 + 20 = 30.5 mmHg
+    # Winter's formula: 1.5 x 15 + 8 = 30.5 mmHg
     assert result["winter_expected_paco2"] == pytest.approx(30.5, abs=0.1)
     # The measured gap is 140 - (102 + 15) = 23, corrected for the albumin
     # by 2.5 x (4 - 3.5) = 1.25.
     assert result["anion_gap"] == pytest.approx(24.25, abs=0.1)
-    # The delta ratio uses the measured gap: (24 - 15) / (23 - 12) = 0.82
-    assert result["delta_ratio"] == pytest.approx(0.82, abs=0.02)
+    # The delta ratio is the rise in the corrected gap over the fall in
+    # bicarbonate: (24.25 - 12) / (24 - 15) = 1.36.
+    assert result["delta_ratio"] == pytest.approx(1.36, abs=0.02)
     assert result["band"] == "metabolic acidosis"
+    # 1.36 is a pure high anion gap acidosis.
+    assert "pure high anion gap" in result["components"][3]["detail"]
+
+
+def test_winters_formula_uses_the_canonical_coefficient():
+    result = compute("acid_base_solver", {
+        "ph": 7.30,
+        "paco2_mmhg": 38,
+        "hco3_mmol_l": 20,
+        "sodium_mmol_l": 140,
+        "chloride_mmol_l": 100,
+    })
+    # 1.5 x 20 + 8 = 38 mmHg, not the 0.7 x HCO3 + 20 approximation (34).
+    assert result["winter_expected_paco2"] == pytest.approx(38.0, abs=0.1)
+    assert "± 2 mmHg" in result["components"][0]["detail"]
+
+
+def test_the_delta_ratio_names_the_metabolic_alkalosis_above_two():
+    result = compute("acid_base_solver", {
+        "ph": 7.28,
+        "paco2_mmhg": 32,
+        "hco3_mmol_l": 18,
+        "sodium_mmol_l": 140,
+        "chloride_mmol_l": 97,
+    })
+    # The gap is 140 - (97 + 18) = 25, so the ratio is (25 - 12) / (24 - 18).
+    assert result["delta_ratio"] == pytest.approx(2.17, abs=0.02)
+    assert "metabolic alkalosis" in result["components"][3]["detail"]
+
+
+def test_a_delta_ratio_below_the_high_gap_range_is_a_normal_gap_acidosis():
+    result = compute("acid_base_solver", {
+        "ph": 7.20,
+        "paco2_mmhg": 30,
+        "hco3_mmol_l": 10,
+        "sodium_mmol_l": 140,
+        "chloride_mmol_l": 114,
+    })
+    # The gap is 140 - (114 + 10) = 16, so the ratio is (16 - 12) / (24 - 10).
+    assert result["delta_ratio"] == pytest.approx(0.29, abs=0.02)
+    assert "pure normal anion gap" in result["components"][3]["detail"]
+
+
+def test_a_normal_ph_with_a_low_bicarbonate_is_not_no_disorder():
+    result = compute("acid_base_solver", {
+        "ph": 7.38,
+        "paco2_mmhg": 30,
+        "hco3_mmol_l": 17,
+        "sodium_mmol_l": 140,
+        "chloride_mmol_l": 110,
+    })
+    assert result["band"].startswith("a compensated metabolic acidosis")
 
 
 def test_the_a_a_gradient_uses_the_alveolar_equation():
@@ -153,7 +206,8 @@ def test_the_fagerstrom_score_and_the_pack_years():
     # 3 (within five minutes) + 1 (11 to 20 a day) + 1 + 1 = 6
     assert result["score"] == 6
     assert result["band"] == "moderate dependence"
-    assert result["pack_years"] == pytest.approx(600.0, abs=0.1)
+    # Twenty cigarettes a day is one pack, over thirty years.
+    assert result["pack_years"] == pytest.approx(30.0, abs=0.1)
 
 
 def test_the_fagerstrom_bands():
@@ -306,18 +360,30 @@ def test_a_narrow_right_ventricle_is_reported_as_such():
 def test_the_b_line_score_caps_a_zone_at_three_points():
     inputs = {f"b_lines_zone{index}": 0 for index in range(1, 9)}
     inputs["b_lines_zone1"] = 7
+    inputs["b_lines_zone2"] = 4
     inputs["b_lines_zone5"] = 3
+    inputs["b_lines_zone6"] = 5
     result = compute("lus_bline_score", inputs)
-    # Zone 1 counts three points even though seven B-lines were seen.
-    assert result["score"] == 6
+    # Zones 1 and 2 count three points each even though more were seen, and
+    # zones 5 and 6 give the second positive zone of the left hemithorax.
+    assert result["score"] == 12
     assert result["band"] == "interstitial syndrome"
+
+
+def test_a_bilateral_pattern_needs_two_positive_zones_on_each_side():
+    inputs = {f"b_lines_zone{index}": 0 for index in range(1, 9)}
+    inputs["b_lines_zone1"] = 3
+    inputs["b_lines_zone2"] = 3
+    result = compute("lus_bline_score", inputs)
+    assert result["score"] == 6
+    assert result["band"] == "B-lines without the bilateral pattern"
 
 
 def test_no_b_line_is_no_interstitial_syndrome():
     inputs = {f"b_lines_zone{index}": 0 for index in range(1, 9)}
     result = compute("lus_bline_score", inputs)
     assert result["score"] == 0
-    assert result["band"] == "no interstitial syndrome"
+    assert result["band"] == "no B-line counted"
 
 
 # ---------------------------------------------------------------------------
@@ -329,7 +395,7 @@ def test_the_mdr_definitions():
     def classify(**overrides):
         inputs = {
             "categories_tested": 8,
-            "categories_non_susceptible": 7,
+            "categories_non_susceptible": 2,
             "non_susceptible_carbapenems": False,
             "non_susceptible_cephalosporins": False,
             "non_susceptible_fluoroquinolones": False,
@@ -338,20 +404,15 @@ def test_the_mdr_definitions():
         inputs.update(overrides)
         return compute("mdr_classification", inputs)["band"]
 
-    # All but two of the categories means six of eight.
-    assert classify(categories_non_susceptible=5) == "not multidrug-resistant"
-    assert classify(categories_non_susceptible=6) == "multidrug-resistant (MDR)"
-    assert classify(
-        categories_non_susceptible=6,
-        non_susceptible_carbapenems=True,
-        non_susceptible_cephalosporins=True,
-        non_susceptible_fluoroquinolones=True,
-    ) == "extensively drug-resistant (XDR)"
+    # Magiorakos: MDR is non-susceptibility in at least three categories.
+    assert classify(categories_non_susceptible=2) == "not multidrug-resistant"
+    assert classify(categories_non_susceptible=3) == "multidrug-resistant (MDR)"
+    assert classify(categories_non_susceptible=5) == "multidrug-resistant (MDR)"
+    # XDR is all but two or fewer of the eight categories.
+    assert classify(categories_non_susceptible=6) == "extensively drug-resistant (XDR)"
+    # PDR is every agent of every category.
     assert classify(
         categories_non_susceptible=8,
-        non_susceptible_carbapenems=True,
-        non_susceptible_cephalosporins=True,
-        non_susceptible_fluoroquinolones=True,
         non_susceptible_to_every_agent=True,
     ) == "pan-drug-resistant (PDR)"
 
