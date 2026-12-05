@@ -92,7 +92,7 @@ state. Nothing here is a promise of a date.
 
 | item | state | what it does today |
 | --- | --- | --- |
-| The 45 published instruments | **shipped** | every one of them is in the `Clinical Scores` view, with the citation shown, and each one reaches the record, the PDF, the CSV and the FHIR export through one code path. |
+| The 58 published instruments | **shipped** | every one of them is in the `Clinical Scores` view, with the citation shown, and each one reaches the record, the PDF, the CSV and the FHIR export through one code path. |
 | Risk communication and the provenance page | **shipped** | every model states what it was trained on, and the record export carries it. |
 | The visit note | **shipped, clinician-written** | the clinician writes it; the app prints it unchanged and never drafts or rewrites a sentence of it. |
 | The care plan | **shipped, clinician-written** | the same rule: the clinician writes the plan. |
@@ -148,7 +148,7 @@ app pretends to know the air quality outside.
 
 | state | what moves an item out of it |
 | --- | --- |
-| **rule only** → shipped | the rule is written with its citation, a form is added to the registry, a test holds the arithmetic, and the placeholder generator grows an entry. One session of work per rule. The 45 instruments were built this way. |
+| **rule only** → shipped | the rule is written with its citation, a form is added to the registry, a test holds the arithmetic, and the placeholder generator grows an entry. One session of work per rule. The 58 instruments were built this way. |
 | **needs a model** → shipped | a corpus with a licence that allows it, a training run, an exported ONNX graph, a parity check against the PyTorch model, an uncertainty estimate, and a statement of what the model was trained on. The repository holds the training code for every model it ships; the missing part is always the **data**, and data cannot be invented. |
 | **blocked** → shipped | a decision from the user about the network rule, and the work that follows it. |
 

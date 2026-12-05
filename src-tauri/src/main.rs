@@ -343,11 +343,16 @@ async fn download_model(model_name: String) -> Result<String, String> {
 /// every endpoint of it would be a lot of Rust for a lot of JSON. The
 /// address is the loopback and nothing else: the path is checked, so a
 /// caller cannot use the sidecar as a way into the machine.
+///
+/// The operator session travels with the request when the interface has
+/// one. A locked workstation refuses every write of patient data, and
+/// the sidecar is the one that refuses it.
 #[command]
 async fn sidecar_request(
     method: String,
     path: String,
     body: Option<serde_json::Value>,
+    operator: Option<String>,
 ) -> Result<serde_json::Value, String> {
     if !path.starts_with('/') || path.contains("..") {
         return Err(format!("refusing the path {path}"));
@@ -359,6 +364,9 @@ async fn sidecar_request(
     let mut request = client
         .request(method, &url)
         .timeout(std::time::Duration::from_secs(60));
+    if let Some(token) = operator.filter(|value| !value.is_empty()) {
+        request = request.header("x-stethos-operator", token);
+    }
     if let Some(body) = body {
         request = request.json(&body);
     }

@@ -44,6 +44,18 @@ function readSessionToken(): string {
 
 const SESSION_TOKEN = readSessionToken()
 
+/**
+ * The headers of a request to the sidecar.
+ *
+ * The sidecar refuses a request that does not carry the token of the
+ * session, on every route. The packaged app reaches the sidecar
+ * through the Tauri bridge and the Rust side carries the token; the
+ * browser preview speaks to it over HTTP and has to carry it itself.
+ */
+export function sessionHeaders(): Record<string, string> {
+  return SESSION_TOKEN ? { 'X-Stethos-Session': SESSION_TOKEN } : {}
+}
+
 /** Is the app running inside the Tauri shell? */
 export function insideTauri(): boolean {
   return (
@@ -59,7 +71,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       ...init,
       headers: {
         'Content-Type': 'application/json',
-        ...(SESSION_TOKEN ? { 'X-Stethos-Session': SESSION_TOKEN } : {}),
+        ...sessionHeaders(),
         ...(init?.headers ?? {}),
       },
     })

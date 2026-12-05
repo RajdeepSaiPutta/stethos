@@ -284,7 +284,7 @@ patient cascades to their studies and still leaves the audit row.
 
 ### Clinical scores
 
-The **Clinical Scores** view computes **45 published instruments**, grouped
+The **Clinical Scores** view computes **58 published instruments**, grouped
 by the part of respiratory practice they belong to:
 
 - **Pneumonia and sepsis** — CURB-65, CRB-65, the Pneumonia Severity Index
@@ -575,7 +575,7 @@ VRAM budget, CUDA and ROCm detection, a sidecar that will not start and the
 │   │   ├── ModalityPanel.tsx     # the drop zone and the result of one modality
 │   │   ├── ClinicalResults.tsx   # the five clinical workstations
 │   │   ├── ClinicalOptions.tsx   # the clinical input forms
-│   │   ├── ClinicalScoresPanel.tsx # the 45 published instruments, with citations
+│   │   ├── ClinicalScoresPanel.tsx # the 58 published instruments, with citations
 │   │   └── Xray3DViewer.tsx      # 3d mpr + volume + lung meshes
 ├── src-tauri/                 # rust backend + tauri config
 ├── python/                    # fastapi sidecar
@@ -588,10 +588,26 @@ VRAM budget, CUDA and ROCm detection, a sidecar that will not start and the
 │   └── models/                # the shipped weights + metadata sidecars
 ├── scripts/                   # data acquisition, corpus builders, training, batch CLI
 ├── test-data/                 # real slices of the public corpora + sample inputs
+├── docs/                      # the compliance map, the licences and the legal drafts
 ├── MODEL_CARDS.md             # generated from the shipped weights
 ├── IMPLEMENTATION_PLAN.md     # the plan and its progress
 └── install.sh                 # universal one-line installer
 ```
+
+### The compliance map and the legal drafts
+
+| Document | What it answers |
+| --- | --- |
+| [`docs/REGULATORY.md`](docs/REGULATORY.md) | What every feature is, in which jurisdiction, and that nine of them are cleared in no jurisdiction. Generated from the registry, so it cannot drift away from the code |
+| [`docs/LICENSING.md`](docs/LICENSING.md) | The licence of every corpus, questionnaire and dependency, and what has to happen before a commercial release |
+| [`docs/COMPLIANCE.md`](docs/COMPLIANCE.md) | What data the workstation holds, what the software does to protect it, and what a deployment has to add |
+| [`docs/EULA.md`](docs/EULA.md) | The end user licence agreement, as a draft for a healthcare IP and regulatory lawyer |
+| [`docs/DPA.md`](docs/DPA.md) | The data processing addendum, for the local deployment and for the support case |
+| [`docs/BUSINESS.md`](docs/BUSINESS.md) | The entity, the insurance, the export control and the tax |
+
+The four legal documents are **drafts**. They are a technical mapping of
+what the software does, and they have to be read and signed by the
+professionals who are qualified to advise on them.
 
 ## Citation
 

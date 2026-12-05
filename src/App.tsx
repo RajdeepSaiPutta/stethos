@@ -19,6 +19,7 @@ import { HistoryPanel } from './components/HistoryPanel'
 import * as records from './lib/records'
 import { TimelinePanel } from './components/TimelinePanel'
 import { StreamingInference } from './components/StreamingInference'
+import { OperatorLock } from './components/OperatorLock'
 import { addStudy, basename, summarizeResult } from './lib/studies'
 import { extractProbabilities } from './lib/confidence'
 import * as sidecar from './lib/sidecar'
@@ -1014,6 +1015,7 @@ export function App() {
                 onClick={() => switchDevice('gpu')}
               >gpu</button>
             </div>
+            <OperatorLock />
             <button
               type="button"
               onClick={toggleResearch}

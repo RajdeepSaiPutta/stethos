@@ -19,7 +19,12 @@
  * `null` / `false` and the caller carries on with the local copy.
  */
 
-import { insideTauri, SIDECAR_URL } from './sidecar.ts'
+import { insideTauri, SIDECAR_URL, sessionHeaders } from './sidecar.ts'
+import {
+  canWrite,
+  notifyOperatorRequired,
+  operatorToken,
+} from './operator.ts'
 
 /** A patient of the record store. */
 export interface StoredPatient {
@@ -134,11 +139,23 @@ export function timelineHasContent(timeline: Timeline | null | undefined): boole
   )
 }
 
+/** The methods that write into the record. */
+const WRITE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
+
 async function request<T>(
   method: string,
   path: string,
   body?: unknown,
 ): Promise<T | null> {
+  // A locked workstation refuses every write of patient data, and the
+  // refusal has to reach the clinician as a sentence rather than as a
+  // save that quietly did not happen.
+  if (WRITE_METHODS.has(method.toUpperCase()) && !canWrite()) {
+    notifyOperatorRequired(
+      'The workstation is locked. Unlock it to write into the record of the patient.',
+    )
+    return null
+  }
   try {
     if (insideTauri()) {
       const { invoke } = await import('@tauri-apps/api/core')
@@ -146,11 +163,16 @@ async function request<T>(
         method,
         path,
         body: body ?? null,
+        operator: operatorToken() || null,
       })) as T
     }
     const response = await fetch(`${SIDECAR_URL}${path}`, {
       method,
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        ...sessionHeaders(),
+        ...(operatorToken() ? { 'X-Stethos-Operator': operatorToken() } : {}),
+      },
       body: body === undefined ? undefined : JSON.stringify(body),
     })
     if (!response.ok) {
@@ -158,12 +180,24 @@ async function request<T>(
       // every defect of the record store behind a panel that looks fine.
       const detail = await response.text().catch(() => '')
       console.warn(`the record store refused ${method} ${path}: ${response.status} ${detail.slice(0, 300)}`)
+      if (response.status === 401 || response.status === 403) {
+        notifyOperatorRequired(
+          'The workstation is locked. Unlock it to write into the record of the patient.',
+        )
+      }
       return null
     }
     return (await response.json()) as T
-  } catch {
+  } catch (error) {
     // The store is a convenience of the machine, not a condition of the
     // app: a failure here must not stop the panel from showing.
+    const text = error instanceof Error ? error.message : String(error)
+    if (text.includes('403')) {
+      notifyOperatorRequired(
+        'The workstation is locked. Unlock it to write into the record of the patient.',
+      )
+    }
+    console.warn(`the record store did not answer ${method} ${path}: ${text}`)
     return null
   }
 }

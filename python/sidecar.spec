@@ -106,24 +106,14 @@ MODELS_SOURCE = HERE / "models"
 
 if DISTRIBUTION == "commercial":
     sys.path.insert(0, str(HERE))
-    from clinical.provenance import blocked_weight_files, weights_for_distribution
+    from compliance.packaging import stage_models
 
-    _blocked = set(blocked_weight_files("commercial"))
-    _allowed = set(weights_for_distribution("commercial"))
     _staging = Path(tempfile.mkdtemp(prefix="stethos-models-"))
-    for _source in sorted(MODELS_SOURCE.iterdir()):
-        if not _source.is_file():
-            continue
-        if _source.name in _blocked:
-            print(f"[sidecar] the commercial build leaves out {_source.name}")
-            continue
-        # The metadata sidecar of a blocked model goes with it.
-        if _source.suffix == ".json" and _source.stem + ".onnx" in _blocked:
-            print(f"[sidecar] the commercial build leaves out {_source.name}")
-            continue
-        shutil.copy2(_source, _staging / _source.name)
+    _kept, _left_out = stage_models(MODELS_SOURCE, DISTRIBUTION, _staging)
+    for _name in _left_out:
+        print(f"[sidecar] the commercial build leaves out {_name}")
     MODELS_SOURCE = _staging
-    print(f"[sidecar] commercial distribution: {len(_allowed)} weight files")
+    print(f"[sidecar] commercial distribution: {len(_kept)} weight files")
 
 datas = [(str(MODELS_SOURCE), "models")]
 
