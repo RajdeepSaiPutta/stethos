@@ -56,6 +56,12 @@ hiddenimports = [
     "pandas",
     "packaging",
     "python_multipart",
+    # The encryption of the patient record at rest. The cipher is
+    # imported inside a function, so the name is written here as well:
+    # a missing entry would show up as a runtime error in the clinic
+    # when the first record is written.
+    "cryptography",
+    "cryptography.hazmat.primitives.ciphers.aead",
     "onnxruntime",
     "onnxruntime.capi._pybind_state",
     "onnxruntime.capi.onnxruntime_pybind11_state",

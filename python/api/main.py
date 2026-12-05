@@ -53,6 +53,7 @@ from clinical.evidence import (
     commercial_blocked_panels,
     panel_evidence,
 )
+from clinical.provenance import fingerprint, score_provenance
 
 #: The distribution this build was made for.
 #:
@@ -519,6 +520,12 @@ class ClinicalScoreSaveRequest(BaseModel):
 async def health_check():
     gpu = _gpu_info()
     providers = _available_providers()
+    try:
+        from api.crypto import encryption_state
+
+        encryption = encryption_state(get_database().path)
+    except Exception as exc:  # noqa: BLE001 - the health answer still happens
+        encryption = {"encrypted": False, "error": str(exc)}
     return {
         "status": "healthy",
         "version": app.version,
@@ -527,6 +534,7 @@ async def health_check():
         "distribution": DISTRIBUTION,
         "commercial_blocked_panels": commercial_blocked_panels(DISTRIBUTION),
         "execution_providers": providers,
+        "encryption": encryption,
         "cuda_available": (
             "CUDAExecutionProvider" in providers and cuda_device_available()
         ),
@@ -753,6 +761,7 @@ async def list_evidence():
             "level": "published_rule",
             "rights": INSTRUMENT_RIGHTS,
         },
+        "build": fingerprint(),
     }
 
 
@@ -1296,6 +1305,16 @@ async def save_patient_clinical_score(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
+    # The record keeps what produced the number: the rule, the hash of
+    # the rule, the citation and the values the rule actually read.
+    # Six months later that is the difference between a number that can
+    # be checked and a number that has to be taken on trust.
+    try:
+        provenance = score_provenance(request.score_id, request.inputs)
+    except Exception as exc:  # noqa: BLE001 - the score is still valid
+        logger.warning("the provenance of %s could not be read: %s", request.score_id, exc)
+        provenance = {}
+
     try:
         record = get_database().add_clinical_score(
             {
@@ -1307,13 +1326,14 @@ async def save_patient_clinical_score(
                 "inputs": request.inputs,
                 "result": result,
                 "author": request.author,
+                "provenance": provenance,
             }
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc))
-    return {"clinical_score": record, "result": result}
+    return {"clinical_score": record, "result": result, "provenance": provenance}
 
 
 @app.delete("/patients/{patient_id}/clinical-scores/{record_id}")

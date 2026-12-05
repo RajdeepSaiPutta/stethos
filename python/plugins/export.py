@@ -96,8 +96,20 @@ def export_report(format: str, data: Dict[str, Any], output_path: str) -> str:
     output.parent.mkdir(parents=True, exist_ok=True)
 
     if format == "json":
+        # The JSON export carries the fingerprint of the build: the
+        # version of the rules, the hash of the rule of every
+        # instrument and the hash of the weights.  A JSON file that
+        # says what produced it can be checked later; one that does
+        # not can only be believed.
+        payload = dict(data)
+        try:
+            from clinical.provenance import fingerprint
+
+            payload.setdefault("build", fingerprint())
+        except Exception as exc:  # noqa: BLE001 - the export still happens
+            logger.warning("the fingerprint of the build could not be read: %s", exc)
         with open(output, 'w') as f:
-            json.dump(data, f, indent=2)
+            json.dump(payload, f, indent=2)
         return str(output)
 
     elif format == "fhir":
@@ -186,6 +198,14 @@ def export_report(format: str, data: Dict[str, Any], output_path: str) -> str:
             ))
             story.append(Spacer(1, 24))
 
+            # The clinical scores, with the provenance of every one of
+            # them.  A score that informs care has to say which rule
+            # produced it and which version of that rule, and the
+            # clinician has to be able to check the arithmetic.
+            _add_clinical_scores_to_pdf(story, data.get("clinical_scores") or [], styles)
+            if data.get("clinical_scores"):
+                story.append(Spacer(1, 24))
+
             # Modality results. The app sends the whole session under
             # "results"; the three legacy modalities are also sent at the
             # top level, which is kept as a fallback.
@@ -225,6 +245,94 @@ def export_report(format: str, data: Dict[str, Any], output_path: str) -> str:
 
     else:
         raise ValueError(f"Unsupported format: {format}")
+
+
+def _add_clinical_scores_to_pdf(story, scores: list, styles) -> None:
+    """Print the clinical scores and what produced each of them.
+
+    Every score carries the rule that computed it, the hash of that
+    rule, the citation and the values the rule read.  The clinician can
+    check the arithmetic from the report itself, and the record says
+    afterwards which version of the rule produced the number.
+    """
+    if not scores:
+        return
+
+    from reportlab.lib import colors
+    from reportlab.lib.units import inch
+    from reportlab.platypus import Paragraph, Spacer, Table, TableStyle
+
+    story.append(Paragraph("Clinical scores", styles['Heading2']))
+    story.append(
+        Paragraph(
+            "Each score below is the output of a published rule. The rule, its "
+            "version and the values it read are printed with it, so that the "
+            "arithmetic can be checked from this document.",
+            styles['Normal'],
+        )
+    )
+    story.append(Spacer(1, 8))
+
+    rows = [["Score", "Result", "Band", "Rule and version", "Source"]]
+    for score in scores:
+        if not isinstance(score, dict):
+            continue
+        result = score.get("result") or {}
+        provenance = score.get("provenance") or {}
+        rule_hash = str(provenance.get("rule_hash") or "")[:19]
+        rule = f"{score.get('score_id') or score.get('name') or ''}"
+        if rule_hash:
+            rule = f"{rule} ({rule_hash})"
+        rows.append([
+            str(score.get("name") or score.get("score_id") or ""),
+            _fmt(result.get("score")),
+            str(result.get("band") or ""),
+            rule,
+            str(provenance.get("citation") or result.get("citation") or ""),
+        ])
+
+    if len(rows) == 1:
+        story.append(Paragraph("No clinical score was computed for this session.", styles['Normal']))
+        return
+
+    table = Table(rows, colWidths=[1.3 * inch, 0.7 * inch, 1.0 * inch, 1.4 * inch, 2.6 * inch])
+    table.setStyle(TableStyle([
+        ('BACKGROUND', (0, 0), (-1, 0), colors.grey),
+        ('TEXTCOLOR', (0, 0), (-1, 0), colors.whitesmoke),
+        ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
+        ('FONTSIZE', (0, 0), (-1, -1), 7),
+        ('VALIGN', (0, 0), (-1, -1), 'TOP'),
+        ('GRID', (0, 0), (-1, -1), 0.25, colors.grey),
+        ('LEFTPADDING', (0, 0), (-1, -1), 3),
+        ('RIGHTPADDING', (0, 0), (-1, -1), 3),
+        ('TOPPADDING', (0, 0), (-1, -1), 2),
+        ('BOTTOMPADDING', (0, 0), (-1, -1), 2),
+    ]))
+    story.append(table)
+
+    # The inputs of every score, in full.  They are what the rule read,
+    # and a reader who wants to check the arithmetic needs them.
+    for score in scores:
+        if not isinstance(score, dict):
+            continue
+        result = score.get("result") or {}
+        provenance = score.get("provenance") or {}
+        inputs = provenance.get("inputs_read") or score.get("inputs") or {}
+        if not inputs:
+            continue
+        detail = ", ".join(
+            f"{key} = {value}" for key, value in sorted(inputs.items())
+        )
+        story.append(Spacer(1, 4))
+        story.append(
+            Paragraph(
+                f"<b>{score.get('name') or score.get('score_id')}</b> inputs: {detail}",
+                styles['Normal'],
+            )
+        )
+        notes = result.get("notes") or []
+        for note in notes:
+            story.append(Paragraph(f"&bull; {note}", styles['Normal']))
 
 
 def _add_modality_to_pdf(story, modality: str, result: Dict[str, Any], styles):

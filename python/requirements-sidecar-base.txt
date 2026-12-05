@@ -49,6 +49,10 @@ pandas
 packaging
 pyinstaller
 pyedflib
+# The encryption of the patient record at rest. AES-256-GCM through the
+# cryptography package: the wheels are manylinux and carry the OpenSSL
+# they need, so nothing has to be built on the machine of the clinic.
+cryptography>=42
 # The serial port of a spirometer. The sidecar reads the device; the
 # desktop shell never does, so this belongs to the sidecar and not to
 # the front end.

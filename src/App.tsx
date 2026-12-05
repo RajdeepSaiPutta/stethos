@@ -1066,6 +1066,7 @@ export function App() {
             <div className="flex-1 flex flex-col">
               <ModalityPanel
                 modality="breath"
+                research={researchOn}
                 evidence={panelEvidence.breath}
                 icon={Mic2}
                 title="Breath Sound Analysis"
@@ -1092,6 +1093,7 @@ export function App() {
           {view === 'cxr' && (
             <ModalityPanel
               modality="cxr"
+                research={researchOn}
                 evidence={panelEvidence.cxr}
               icon={Image}
               title="Chest X-Ray Analysis"
@@ -1107,6 +1109,7 @@ export function App() {
           {view === 'spirometry' && (
             <ModalityPanel
               modality="spirometry"
+                research={researchOn}
                 evidence={panelEvidence.spirometry}
               icon={Activity}
               title="Spirometry Analysis"
@@ -1122,6 +1125,7 @@ export function App() {
           {view === 'ct_emphysema' && (
             <ModalityPanel
               modality="ct_emphysema"
+                research={researchOn}
                 evidence={panelEvidence.ct_emphysema}
               icon={Scan}
               title="CT Emphysema Analysis"
@@ -1137,6 +1141,7 @@ export function App() {
           {view === 'ct_quant' && (
             <ModalityPanel
               modality="ct_quant"
+                research={researchOn}
                 evidence={panelEvidence.ct_quant}
               icon={Boxes}
               title="CT Quantitative Analysis"
@@ -1152,6 +1157,7 @@ export function App() {
           {view === 'sleep_staging' && (
             <ModalityPanel
               modality="sleep_staging"
+                research={researchOn}
                 evidence={panelEvidence.sleep_staging}
               icon={Moon}
               title="Sleep Staging"
@@ -1167,6 +1173,7 @@ export function App() {
           {view === 'adherence' && (
             <ModalityPanel
               modality="adherence"
+                research={researchOn}
                 evidence={panelEvidence.adherence}
               icon={Pill}
               title="Inhaler Adherence & Technique"
@@ -1182,6 +1189,7 @@ export function App() {
           {view === 'prognostication' && (
             <ModalityPanel
               modality="prognostication"
+                research={researchOn}
                 evidence={panelEvidence.prognostication}
               icon={TrendingUp}
               title="Survival Risk Stratification"
@@ -1197,6 +1205,7 @@ export function App() {
           {view === 'classical_cv' && (
             <ModalityPanel
               modality="classical_cv"
+                research={researchOn}
                 evidence={panelEvidence.classical_cv}
               icon={Ruler}
               title="CT Measurements"

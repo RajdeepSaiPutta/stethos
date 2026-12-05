@@ -64,6 +64,8 @@ import sqlite3
 import threading
 from datetime import datetime, timezone
 from pathlib import Path
+
+from api.crypto import cipher_for
 from typing import Any, Dict, Iterable, List, Optional
 
 __all__ = [
@@ -217,6 +219,12 @@ MIGRATIONS: List[tuple] = [
             ON visit_note(patient_id, updated_at DESC);
         """,
     ),
+    (
+        5,
+        """
+        ALTER TABLE clinical_score ADD COLUMN provenance TEXT;
+        """,
+    ),
 ]
 
 
@@ -271,6 +279,26 @@ class Database:
         self.path = Path(path) if path is not None else default_database_path()
         self._lock = threading.Lock()
         self._migrated = False
+        # The clinical narrative of the patient is encrypted before it
+        # is written.  The key comes from the environment or from the
+        # file next to the store; a store that holds records and whose
+        # key is gone is not opened with a new key.
+        self._cipher = cipher_for(self.path)
+
+    # -- the encryption of the record ---------------------------------------
+
+    def _enc(self, value):
+        """The encrypted form of a value of the record."""
+        return self._cipher.encrypt(value)
+
+    def _dec(self, value):
+        """The plain form of a value of the record."""
+        return self._cipher.decrypt(value)
+
+    @property
+    def encrypted(self) -> bool:
+        """Is the record encrypted at rest?"""
+        return self._cipher.enabled
 
     # -- the connection -----------------------------------------------------
 
@@ -396,7 +424,9 @@ class Database:
                 action,
                 entity,
                 entity_id,
-                json.dumps(detail, sort_keys=True, default=str) if detail else None,
+                self._enc(
+                    json.dumps(detail, sort_keys=True, default=str) if detail else None
+                ),
             ),
         )
 
@@ -414,15 +444,14 @@ class Database:
 
     # -- patients -----------------------------------------------------------
 
-    @staticmethod
-    def _patient_row(row: sqlite3.Row) -> Dict[str, Any]:
+    def _patient_row(self, row: sqlite3.Row) -> Dict[str, Any]:
         patient = dict(row)
         # The column is called ``id``; the app, the exporters and the
         # FHIR bundle call the same thing ``patient_id``, and one name
         # for one thing is worth more than the name of a column.
         patient["patient_id"] = patient.pop("id")
         for field in ("medications", "allergies", "comorbidities"):
-            raw = patient.get(field)
+            raw = self._dec(patient.get(field))
             patient[field] = json.loads(raw) if raw else []
         return patient
 
@@ -471,8 +500,10 @@ class Database:
             if value is None:
                 return ""
             if isinstance(value, str):
-                return json.dumps([value])
-            return json.dumps(list(value))
+                raw = json.dumps([value])
+            else:
+                raw = json.dumps(list(value))
+            return self._enc(raw)
 
         #: The columns of the patient table and how a value is written.
         fields: Dict[str, Any] = {
@@ -618,9 +649,11 @@ class Database:
                     study.get("encounter_id"),
                     modality,
                     performed_at,
-                    study.get("source"),
-                    study.get("summary"),
-                    json.dumps(result, default=str) if result is not None else None,
+                    self._enc(study.get("source")),
+                    self._enc(study.get("summary")),
+                    self._enc(
+                        json.dumps(result, default=str) if result is not None else None
+                    ),
                     study.get("duration_ms"),
                     now,
                 ),
@@ -660,7 +693,9 @@ class Database:
             studies = []
             for row in rows:
                 study = dict(row)
-                raw = study.get("result")
+                study["source"] = self._dec(study.get("source"))
+                study["summary"] = self._dec(study.get("summary"))
+                raw = self._dec(study.get("result"))
                 study["result"] = json.loads(raw) if raw else None
                 studies.append(study)
             return studies
@@ -678,7 +713,9 @@ class Database:
             if row is None:
                 return None
             study = dict(row)
-            raw = study.get("result")
+            study["source"] = self._dec(study.get("source"))
+            study["summary"] = self._dec(study.get("summary"))
+            raw = self._dec(study.get("result"))
             study["result"] = json.loads(raw) if raw else None
             return study
         finally:
@@ -730,12 +767,12 @@ class Database:
                         observation.get("encounter_id"),
                         observation.get("study_id"),
                         code,
-                        observation.get("display"),
+                        self._enc(observation.get("display")),
                         observation.get("value"),
                         observation.get("unit"),
                         0 if observation.get("measured") is False else 1,
                         observation.get("observed_at") or now,
-                        observation.get("interpretation"),
+                        self._enc(observation.get("interpretation")),
                     ),
                 )
                 written += 1
@@ -773,6 +810,10 @@ class Database:
             observations = []
             for row in rows:
                 observation = dict(row)
+                observation["display"] = self._dec(observation.get("display"))
+                observation["interpretation"] = self._dec(
+                    observation.get("interpretation")
+                )
                 observation["measured"] = bool(observation.get("measured"))
                 observations.append(observation)
             return observations
@@ -807,7 +848,7 @@ class Database:
                     patient_id,
                     report.get("study_id"),
                     str(report.get("kind") or "json"),
-                    report.get("path"),
+                    self._enc(report.get("path")),
                     report.get("sha256"),
                     now,
                 ),
@@ -844,7 +885,12 @@ class Database:
                 rows = connection.execute(
                     "SELECT * FROM report ORDER BY created_at DESC"
                 ).fetchall()
-            return [dict(row) for row in rows]
+            reports = []
+            for row in rows:
+                report = dict(row)
+                report["path"] = self._dec(report.get("path"))
+                reports.append(report)
+            return reports
         finally:
             connection.close()
 
@@ -914,8 +960,8 @@ class Database:
                         plan.get("encounter_id"),
                         plan.get("study_id"),
                         intent,
-                        plan.get("title"),
-                        plan.get("author"),
+                        self._enc(plan.get("title")),
+                        self._enc(plan.get("author")),
                         str(plan.get("status") or "active"),
                         now,
                         plan_id,
@@ -936,8 +982,8 @@ class Database:
                         plan.get("encounter_id"),
                         plan.get("study_id"),
                         intent,
-                        plan.get("title"),
-                        plan.get("author"),
+                        self._enc(plan.get("title")),
+                        self._enc(plan.get("author")),
                         str(plan.get("status") or "active"),
                         now,
                         now,
@@ -964,7 +1010,12 @@ class Database:
             row = connection.execute(
                 "SELECT * FROM care_plan WHERE id = ?", (plan_id,)
             ).fetchone()
-            return dict(row) if row else None
+            if row is None:
+                return None
+            plan = dict(row)
+            plan["title"] = self._dec(plan.get("title"))
+            plan["author"] = self._dec(plan.get("author"))
+            return plan
         finally:
             connection.close()
 
@@ -980,7 +1031,13 @@ class Database:
                 """,
                 (patient_id,),
             ).fetchall()
-            return [dict(row) for row in rows]
+            plans = []
+            for row in rows:
+                plan = dict(row)
+                plan["title"] = self._dec(plan.get("title"))
+                plan["author"] = self._dec(plan.get("author"))
+                plans.append(plan)
+            return plans
         finally:
             connection.close()
 
@@ -1001,7 +1058,12 @@ class Database:
                 """,
                 (patient_id,),
             ).fetchone()
-            return dict(row) if row else None
+            if row is None:
+                return None
+            plan = dict(row)
+            plan["title"] = self._dec(plan.get("title"))
+            plan["author"] = self._dec(plan.get("author"))
+            return plan
         finally:
             connection.close()
 
@@ -1070,9 +1132,9 @@ class Database:
                         patient_id,
                         note.get("encounter_id"),
                         note.get("study_id"),
-                        note.get("title"),
-                        body,
-                        note.get("author"),
+                        self._enc(note.get("title")),
+                        self._enc(body),
+                        self._enc(note.get("author")),
                         note.get("signed_at"),
                         now,
                         note_id,
@@ -1092,9 +1154,9 @@ class Database:
                         patient_id,
                         note.get("encounter_id"),
                         note.get("study_id"),
-                        note.get("title"),
-                        body,
-                        note.get("author"),
+                        self._enc(note.get("title")),
+                        self._enc(body),
+                        self._enc(note.get("author")),
                         note.get("signed_at"),
                         now,
                         now,
@@ -1121,7 +1183,13 @@ class Database:
             row = connection.execute(
                 "SELECT * FROM visit_note WHERE id = ?", (note_id,)
             ).fetchone()
-            return dict(row) if row else None
+            if row is None:
+                return None
+            note = dict(row)
+            note["title"] = self._dec(note.get("title"))
+            note["body"] = self._dec(note.get("body"))
+            note["author"] = self._dec(note.get("author"))
+            return note
         finally:
             connection.close()
 
@@ -1137,7 +1205,14 @@ class Database:
                 """,
                 (patient_id,),
             ).fetchall()
-            return [dict(row) for row in rows]
+            notes = []
+            for row in rows:
+                note = dict(row)
+                note["title"] = self._dec(note.get("title"))
+                note["body"] = self._dec(note.get("body"))
+                note["author"] = self._dec(note.get("author"))
+                notes.append(note)
+            return notes
         finally:
             connection.close()
 
@@ -1153,7 +1228,13 @@ class Database:
                 """,
                 (patient_id,),
             ).fetchone()
-            return dict(row) if row else None
+            if row is None:
+                return None
+            note = dict(row)
+            note["title"] = self._dec(note.get("title"))
+            note["body"] = self._dec(note.get("body"))
+            note["author"] = self._dec(note.get("author"))
+            return note
         finally:
             connection.close()
 
@@ -1202,8 +1283,8 @@ class Database:
                 """
                 INSERT OR REPLACE INTO clinical_score
                     (id, patient_id, study_id, score_id, name, inputs, result,
-                     score_value, band, computed_at, author)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                     score_value, band, computed_at, author, provenance)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     record_id,
@@ -1211,12 +1292,19 @@ class Database:
                     record.get("study_id"),
                     score_id,
                     str(record.get("name") or score_id),
-                    json.dumps(inputs, ensure_ascii=False, sort_keys=True),
-                    json.dumps(result, ensure_ascii=False, sort_keys=True),
+                    self._enc(json.dumps(inputs, ensure_ascii=False, sort_keys=True)),
+                    self._enc(json.dumps(result, ensure_ascii=False, sort_keys=True)),
                     result.get("score"),
                     result.get("band"),
                     record.get("computed_at") or now,
                     record.get("author"),
+                    self._enc(
+                        json.dumps(
+                            record.get("provenance") or {},
+                            ensure_ascii=False,
+                            sort_keys=True,
+                        )
+                    ),
                 ),
             )
             self.audit(
@@ -1224,19 +1312,27 @@ class Database:
                 "record",
                 "clinical_score",
                 record_id,
-                {"patient_id": patient_id, "score_id": score_id},
+                {
+                    "patient_id": patient_id,
+                    "score_id": score_id,
+                    # The hash of the rule and the hash of the weights go
+                    # into the trail, so the trail says which version of
+                    # the rule produced the number and not only that a
+                    # number was written.
+                    "provenance": record.get("provenance") or {},
+                },
             )
             connection.commit()
         finally:
             connection.close()
         return self.get_clinical_score(record_id) or {}
 
-    @staticmethod
-    def _clinical_score_row(row: sqlite3.Row) -> Dict[str, Any]:
+    def _clinical_score_row(self, row: sqlite3.Row) -> Dict[str, Any]:
         record = dict(row)
-        for field in ("inputs", "result"):
+        for field in ("inputs", "result", "provenance"):
+            raw = self._dec(record.get(field))
             try:
-                record[field] = json.loads(record.get(field) or "{}")
+                record[field] = json.loads(raw or "{}")
             except (TypeError, ValueError):
                 record[field] = {}
         return record

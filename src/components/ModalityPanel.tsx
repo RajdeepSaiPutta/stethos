@@ -46,6 +46,15 @@ interface ModalityPanelProps {
   patientContext?: { age?: number; sex?: string; height_cm?: number; weight_kg?: number; bmi?: number }
   /** What is known about this panel: the rule, the validation or nothing. */
   evidence?: PanelEvidence
+  /**
+   * Is the research switch on?
+   *
+   * The panel of the spirometry holds two different things: the
+   * measurements and the reference values of the GLI, which are
+   * published rules, and the pattern that a model trained on synthetic
+   * traces found.  The second one is behind this switch.
+   */
+  research?: boolean
   onRun: (modality: string, filePath?: string, options?: Record<string, any>) => void
   /**
    * Runs a modality on data that the front end already has - the live
@@ -56,7 +65,7 @@ interface ModalityPanelProps {
   isProcessing: boolean
 }
 
-export function ModalityPanel({ modality, icon: Icon, title, description, result, patientContext, evidence, onRun, onRunData, isProcessing }: ModalityPanelProps) {
+export function ModalityPanel({ modality, icon: Icon, title, description, result, patientContext, evidence, research = false, onRun, onRunData, isProcessing }: ModalityPanelProps) {
   const [dragActive, setDragActive] = useState(false)
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
   const [show3D, setShow3D] = useState(true)
@@ -417,8 +426,12 @@ export function ModalityPanel({ modality, icon: Icon, title, description, result
         return (
           <div className="space-y-4 animate-fade-in">
             <div className="flex items-baseline gap-3 flex-wrap">
-              <span className="mono text-sm text-white">{r.pattern}</span>
-              {r.gold_stage && <span className="badge">{r.gold_stage}</span>}
+              {/* The pattern is what the model found.  It was trained
+                  on synthetic traces, so it is behind the research
+                  switch; the measurements and the reference values
+                  below are not. */}
+              {research && <span className="mono text-sm text-white">{r.pattern}</span>}
+              {research && r.gold_stage && <span className="badge">{r.gold_stage}</span>}
               <span className="badge">{formatTime(result.inference_time_ms)}</span>
               <ConfidenceBadge modality={modality} result={result} />
               {patientContext?.bmi != null && (
@@ -427,6 +440,16 @@ export function ModalityPanel({ modality, icon: Icon, title, description, result
                 </span>
               )}
             </div>
+
+            {!research && (
+              <p className="text-[10.5px] leading-relaxed text-[var(--text-faint)]">
+                The pattern and the estimates of the model are not shown: the
+                model was trained on synthetic traces and is not clinically
+                validated. The measurements and the reference values of the GLI
+                below are published rules. The GOLD grade computed from the
+                measured FEV1 is in the clinical scores.
+              </p>
+            )}
 
             {/* The numbers the spirometer measured.
              *
@@ -456,8 +479,9 @@ export function ModalityPanel({ modality, icon: Icon, title, description, result
             )}
 
             {/* What the model says.  It was trained on synthetic traces,
-             * so its numbers are an estimate and not a measurement. */}
-            {hasPredicted && (
+             * so its numbers are an estimate and not a measurement, and
+             * they are behind the research switch. */}
+            {hasPredicted && research && (
               <section aria-label="Values the model estimated">
                 <h4 className="text-[10px] uppercase tracking-wider text-[var(--text-faint)] mb-1.5">
                   the model&rsquo;s estimate (not measured)
