@@ -23,7 +23,45 @@ from pathlib import Path
 
 from PIL import Image
 from Xlib import X, display
+from Xlib import XK
 from Xlib.ext import xtest
+
+
+def _keymap(screen) -> dict[int, int]:
+    """The keysym to keycode table of the server.
+
+    python-xlib keeps that table in a cache that is only filled when a
+    MappingNotify event arrives, and a headless server does not send
+    one. Without the table every keycode comes back as 0 and the typing
+    silently types nothing, so the table is read from the server here.
+    """
+    first = screen.display.info.min_keycode
+    last = screen.display.info.max_keycode
+    mapping = screen.get_keyboard_mapping(first, last - first + 1)
+    table: dict[int, int] = {}
+    for index, symbols in enumerate(mapping):
+        for symbol in symbols:
+            if symbol and symbol not in table:
+                table[symbol] = index + first
+    return table
+
+
+def _keycode_for(screen, table: dict[int, int], character: str) -> int:
+    """The keycode of a character, and whether it needs the shift key."""
+    symbol = XK.string_to_keysym(character)
+    if not symbol:
+        symbol = ord(character)
+    code = table.get(symbol)
+    if code:
+        return code
+    # The character is not on the unshifted level: try the shifted level.
+    first = screen.display.info.min_keycode
+    last = screen.display.info.max_keycode
+    mapping = screen.get_keyboard_mapping(first, last - first + 1)
+    for index, symbols in enumerate(mapping):
+        if len(symbols) > 1 and symbols[1] == symbol:
+            return index + first
+    return 0
 
 
 def _find_window(root, wanted: str | None):
@@ -58,13 +96,51 @@ def main() -> int:
     parser.add_argument("--click", default=None, help="x,y to click before the capture")
     parser.add_argument("--type", default=None, help="text to type before the capture")
     parser.add_argument("--key", default=None, help="key name to press (Return, Escape, Tab)")
+    parser.add_argument(
+        "--fill",
+        action="append",
+        default=[],
+        metavar="X,Y=TEXT",
+        help="click a field, clear it and type into it; may be repeated",
+    )
     parser.add_argument("--delay", type=float, default=1.5, help="seconds to wait")
     args = parser.parse_args()
 
     screen = display.Display(args.display)
     root = screen.screen().root
+    table = _keymap(screen)
+    shift = table.get(XK.string_to_keysym("Shift_L"), 50)
+    control = table.get(XK.string_to_keysym("Control_L"), 37)
 
-    if args.click or args.type or args.key:
+    def press(code: int, with_shift: bool = False) -> None:
+        if with_shift:
+            xtest.fake_input(screen, X.KeyPress, shift)
+        xtest.fake_input(screen, X.KeyPress, code)
+        screen.sync()
+        time.sleep(0.03)
+        xtest.fake_input(screen, X.KeyRelease, code)
+        if with_shift:
+            xtest.fake_input(screen, X.KeyRelease, shift)
+        screen.sync()
+
+    def type_text(text: str) -> None:
+        for character in text:
+            code = _keycode_for(screen, table, character)
+            if code == 0:
+                continue
+            press(code, with_shift=character.isupper())
+            time.sleep(0.04)
+
+    def click_at(x: float, y: float) -> None:
+        xtest.fake_input(screen, X.MotionNotify, x=int(x), y=int(y))
+        screen.sync()
+        time.sleep(0.4)
+        xtest.fake_input(screen, X.ButtonPress, 1)
+        xtest.fake_input(screen, X.ButtonRelease, 1)
+        screen.sync()
+        time.sleep(0.3)
+
+    if args.click or args.type or args.key or args.fill:
         target = _find_window(root, args.window)
         if target is None:
             print("no window matched", file=__import__("sys").stderr)
@@ -72,26 +148,25 @@ def main() -> int:
         target.set_input_focus(X.RevertToParent, X.CurrentTime)
         if args.click:
             x, y = (float(part) for part in args.click.split(","))
-            xtest.fake_input(screen, X.MotionNotify, x=int(x), y=int(y))
+            click_at(x, y)
+        for item in args.fill:
+            position, _, text = item.partition("=")
+            x, y = (float(part) for part in position.split(","))
+            click_at(x, y)
+            # select the whole content of the field, then replace it
+            xtest.fake_input(screen, X.KeyPress, control)
+            press(table.get(XK.string_to_keysym("a"), 38))
+            xtest.fake_input(screen, X.KeyRelease, control)
             screen.sync()
-            time.sleep(0.4)
-            xtest.fake_input(screen, X.ButtonPress, 1)
-            xtest.fake_input(screen, X.ButtonRelease, 1)
-            screen.sync()
+            time.sleep(0.15)
+            type_text(text)
         if args.type:
-            for character in args.type:
-                keysym = screen.keysym_to_keycode(character)
-                if keysym == 0:
-                    continue
-                xtest.fake_input(screen, X.KeyPress, keysym)
-                xtest.fake_input(screen, X.KeyRelease, keysym)
-                screen.sync()
-                time.sleep(0.01)
+            type_text(args.type)
         if args.key:
-            keysym = screen.string_to_keysym(args.key)
-            xtest.fake_input(screen, X.KeyPress, keysym)
-            xtest.fake_input(screen, X.KeyRelease, keysym)
-            screen.sync()
+            symbol = XK.string_to_keysym(args.key)
+            code = table.get(symbol, 0)
+            if code:
+                press(code)
         time.sleep(args.delay)
 
     if args.root:
