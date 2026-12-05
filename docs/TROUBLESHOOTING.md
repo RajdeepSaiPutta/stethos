@@ -87,6 +87,26 @@ python3 -c "import onnxruntime as ort; print(ort.get_available_providers())"
 provider is used and the CT quantitative inference takes minutes instead of
 seconds.
 
+A provider in that list is not enough on its own: it says what was
+**built in**, not what the machine can use. The sidecar asks the driver
+how many devices it has and only asks ONNX Runtime for the CUDA provider
+when there is one, so `/health` reports `"device": "cpu"` on a machine
+with no NVIDIA card. To check the driver directly:
+
+```bash
+python3 -c "
+import ctypes
+d = ctypes.CDLL('libcuda.so.1')
+d.cuInit(0)
+n = ctypes.c_int(0)
+d.cuDeviceGetCount(ctypes.byref(n))
+print(n.value, 'CUDA device(s)')
+"
+```
+
+`0` means the driver found no GPU: no card, a card the driver does not
+support, or `CUDA_VISIBLE_DEVICES` hiding it.
+
 The app also has a **cpu / gpu** switch in the header. It writes the choice
 into the local profile and re-pins the sidecar after a restart.
 
@@ -99,7 +119,14 @@ ldconfig -p | grep -E "libamdhip64|libMIOpen|libhipblas|libhipfft|librocm_smi64|
 
 The ROCm installer variant bundles them; a manual install needs the
 `hip-runtime-amd`, `miopen-hip`, `hipblas`, `hipfft`, `rocm-smi-lib` and
-`roctracer` packages of the same ROCm release.
+`roctracer` packages of the same ROCm release. The AMD side of the probe
+looks for `/dev/kfd`, the kernel interface of the `amdgpu` driver: if that
+file is missing, the machine has no AMD GPU the provider can use.
+
+**Both Linux packages carry the CPU runtime as well**, so the CPU path is
+always there. The NVIDIA package uses the GPU when the machine has an
+NVIDIA card and the CPU when it does not; the AMD package does the same
+with ROCm. There is no separate CPU-only package to install.
 
 **A common mistake:** the app shows `cuda` in the browser preview even when
 there is no sidecar. That is a preview placeholder — it is only the real
