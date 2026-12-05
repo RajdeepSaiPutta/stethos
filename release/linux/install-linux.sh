@@ -2,7 +2,7 @@
 # Install the Stethos AppImage for the current user and register it in the
 # desktop application menu. No root required.
 #
-#   ./install-linux.sh Stethos_0.2.0_amd64.AppImage
+#   ./install-linux.sh Stethos_0.3.0_amd64.AppImage
 #   ./install-linux.sh --uninstall
 set -euo pipefail
 

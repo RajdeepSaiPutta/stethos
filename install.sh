@@ -18,7 +18,9 @@ echo "Installing Stethos..."
 
 mkdir -p "$INSTALL_DIR" "$DESKTOP_DIR" "$ICON_DIR"
 
-# Detect distro for package preference
+# Detect distro for package preference. The Linux installer carries the CPU
+# runtime and the NVIDIA CUDA runtime in one executable, so the same file is
+# right for a machine with an NVIDIA card and for a machine without one.
 if command -v dpkg >/dev/null 2>&1; then
     PKG="deb"
     PKG_PATTERN="*_amd64.deb"
@@ -36,41 +38,102 @@ fi
 echo "Looking up the latest release..."
 RELEASE_JSON="$(curl -fsSL "$RELEASE_API")"
 
-# The download URL of the asset whose name matches the pattern. jq is not
-# guaranteed to be installed, so the JSON is parsed with python.
-PKG_URL="$(printf '%s' "$RELEASE_JSON" | python3 -c '
+# The assets of this platform. The download URL of the installer comes out
+# of the JSON here; jq is not guaranteed to be installed, so the JSON is
+# parsed with python.
+#
+# GitHub rejects a release asset of 2 GiB or more, and the Linux installer
+# carries the CUDA runtime, so it is attached as numbered parts. The parts
+# are listed in order and joined after the download.
+ASSET_URLS="$(printf '%s' "$RELEASE_JSON" | python3 -c '
 import json, re, sys
+
 pattern = sys.argv[1]
 release = json.load(sys.stdin)
-assets = release.get("assets", [])
+assets = [a for a in release.get("assets", []) if "rocm" not in a.get("name", "")]
+
+def matches(name):
+    return re.match(pattern.replace("*", ".*") + "$", name) is not None or name.endswith(pattern[1:])
+
 for asset in assets:
     name = asset.get("name", "")
-    # the CUDA and ROCm variants carry the same package names as the CPU
-    # build, so they are skipped here: the one-line installer ships the CPU
-    # build, which runs everywhere.
-    if "cuda" in name or "rocm" in name:
-        continue
-    if re.match(pattern.replace("*", ".*") + "$", name) or name.endswith(pattern[1:]):
+    if matches(name):
         print(asset["browser_download_url"])
         break
+else:
+    # The file is attached as numbered parts. The part that ends the
+    # list is the one that starts with ".part00".
+    for asset in assets:
+        name = asset.get("name", "")
+        if name.endswith(".part00") and matches(name[: -len(".part00")]):
+            prefix = name[: -len(".part00")]
+            parts = sorted(
+                (a for a in assets if a.get("name", "").startswith(prefix + ".part")),
+                key=lambda a: a.get("name", ""),
+            )
+            for part in parts:
+                print(part["browser_download_url"])
+            break
 ' "$PKG_PATTERN")"
 
-if [ -z "$PKG_URL" ]; then
+if [ -z "$ASSET_URLS" ]; then
     echo "No installer for this platform in the latest release." >&2
     echo "Download it manually: https://github.com/$REPO/releases" >&2
     exit 1
 fi
 
-PKG_NAME="$(basename "$PKG_URL")"
-echo "Downloading $PKG_NAME..."
-cd "$(mktemp -d)"
-if command -v wget >/dev/null 2>&1; then
-    wget -q "$PKG_URL" -O "$PKG_NAME"
-else
-    curl -fsSL "$PKG_URL" -o "$PKG_NAME"
+WORK_DIR="$(mktemp -d)"
+trap 'rm -rf "$WORK_DIR"' EXIT
+cd "$WORK_DIR"
+
+PKG_NAME=""
+for url in $ASSET_URLS; do
+    name="$(basename "$url")"
+    if command -v wget >/dev/null 2>&1; then
+        wget -q "$url" -O "$name"
+    else
+        curl -fsSL "$url" -o "$name"
+    fi
+    [ -n "$PKG_NAME" ] || PKG_NAME="$name"
+done
+
+# The parts are joined into the file they were split from. The glob sorts
+# them in order, and the parts are numbered with two digits.
+if ls ./*.part* >/dev/null 2>&1; then
+    JOINED="${PKG_NAME%.part*}"
+    cat ./*.part* > "$JOINED"
+    rm -f ./*.part*
+    PKG_NAME="$JOINED"
 fi
 
-echo "Installing..."
+# The download is checked against the checksum the release publishes. The
+# checksum describes the whole file, not the parts.
+SUMS_URL="$(printf '%s' "$RELEASE_JSON" | python3 -c '
+import json, sys
+release = json.load(sys.stdin)
+for asset in release.get("assets", []):
+    name = asset.get("name", "")
+    if name == "SHA256SUMS-linux.txt" or name == "SHA256SUMS-windows.txt" or name == "SHA256SUMS-macos.txt":
+        print(asset["browser_download_url"])
+        break
+')"
+if [ -n "$SUMS_URL" ]; then
+    curl -fsSL "$SUMS_URL" -o SHA256SUMS.txt || true
+    if [ -f SHA256SUMS.txt ]; then
+        EXPECTED="$(awk -v f="$PKG_NAME" '$2 == f {print $1}' SHA256SUMS.txt)"
+        if [ -n "$EXPECTED" ]; then
+            ACTUAL="$(sha256sum "$PKG_NAME" | awk '{print $1}')"
+            if [ "$EXPECTED" != "$ACTUAL" ]; then
+                echo "The download does not match the published checksum." >&2
+                echo "Expected $EXPECTED, got $ACTUAL" >&2
+                exit 1
+            fi
+            echo "Checksum verified."
+        fi
+    fi
+fi
+
+echo "Installing $PKG_NAME..."
 case $PKG in
     deb)   sudo dpkg -i "$PKG_NAME" || sudo apt-get install -f -y ;;
     rpm)   sudo rpm -i "$PKG_NAME" ;;

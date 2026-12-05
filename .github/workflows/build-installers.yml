@@ -98,36 +98,43 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # The Linux build carries the CPU runtime and the NVIDIA CUDA
+          # runtime in ONE sidecar binary. The `onnxruntime-gpu` wheel is
+          # a superset of the CPU wheel: it holds the CPU execution
+          # provider as well, and ONNX Runtime falls back to it when
+          # there is no CUDA device. The sidecar asks the driver whether
+          # a GPU is really there and only asks for the CUDA provider
+          # when it is, so the same installer runs the models on the GPU
+          # on a machine with an NVIDIA card and on the CPU on a machine
+          # without one. The AMD build does the same with ROCm.
           - os: ubuntu-22.04
-            label: Linux x64 (CPU)
-            platform: linux
-            bundles: deb,rpm,appimage
-            cuda: false
-            rocm: false
-          - os: ubuntu-22.04
-            label: Linux x64 (CUDA)
+            label: Linux x64 (CPU + NVIDIA CUDA)
             platform: linux
             bundles: deb,rpm,appimage
             cuda: true
             rocm: false
+            suffix: ""
           - os: ubuntu-22.04
-            label: Linux x64 (ROCm)
+            label: Linux x64 (CPU + AMD ROCm)
             platform: linux
             bundles: deb,rpm,appimage
             cuda: false
             rocm: true
+            suffix: "-rocm"
           - os: windows-latest
             label: Windows x64 (CPU)
             platform: windows
             bundles: nsis,msi
             cuda: false
             rocm: false
+            suffix: ""
           - os: macos-latest
-            label: macOS arm64
+            label: macOS arm64 (CPU)
             platform: macos
             bundles: app,dmg
             cuda: false
             rocm: false
+            suffix: ""
     steps:
       - uses: actions/checkout@v4
 
@@ -326,17 +333,17 @@ jobs:
       # The renaming happens BEFORE the checksums are written: the build
       # script hashes the files under their original names, and a checksum
       # file that names files which no longer exist is worse than none.
+      #
+      # The suffix comes from the matrix and not from the flags: the Linux
+      # build that carries the CUDA runtime is the main Linux build and
+      # keeps the plain name, and the AMD build keeps the `-rocm` suffix.
       - name: Give artifacts unique names
         shell: bash
         working-directory: release/${{ matrix.platform }}
         run: |
-          suffix=""
-          if [ "${{ matrix.cuda }}" = "true" ]; then suffix="-cuda"; fi
-          if [ "${{ matrix.rocm }}" = "true" ]; then suffix="-rocm"; fi
+          suffix="${{ matrix.suffix }}"
           # The installers themselves: the suffix goes in front of the
-          # extension ("Stethos_0.2.0_amd64.deb" -> "..._amd64-cuda.deb").
-          # The one-line installer picks the CPU build by skipping every
-          # asset whose name contains "cuda" or "rocm".
+          # extension ("Stethos_0.2.0_amd64.deb" -> "..._amd64-rocm.deb").
           if [ -n "$suffix" ]; then
             for file in *.deb *.rpm *.AppImage *.msi *.exe *.dmg *.pkg.tar.zst; do
               [ -e "$file" ] || continue
@@ -351,10 +358,10 @@ jobs:
             done
           fi
           if [ -f SHA256SUMS.txt ]; then rm -f SHA256SUMS.txt; fi
-          # Each variant carries its own instructions. The CPU README
-          # would tell a CUDA user to install the CPU build.
+          # Each variant carries its own instructions. The README of the
+          # main Linux build would tell an AMD user to install the CUDA
+          # build.
           readme=""
-          if [ "${{ matrix.cuda }}" = "true" ]; then readme="../cuda/linux/README.md"; fi
           if [ "${{ matrix.rocm }}" = "true" ]; then readme="../cuda/rocm/README.md"; fi
           if [ -n "$readme" ] && [ -f "$readme" ]; then cp "$readme" README.md; fi
           if [ -f README.md ]; then mv README.md "README-${{ matrix.platform }}${suffix}.md"; fi
@@ -365,16 +372,14 @@ jobs:
         shell: bash
         working-directory: release/${{ matrix.platform }}
         run: |
-          suffix=""
-          if [ "${{ matrix.cuda }}" = "true" ]; then suffix="-cuda"; fi
-          if [ "${{ matrix.rocm }}" = "true" ]; then suffix="-rocm"; fi
+          suffix="${{ matrix.suffix }}"
           out="SHA256SUMS-${{ matrix.platform }}${suffix}.txt"
           node ../../scripts/write-checksums.mjs . "$out"
           node ../../scripts/write-checksums.mjs --verify . "$out"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: stethos-${{ matrix.platform }}${{ matrix.cuda && '-cuda' || '' }}${{ matrix.rocm && '-rocm' || '' }}
+          name: stethos-${{ matrix.platform }}${{ matrix.suffix }}
           path: release/${{ matrix.platform }}/*
           if-no-files-found: error
 
