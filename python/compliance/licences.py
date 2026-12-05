@@ -480,6 +480,36 @@ LICENCES: Dict[str, LicenceRecord] = {
             "the package does."
         ),
     ),
+    "pyspiro_tables": LicenceRecord(
+        id="pyspiro_tables",
+        name=(
+            "The GLI and the NHANES look-up tables of the lung function "
+            "reference equations, transcribed from pyspiro"
+        ),
+        kind="reference_tables",
+        source=(
+            "the pyspiro package (Pott H, Schmeck B, Heider D, Martin R), "
+            "version 1.0.0"
+        ),
+        licence="MIT",
+        licence_text="MIT Licence, Copyright (c) 2024 OnlineArts",
+        redistribution="permitted",
+        commercial_use="permitted",
+        attribution=True,
+        action=(
+            "Nothing is owed beyond shipping the notice of the licence. The "
+            "package carries it in python/clinical/data/pft/LICENSE-pyspiro."
+        ),
+        notes=(
+            "The files are the published look-up tables of the Global Lung "
+            "Function Initiative (the transfer factor of 2017, the static lung "
+            "volumes of 2021 and the race-neutral spirometry of 2022) and of "
+            "the Third National Health and Nutrition Examination Survey (the "
+            "peak flow and the FEF25-75 of 1999). The equations themselves are "
+            "published rules with their own citations, and the app prints "
+            "those citations with every value."
+        ),
+    ),
 }
 
 
@@ -627,12 +657,12 @@ def notice_text() -> str:
         lines.append("")
 
     lines.extend([
-        "Software and fonts",
-        "------------------",
+        "Software, fonts and look-up tables",
+        "----------------------------------",
         "",
     ])
     for item in records():
-        if item.kind not in ("software", "font"):
+        if item.kind not in ("software", "font", "reference_tables"):
             continue
         lines.append(f"- {item.name}")
         lines.append(f"  licence: {item.licence}")

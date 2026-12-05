@@ -19,7 +19,12 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
 def sample_inputs(spec):
-    """A valid input set for a spec, used to prove every score runs."""
+    """A valid input set for a spec, used to prove every score runs.
+
+    The numbers are taken from the middle of the range that the form
+    declares, because the lowest value of a range is not always inside
+    the population a reference equation was fitted for.
+    """
     values = {}
     for field in spec["inputs"]:
         if field.get("default") is not None:
@@ -31,7 +36,7 @@ def sample_inputs(spec):
         else:
             low = field.get("min", 0)
             high = field.get("max", low + 10)
-            values[field["id"]] = low if low > 0 else min(high, max(low, 1))
+            values[field["id"]] = (low + high) / 2.0
     return values
 
 
@@ -485,51 +490,52 @@ def test_six_minute_walk_flags_a_desaturation():
     assert any("below 88" in note for note in result["notes"])
 
 
-def test_bronchodilator_response_needs_more_than_ten_percent_and_200_ml():
+def test_bronchodilator_response_needs_more_than_ten_percent_of_the_predicted():
     """The criterion is the one of the ERS/ATS technical standard of 2022.
 
-    The standard of 2007 used 12 % and 200 mL; the standard of 2022
-    lowered the relative criterion to more than 10 % and kept the
-    volume criterion at 200 mL. Both conditions have to hold.
+    The standard of 2007 used 12 % of the baseline and 200 mL. The
+    standard of 2022 uses a change of **more than 10 % of the
+    predicted value** in the FEV1 or the FVC, and it does not use the
+    volume criterion any more.
     """
     positive = compute("bronchodilator_response", {
-        "pre_fev1_l": 2.0, "post_fev1_l": 2.3,
+        "pre_fev1_l": 2.0, "post_fev1_l": 2.21, "fev1_predicted_l": 2.0,
     })
     assert positive["band"] == "positive"
 
-    # Between 10 % and 12 %: positive under the 2022 standard, negative
-    # under the older one.
-    between = compute("bronchodilator_response", {
-        "pre_fev1_l": 2.0, "post_fev1_l": 2.21,
-    })
-    assert between["band"] == "positive"
-
-    # Exactly 10 % is not *more than* 10 %.
+    # Exactly 10 % of the predicted value is not *more than* 10 %.
     exactly_ten = compute("bronchodilator_response", {
-        "pre_fev1_l": 2.0, "post_fev1_l": 2.2,
+        "pre_fev1_l": 2.0, "post_fev1_l": 2.2, "fev1_predicted_l": 2.0,
     })
     assert exactly_ten["band"] == "negative"
 
     too_small = compute("bronchodilator_response", {
-        "pre_fev1_l": 2.0, "post_fev1_l": 2.15,
+        "pre_fev1_l": 2.0, "post_fev1_l": 2.15, "fev1_predicted_l": 2.0,
     })
     assert too_small["band"] == "negative"
 
-    # More than 10 %, but less than 200 mL.
-    big_percent_small_volume = compute("bronchodilator_response", {
-        "pre_fev1_l": 1.0, "post_fev1_l": 1.11,
+    # The change is read against the predicted value and not against
+    # the baseline: a 12 % change of the baseline is 6 % of a predicted
+    # value that is twice as large, and that is negative.
+    against_baseline = compute("bronchodilator_response", {
+        "pre_fev1_l": 2.0, "post_fev1_l": 2.24, "fev1_predicted_l": 4.0,
     })
-    assert big_percent_small_volume["band"] == "negative"
+    assert against_baseline["band"] == "negative"
 
-    # The score says which standard it follows.
+    # The volume criterion of 200 mL is gone: a small change of a small
+    # predicted value is positive.
+    small_volume = compute("bronchodilator_response", {
+        "pre_fev1_l": 1.0, "post_fev1_l": 1.11, "fev1_predicted_l": 1.0,
+    })
+    assert small_volume["band"] == "positive"
+
     assert any("2022" in note for note in positive["notes"])
-    assert any("2007" in note for note in positive["notes"])
 
 
 def test_bronchodilator_response_can_be_positive_by_fvc():
     result = compute("bronchodilator_response", {
-        "pre_fev1_l": 2.0, "post_fev1_l": 2.05,
-        "pre_fvc_l": 3.0, "post_fvc_l": 3.4,
+        "pre_fev1_l": 2.0, "post_fev1_l": 2.05, "fev1_predicted_l": 2.0,
+        "pre_fvc_l": 3.0, "post_fvc_l": 3.4, "fvc_predicted_l": 3.0,
     })
     assert result["band"] == "positive"
     assert "FVC" in result["detail"]

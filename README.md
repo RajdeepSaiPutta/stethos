@@ -303,7 +303,10 @@ by the part of respiratory practice they belong to:
   compensation panel, the rapid shallow breathing index, the ROX index, the
   Berlin definition of ARDS and the DLCO severity grade.
 - **Function** — the six-minute walk distance, the bronchodilator response
-  and the ERS/ATS 2022 spirometry pattern and severity.
+  (ERS/ATS 2022), the ERS/ATS 2022 spirometry pattern and severity, and the
+  published reference values: the GLI-2017 transfer factor, the GLI-2021
+  static lung volumes, the race-neutral GLI global (2022) spirometry and the
+  Hankinson 1999 peak flow and FEF25-75.
 - **Prognosis and cancer** — the Charlson index, ECOG performance status,
   the WHO functional class of pulmonary hypertension and the IASLC eighth
   edition lung cancer stage group.

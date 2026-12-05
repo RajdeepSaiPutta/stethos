@@ -1,0 +1,14 @@
+{
+  "score_id": "spirometry_gli_global",
+  "name": "Race-neutral reference values of the spirometry (GLI global 2022)",
+  "category": "Function",
+  "summary": "The predicted FEV₁, FVC and ratio of the race-neutral equations of 2022.",
+  "citation": "Bowerman C, Bhakta NR, Brazzale D, et al. A Race-neutral Approach to the Interpretation of Lung Function Measurements. Am J Respir Crit Care Med. 2023;207(6):768-774. (The equations are called GLI global (2022).)",
+  "synthetic": true,
+  "note": "Synthetic placeholder values for a demo or a test. They are not the measurements of a patient and they are not a clinical finding.",
+  "inputs": {
+    "age_years": 45,
+    "sex": "male",
+    "height_cm": 175
+  }
+}

@@ -187,8 +187,10 @@ PLACEHOLDERS: Dict[str, Dict[str, Any]] = {
     "bronchodilator_response": {
         "pre_fev1_l": 1.4,
         "post_fev1_l": 1.63,
+        "fev1_predicted_l": 3.8,
         "pre_fvc_l": 2.8,
         "post_fvc_l": 3.0,
+        "fvc_predicted_l": 4.6,
     },
     "charlson": {
         "myocardial_infarction": False,
@@ -440,6 +442,32 @@ PLACEHOLDERS: Dict[str, Dict[str, Any]] = {
         "feno_ppb": 30,
         "total_ige_iu_ml": 300,
         "perennial_allergen": True,
+    },
+    # -- the reference values of the lung function tests ---------------------
+    "dlco_gli2017": {
+        "age_years": 45,
+        "sex": "male",
+        "height_cm": 175,
+        "dlco_measured": 17.5,
+        "haemoglobin_g_dl": 14.8,
+    },
+    "lung_volumes_gli2021": {
+        "age_years": 45,
+        "sex": "male",
+        "height_cm": 175,
+    },
+    "spirometry_gli_global": {
+        "age_years": 45,
+        "sex": "male",
+        "height_cm": 175,
+    },
+    "flow_reference_hankinson": {
+        "age_years": 45,
+        "sex": "male",
+        "height_cm": 175,
+        "ethnicity": "caucasian",
+        "peak_flow_l_s": 7.2,
+        "fef25_75_l_s": 2.4,
     },
 }
 

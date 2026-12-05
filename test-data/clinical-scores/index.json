@@ -1,6 +1,6 @@
 {
   "note": "One placeholder file per published instrument. The values are synthetic and are not measurements of a patient.",
-  "count": 54,
+  "count": 58,
   "instruments": [
     {
       "score_id": "curb65",
@@ -27,14 +27,14 @@
       "score_id": "gold_grade",
       "name": "GOLD airflow limitation grade",
       "category": "COPD",
-      "citation": "Global Initiative for Chronic Obstructive Lung Disease (GOLD). Global Strategy for the Diagnosis, Management, and Prevention of COPD. 2024 report.",
+      "citation": "Global Initiative for Chronic Lung Disease (GOLD). Global Strategy for the Diagnosis, Management, and Prevention of COPD. 2025 report. Figure 2.8 and the Pocket Guide v1.2 of 13 December 2024.",
       "file": "test-data/clinical-scores/gold_grade.json"
     },
     {
       "score_id": "gold_abe",
       "name": "GOLD ABE group",
       "category": "COPD",
-      "citation": "Global Initiative for Chronic Obstructive Lung Disease (GOLD). Global Strategy for the Diagnosis, Management, and Prevention of COPD. 2024 report.",
+      "citation": "Global Initiative for Chronic Lung Disease (GOLD). Global Strategy for the Diagnosis, Management, and Prevention of COPD. 2025 report. Figure 2.8 and the Pocket Guide v1.2 of 13 December 2024.",
       "file": "test-data/clinical-scores/gold_abe.json"
     },
     {
@@ -125,7 +125,7 @@
       "score_id": "bronchodilator_response",
       "name": "Bronchodilator response",
       "category": "Function",
-      "citation": "Stanojevic S, Kaminsky DA, Miller MR, et al. ERS/ATS technical standard on interpretive strategies for routine lung function tests. Eur Respir J. 2022;60(1):2101499.",
+      "citation": "Stanojevic S, Graham BL, Pesich MF, et al. ERS/ATS technical standard on interpretive strategies for routine lung function tests. Eur Respir J. 2022;60(1):2101499.",
       "file": "test-data/clinical-scores/bronchodilator_response.json"
     },
     {
@@ -379,6 +379,34 @@
       "category": "Asthma",
       "citation": "Holguin F, Cardenas-Barrios MA, Gauvreau G, et al. Efficacy and Safety of Biologics for Severe Asthma: A Systematic Review and Meta-analysis. Eur Respir J. 2020;55(5):1900588. (The ERS and the ATS task force.) Global Initiative for Asthma. Global Strategy for Asthma Management and Prevention. 2025.",
       "file": "test-data/clinical-scores/asthma_biologic.json"
+    },
+    {
+      "score_id": "dlco_gli2017",
+      "name": "Reference values of the diffusion capacity (GLI-2017)",
+      "category": "Function",
+      "citation": "Stanojevic S, Graham BL, Cooper BG, et al.; GLI TLCO working group. Official ERS technical standards: Global Lung Function Initiative reference values for the carbon monoxide transfer factor for Caucasians. Eur Respir J. 2017;50(3):1700010. (Correction: Eur Respir J. 2020;56(4):1750010.)",
+      "file": "test-data/clinical-scores/dlco_gli2017.json"
+    },
+    {
+      "score_id": "lung_volumes_gli2021",
+      "name": "Reference values of the lung volumes (GLI-2021)",
+      "category": "Function",
+      "citation": "Hall GL, Filipow N, Ruppel G, et al.; GLI Network members. Official ERS technical standard: Global Lung Function Initiative reference values for static lung volumes in individuals of European ancestry. Eur Respir J. 2021;57(3):2000289.",
+      "file": "test-data/clinical-scores/lung_volumes_gli2021.json"
+    },
+    {
+      "score_id": "spirometry_gli_global",
+      "name": "Race-neutral reference values of the spirometry (GLI global 2022)",
+      "category": "Function",
+      "citation": "Bowerman C, Bhakta NR, Brazzale D, et al. A Race-neutral Approach to the Interpretation of Lung Function Measurements. Am J Respir Crit Care Med. 2023;207(6):768-774. (The equations are called GLI global (2022).)",
+      "file": "test-data/clinical-scores/spirometry_gli_global.json"
+    },
+    {
+      "score_id": "flow_reference_hankinson",
+      "name": "Reference values of the peak flow and of the FEF25-75 (Hankinson 1999)",
+      "category": "Function",
+      "citation": "Hankinson JL, Odencrantz JR, Fedan KB. Spirometric reference values from a sample of the general U.S. population. Am J Respir Crit Care Med. 1999;159(1):179-187.",
+      "file": "test-data/clinical-scores/flow_reference_hankinson.json"
     }
   ]
 }

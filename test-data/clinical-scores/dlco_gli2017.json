@@ -1,0 +1,16 @@
+{
+  "score_id": "dlco_gli2017",
+  "name": "Reference values of the diffusion capacity (GLI-2017)",
+  "category": "Function",
+  "summary": "The predicted DLCO, KCO, TLCO and alveolar volume of the GLI-2017 tables.",
+  "citation": "Stanojevic S, Graham BL, Cooper BG, et al.; GLI TLCO working group. Official ERS technical standards: Global Lung Function Initiative reference values for the carbon monoxide transfer factor for Caucasians. Eur Respir J. 2017;50(3):1700010. (Correction: Eur Respir J. 2020;56(4):1750010.)",
+  "synthetic": true,
+  "note": "Synthetic placeholder values for a demo or a test. They are not the measurements of a patient and they are not a clinical finding.",
+  "inputs": {
+    "age_years": 45,
+    "sex": "male",
+    "height_cm": 175,
+    "dlco_measured": 17.5,
+    "haemoglobin_g_dl": 14.8
+  }
+}

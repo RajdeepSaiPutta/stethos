@@ -88,7 +88,7 @@
     },
     "bronchodilator_response": {
       "score": 0.23,
-      "band": "positive",
+      "band": "negative",
       "score_display": null
     },
     "charlson": {
@@ -269,6 +269,26 @@
     "asthma_biologic": {
       "score": 3,
       "band": "one or more thresholds met",
+      "score_display": null
+    },
+    "dlco_gli2017": {
+      "score": 59.74,
+      "band": "below the lower limit of normal",
+      "score_display": null
+    },
+    "lung_volumes_gli2021": {
+      "score": null,
+      "band": "reference values",
+      "score_display": null
+    },
+    "spirometry_gli_global": {
+      "score": null,
+      "band": "reference values",
+      "score_display": null
+    },
+    "flow_reference_hankinson": {
+      "score": 73.58,
+      "band": "peak flow below the lower limit of normal",
       "score_display": null
     }
   }

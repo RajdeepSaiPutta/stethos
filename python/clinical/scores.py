@@ -423,28 +423,13 @@ def _gold_grade(inputs: Dict[str, Any]) -> Dict[str, Any]:
     fev1 = _num(inputs, "fev1_percent_predicted", minimum=1, maximum=150)
     ratio = _num(inputs, "fev1_fvc_ratio_percent", minimum=1, maximum=150, required=False)
 
-    if fev1 >= 80:
-        grade, detail = "GOLD 1", "GOLD 1 — mild airflow limitation (FEV₁ ≥ 80 % predicted)."
-    elif fev1 >= 50:
-        grade, detail = "GOLD 2", "GOLD 2 — moderate airflow limitation (FEV₁ 50–79 % predicted)."
-    elif fev1 >= 30:
-        grade, detail = "GOLD 3", "GOLD 3 — severe airflow limitation (FEV₁ 30–49 % predicted)."
-    else:
-        grade, detail = "GOLD 4", "GOLD 4 — very severe airflow limitation (FEV₁ < 30 % predicted)."
+    grade = gold_grade(fev1, ratio)
 
-    notes = ["The grade is read from the post-bronchodilator FEV₁."]
-    if ratio is not None:
-        if ratio < 70:
-            notes.append("The FEV₁/FVC ratio is below 0.70, which meets the GOLD definition of airflow obstruction.")
-        else:
-            notes.append(
-                "The FEV₁/FVC ratio is 0.70 or above, so the GOLD definition of airflow obstruction is not met; the grade still describes the FEV₁."
-            )
     return _result(
         "gold_grade",
         score=fev1,
-        band=grade,
-        detail=detail,
+        band=grade["band"],
+        detail=grade["detail"],
         components=[
             {"label": "FEV₁ % predicted", "points": None, "detail": f"{_fmt(fev1)} %"},
             *(
@@ -454,7 +439,7 @@ def _gold_grade(inputs: Dict[str, Any]) -> Dict[str, Any]:
             ),
         ],
         inputs=inputs,
-        notes=notes,
+        notes=grade["notes"],
         extra={"score_unit": "% predicted"},
     )
 
@@ -1200,74 +1185,57 @@ def _six_mwt(inputs: Dict[str, Any]) -> Dict[str, Any]:
 _VOLUME_TOLERANCE = 1e-9
 
 
-def _meets_bronchodilator_criterion(change_l: float, percent: float) -> bool:
-    """The bronchodilator criterion of the ERS/ATS standard of 2022.
-
-    A response is positive when the change in FEV1 or FVC is **more
-    than 10 %** of the baseline **and at least 200 mL**. Both
-    conditions have to hold.
-
-    The comparison is made with a tolerance, so that a change that is
-    exactly on the boundary is decided by the boundary and not by the
-    representation of a float.
-    """
-    return change_l >= 0.2 - _VOLUME_TOLERANCE and percent > 10.0 + _VOLUME_TOLERANCE
-
-
 def _bronchodilator(inputs: Dict[str, Any]) -> Dict[str, Any]:
     pre_fev1 = _num(inputs, "pre_fev1_l", minimum=0.1, maximum=10)
     post_fev1 = _num(inputs, "post_fev1_l", minimum=0.1, maximum=10)
+    fev1_predicted = _num(inputs, "fev1_predicted_l", minimum=0.1, maximum=10)
     pre_fvc = _num(inputs, "pre_fvc_l", minimum=0.1, maximum=12, required=False)
     post_fvc = _num(inputs, "post_fvc_l", minimum=0.1, maximum=12, required=False)
+    fvc_predicted = _num(inputs, "fvc_predicted_l", minimum=0.1, maximum=12, required=False)
 
-    fev1_change = post_fev1 - pre_fev1
-    fev1_percent = fev1_change / pre_fev1 * 100
-    # The ERS/ATS technical standard of 2022 lowered the adult threshold
-    # from the 12 % of the 2007 standard to 10 %, and the volume criterion
-    # is still 200 mL. Both conditions have to hold.
-    fev1_positive = _meets_bronchodilator_criterion(fev1_change, fev1_percent)
+    result = bronchodilator_response(
+        pre_fev1_l=pre_fev1,
+        post_fev1_l=post_fev1,
+        fev1_predicted_l=fev1_predicted,
+        pre_fvc_l=pre_fvc,
+        post_fvc_l=post_fvc,
+        fvc_predicted_l=fvc_predicted,
+    )
 
-    components = [
-        {"label": "FEV₁ before", "points": None, "detail": f"{pre_fev1:.2f} L"},
-        {"label": "FEV₁ after", "points": None, "detail": f"{post_fev1:.2f} L"},
-        {"label": "FEV₁ change", "points": None, "detail": f"{fev1_change:+.2f} L ({fev1_percent:+.1f} %)"},
-    ]
-    fvc_positive = False
-    if pre_fvc is not None and post_fvc is not None:
-        fvc_change = post_fvc - pre_fvc
-        fvc_percent = fvc_change / pre_fvc * 100
-        fvc_positive = _meets_bronchodilator_criterion(fvc_change, fvc_percent)
-        components.extend(
-            [
-                {"label": "FVC before", "points": None, "detail": f"{pre_fvc:.2f} L"},
-                {"label": "FVC after", "points": None, "detail": f"{post_fvc:.2f} L"},
-                {"label": "FVC change", "points": None, "detail": f"{fvc_change:+.2f} L ({fvc_percent:+.1f} %)"},
-            ]
+    components = []
+    for item in result["components"]:
+        components.append(
+            {
+                "label": item["label"],
+                "points": None,
+                "detail": item["detail"],
+            }
         )
 
-    positive = fev1_positive or fvc_positive
-    band = "positive" if positive else "negative"
-    if fev1_positive:
-        detail = "A positive bronchodilator response: FEV₁ rose by more than 10 % and by at least 200 mL."
-    elif fvc_positive:
-        detail = "A positive bronchodilator response by FVC (more than 10 % and at least 200 mL), with no FEV₁ response."
-    else:
-        detail = "No bronchodilator response by the ERS/ATS 2022 criterion (more than 10 % and at least 200 mL in FEV₁ or FVC)."
+    fev1_change = post_fev1 - pre_fev1
+    fev1_percent = fev1_change * 100.0 / fev1_predicted
     return _result(
         "bronchodilator_response",
         score=round(fev1_change, 2),
-        band=band,
-        detail=detail,
+        band=result["band"],
+        detail=(
+            "A positive bronchodilator response: the change is more than "
+            "10 % of the predicted value in the FEV1 or in the FVC."
+            if result["criterion_met"]
+            else "No bronchodilator response by the criterion of the ERS/ATS "
+                 "standard of 2022: the change is not more than 10 % of the "
+                 "predicted value in the FEV1 or in the FVC."
+        ),
         components=components,
         inputs=inputs,
-        notes=[
-            "The ERS/ATS criterion identifies bronchodilator responsiveness; it does not by itself diagnose or exclude asthma.",
-            "The standard of 2022 uses a change of more than 10 % and at least "
-            "200 mL in adults. The earlier standard of 2007 used 12 % and "
-            "200 mL, so a response between 10 % and 12 % is positive under "
-            "the standard this score follows and negative under the older one.",
+        notes=result["notes"] + [
+            "The ERS/ATS criterion identifies bronchodilator responsiveness; "
+            "it does not by itself diagnose or exclude asthma.",
         ],
-        extra={"fev1_change_l": round(fev1_change, 2), "fev1_change_percent": round(fev1_percent, 1)},
+        extra={
+            "fev1_change_l": round(fev1_change, 2),
+            "fev1_change_percent_of_predicted": round(fev1_percent, 1),
+        },
     )
 
 
@@ -2268,6 +2236,192 @@ def _tnm_lung(inputs: Dict[str, Any]) -> Dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 
+# ---------------------------------------------------------------------------
+# The reference values of the lung function tests
+# ---------------------------------------------------------------------------
+
+
+def _reference_components(
+    values: Dict[str, Any],
+    measured_keys: Tuple[str, ...] = (),
+) -> List[Dict[str, Any]]:
+    """The rows the app draws for a set of reference values."""
+    rows: List[Dict[str, Any]] = []
+    for name, entry in values.items():
+        detail = f"predicted {_fmt(entry['predicted'])} {entry['unit']}"
+        if name in measured_keys and entry.get("measured") is not None:
+            detail = (
+                f"{_fmt(entry['measured'])} {entry['unit']}, "
+                f"{_fmt(entry['percent_predicted'])} % of the predicted "
+                f"{_fmt(entry['predicted'])} {entry['unit']} "
+                f"(z {_fmt(entry['z_score'])})"
+            )
+        rows.append(
+            {
+                "label": name.replace("_", " "),
+                "points": None,
+                "detail": detail,
+            }
+        )
+    return rows
+
+
+def _dlco_gli2017(inputs: Dict[str, Any]) -> Dict[str, Any]:
+    age = _num(inputs, "age_years", minimum=5, maximum=90)
+    height = _num(inputs, "height_cm", minimum=100, maximum=220)
+    sex = _choice_value(inputs, "sex", {"male", "female"})
+    dlco = _num(inputs, "dlco_measured", minimum=0.1, maximum=40, required=False)
+    haemoglobin = _num(inputs, "haemoglobin_g_dl", minimum=3, maximum=20, required=False)
+
+    result = dlco_reference(
+        age,
+        sex,
+        height,
+        dlco_measured=dlco,
+        haemoglobin_g_dl=haemoglobin,
+    )
+    values = result["values"]
+    components = _reference_components(values, ("DLCO",))
+    if result["haemoglobin_adjusted"] is not None:
+        adjusted = result["haemoglobin_adjusted"]
+        components.append(
+            {
+                "label": "DLCO, adjusted for the haemoglobin",
+                "points": None,
+                "detail": (
+                    f"predicted {_fmt(adjusted['predicted'])} mL/min/mmHg "
+                    f"(x{_fmt(adjusted['factor'])})"
+                ),
+            }
+        )
+
+    score = None
+    band = "reference values"
+    if dlco is not None:
+        score = values["DLCO"]["percent_predicted"]
+        if values["DLCO"]["below_lower_limit_of_normal"]:
+            band = "below the lower limit of normal"
+        elif values["DLCO"]["above_upper_limit_of_normal"]:
+            band = "above the upper limit of normal"
+        else:
+            band = "within the limits of normal"
+
+    return _result(
+        "dlco_gli2017",
+        score=score,
+        band=band,
+        detail=(
+            f"The predicted DLCO is {_fmt(values['DLCO']['predicted'])} mL/min/mmHg "
+            f"and the predicted KCO is {_fmt(values['KCO_trad']['predicted'])} "
+            f"mL/min/mmHg/L. The lower limit of normal of the DLCO is "
+            f"{_fmt(values['DLCO']['lower_limit_of_normal'])} mL/min/mmHg."
+        ),
+        components=components,
+        inputs=inputs,
+        notes=result["notes"] + [
+            f"The measurement standard is {_ATS_ERS_DLCO_CITATION}",
+        ],
+        extra={
+            "equations": result["equations"],
+            "values": values,
+            "haemoglobin_adjusted": result["haemoglobin_adjusted"],
+        },
+    )
+
+
+def _lung_volumes_gli2021(inputs: Dict[str, Any]) -> Dict[str, Any]:
+    age = _num(inputs, "age_years", minimum=5, maximum=80)
+    height = _num(inputs, "height_cm", minimum=100, maximum=220)
+    sex = _choice_value(inputs, "sex", {"male", "female"})
+
+    result = lung_volume_reference(age, sex, height)
+    values = result["values"]
+    return _result(
+        "lung_volumes_gli2021",
+        score=None,
+        band="reference values",
+        detail=(
+            f"The predicted total lung capacity is {_fmt(values['TLC']['predicted'])} L, "
+            f"the residual volume {_fmt(values['RV']['predicted'])} L and the ratio "
+            f"of the residual volume to the total lung capacity "
+            f"{_fmt(values['RV_TLC']['predicted'])} %."
+        ),
+        components=_reference_components(values),
+        inputs=inputs,
+        notes=result["notes"],
+        extra={"equations": result["equations"], "values": values},
+    )
+
+
+def _spirometry_gli_global(inputs: Dict[str, Any]) -> Dict[str, Any]:
+    age = _num(inputs, "age_years", minimum=3, maximum=95)
+    height = _num(inputs, "height_cm", minimum=90, maximum=230)
+    sex = _choice_value(inputs, "sex", {"male", "female"})
+
+    result = race_neutral_spirometry(age, sex, height)
+    values = result["values"]
+    return _result(
+        "spirometry_gli_global",
+        score=None,
+        band="reference values",
+        detail=(
+            f"The race-neutral predicted FEV1 is {_fmt(values['FEV1']['predicted'])} L, "
+            f"the predicted FVC {_fmt(values['FVC']['predicted'])} L and the predicted "
+            f"ratio {_fmt(values['FEV1FVC']['predicted'])}."
+        ),
+        components=_reference_components(values),
+        inputs=inputs,
+        notes=result["notes"],
+        extra={"equations": result["equations"], "values": values},
+    )
+
+
+def _flow_reference_hankinson(inputs: Dict[str, Any]) -> Dict[str, Any]:
+    age = _num(inputs, "age_years", minimum=8, maximum=80)
+    height = _num(inputs, "height_cm", minimum=100, maximum=220)
+    sex = _choice_value(inputs, "sex", {"male", "female"})
+    ethnicity = _choice_value(
+        inputs,
+        "ethnicity",
+        {"caucasian", "african_american", "mexican_american"},
+    )
+    peak_flow = _num(inputs, "peak_flow_l_s", minimum=0.5, maximum=20, required=False)
+    fef = _num(inputs, "fef25_75_l_s", minimum=0.1, maximum=15, required=False)
+
+    measured: Dict[str, float] = {}
+    if peak_flow is not None:
+        measured["PEF"] = peak_flow
+    if fef is not None:
+        measured["FEF25_75"] = fef
+
+    result = flow_reference(age, sex, height, ethnicity=ethnicity, measured=measured)
+    values = result["values"]
+    score = None
+    band = "reference values"
+    if peak_flow is not None:
+        score = values["PEF"]["percent_predicted"]
+        if values["PEF"]["below_lower_limit_of_normal"]:
+            band = "peak flow below the lower limit of normal"
+        elif values["PEF"]["above_upper_limit_of_normal"]:
+            band = "peak flow above the upper limit of normal"
+        else:
+            band = "peak flow within the limits of normal"
+
+    return _result(
+        "flow_reference_hankinson",
+        score=score,
+        band=band,
+        detail=(
+            f"The predicted peak flow is {_fmt(values['PEF']['predicted'])} L/s and the "
+            f"predicted FEF25-75 {_fmt(values['FEF25_75']['predicted'])} L/s."
+        ),
+        components=_reference_components(values, ("PEF", "FEF25_75")),
+        inputs=inputs,
+        notes=result["notes"],
+        extra={"equations": result["equations"], "values": values},
+    )
+
+
 def _pbw_ardsnet(inputs: Dict[str, Any]) -> Dict[str, Any]:
     height = _num(inputs, "height_cm", minimum=100, maximum=220)
     sex = _choice_value(inputs, "sex", {"male", "female"})
@@ -2626,6 +2780,21 @@ from clinical.guidelines import (  # noqa: E402
     fleischner_surveillance,
     ppf_progression,
 )
+from clinical.pft_references import (  # noqa: E402
+    ATS_ERS_DLCO_CITATION as _ATS_ERS_DLCO_CITATION,
+    BDR_CITATION as _BDR_CITATION,
+    GLI_2017_CITATION as _GLI_2017_CITATION,
+    GLI_2021_CITATION as _GLI_2021_CITATION,
+    GLI_GLOBAL_2022_CITATION as _GLI_GLOBAL_2022_CITATION,
+    GOLD_2025_CITATION as _GOLD_2025_CITATION,
+    HANKINSON_1999_CITATION as _HANKINSON_1999_CITATION,
+    bronchodilator_response,
+    dlco_reference,
+    flow_reference,
+    gold_grade,
+    lung_volume_reference,
+    race_neutral_spirometry,
+)
 
 _CURB_CITATION = (
     "Lim WS, van der Eerden MM, Laing R, et al. Defining community acquired "
@@ -2637,10 +2806,7 @@ _BODE_CITATION = (
     "dyspnea, and exercise capacity index in chronic obstructive pulmonary disease. "
     "N Engl J Med. 2004;350(10):1005–1012."
 )
-_GOLD_CITATION = (
-    "Global Initiative for Chronic Obstructive Lung Disease (GOLD). Global Strategy "
-    "for the Diagnosis, Management, and Prevention of COPD. 2024 report."
-)
+_GOLD_CITATION = _GOLD_2025_CITATION
 _MMRC_CITATION = (
     "Bestall JC, Paul EA, Garrod R, et al. Usefulness of the Medical Research Council "
     "(MRC) dyspnoea scale as a measure of disability in patients with chronic "
@@ -2691,10 +2857,6 @@ _DLCO_CITATION = (
 _SIX_MWT_CITATION = (
     "Enright PL, Sherrill DL. Reference equations for the six-minute walk in healthy "
     "adults. Am J Respir Crit Care Med. 1998;158(5 Pt 1):1384–1387."
-)
-_BD_CITATION = (
-    "Stanojevic S, Kaminsky DA, Miller MR, et al. ERS/ATS technical standard on "
-    "interpretive strategies for routine lung function tests. Eur Respir J. 2022;60(1):2101499."
 )
 _CHARLSON_CITATION = (
     "Charlson ME, Pompei P, Ales KL, MacKenzie CR. A new method of classifying "
@@ -3168,13 +3330,15 @@ _SPEC_LIST = [
         "bronchodilator_response",
         "Bronchodilator response",
         "Function",
-        "The ATS/ERS 12 % and 200 mL criterion for reversibility.",
-        _BD_CITATION,
+        "The ERS/ATS 2022 criterion: more than 10 % of the predicted value in the FEV₁ or the FVC.",
+        _BDR_CITATION,
         [
             _number("pre_fev1_l", "FEV₁ before", unit="L", minimum=0.1, maximum=10, step=0.01),
             _number("post_fev1_l", "FEV₁ after", unit="L", minimum=0.1, maximum=10, step=0.01),
+            _number("fev1_predicted_l", "FEV₁ predicted", unit="L", minimum=0.1, maximum=10, step=0.01),
             _number("pre_fvc_l", "FVC before", unit="L", minimum=0.1, maximum=12, step=0.01, optional=True),
             _number("post_fvc_l", "FVC after", unit="L", minimum=0.1, maximum=12, step=0.01, optional=True),
+            _number("fvc_predicted_l", "FVC predicted", unit="L", minimum=0.1, maximum=12, step=0.01, optional=True),
         ],
         _bronchodilator,
         0,
@@ -3912,6 +4076,118 @@ _SPEC_LIST = [
         ],
         _asthma_biologic,
         3,
+    ),
+    # -- the reference values of the lung function tests ---------------------
+    _spec(
+        "dlco_gli2017",
+        "Reference values of the diffusion capacity (GLI-2017)",
+        "Function",
+        "The predicted DLCO, KCO, TLCO and alveolar volume of the GLI-2017 tables.",
+        _GLI_2017_CITATION,
+        [
+            _number("age_years", "Age", unit="years", minimum=5, maximum=90, step=0.25),
+            _choice(
+                "sex",
+                "Sex",
+                [
+                    {"value": "female", "label": "Female"},
+                    {"value": "male", "label": "Male"},
+                ],
+            ),
+            _number("height_cm", "Height", unit="cm", minimum=100, maximum=220, step=0.1),
+            _number(
+                "dlco_measured", "Measured DLCO", unit="mL/min/mmHg",
+                minimum=0.1, maximum=40, step=0.1, optional=True,
+            ),
+            _number(
+                "haemoglobin_g_dl", "Haemoglobin", unit="g/dL",
+                minimum=3, maximum=20, step=0.1, optional=True,
+                help_text="The predicted value is adjusted for the haemoglobin, the way the ATS/ERS 2017 standard asks.",
+            ),
+        ],
+        _dlco_gli2017,
+        0,
+    ),
+    _spec(
+        "lung_volumes_gli2021",
+        "Reference values of the lung volumes (GLI-2021)",
+        "Function",
+        "The predicted FRC, TLC, RV, RV/TLC, ERV, IC and VC of the GLI-2021 tables.",
+        _GLI_2021_CITATION,
+        [
+            _number("age_years", "Age", unit="years", minimum=5, maximum=80, step=0.25),
+            _choice(
+                "sex",
+                "Sex",
+                [
+                    {"value": "female", "label": "Female"},
+                    {"value": "male", "label": "Male"},
+                ],
+            ),
+            _number("height_cm", "Height", unit="cm", minimum=100, maximum=220, step=0.1),
+        ],
+        _lung_volumes_gli2021,
+        0,
+    ),
+    _spec(
+        "spirometry_gli_global",
+        "Race-neutral reference values of the spirometry (GLI global 2022)",
+        "Function",
+        "The predicted FEV₁, FVC and ratio of the race-neutral equations of 2022.",
+        _GLI_GLOBAL_2022_CITATION,
+        [
+            _number("age_years", "Age", unit="years", minimum=3, maximum=95, step=0.25),
+            _choice(
+                "sex",
+                "Sex",
+                [
+                    {"value": "female", "label": "Female"},
+                    {"value": "male", "label": "Male"},
+                ],
+            ),
+            _number("height_cm", "Height", unit="cm", minimum=90, maximum=230, step=0.1),
+        ],
+        _spirometry_gli_global,
+        0,
+    ),
+    _spec(
+        "flow_reference_hankinson",
+        "Reference values of the peak flow and of the FEF25-75 (Hankinson 1999)",
+        "Function",
+        "The predicted peak flow and FEF25-75 of the tables of 1999.",
+        _HANKINSON_1999_CITATION,
+        [
+            _number("age_years", "Age", unit="years", minimum=8, maximum=80, step=1),
+            _choice(
+                "sex",
+                "Sex",
+                [
+                    {"value": "female", "label": "Female"},
+                    {"value": "male", "label": "Male"},
+                ],
+            ),
+            _number("height_cm", "Height", unit="cm", minimum=114, maximum=196, step=0.1,
+                    help_text="The tables of 1999 cover a range of heights that depends on the sex, the ethnic group and the age group, and the rule refuses a height outside the range of the table it would use."),
+            _choice(
+                "ethnicity",
+                "Ethnic group of the tables of 1999",
+                [
+                    {"value": "caucasian", "label": "White (the Caucasian tables)"},
+                    {"value": "african_american", "label": "Black (the African-American tables)"},
+                    {"value": "mexican_american", "label": "Mexican American"},
+                ],
+            ),
+            _number(
+                "peak_flow_l_s", "Measured peak flow", unit="L/s",
+                minimum=0.5, maximum=20, step=0.1, optional=True,
+            ),
+            _number(
+                "fef25_75_l_s", "Measured FEF25-75", unit="L/s",
+                minimum=0.1, maximum=15, step=0.1, optional=True,
+            ),
+        ],
+        _flow_reference_hankinson,
+        0,
     ),
 ]
 

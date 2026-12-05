@@ -1,0 +1,17 @@
+{
+  "score_id": "flow_reference_hankinson",
+  "name": "Reference values of the peak flow and of the FEF25-75 (Hankinson 1999)",
+  "category": "Function",
+  "summary": "The predicted peak flow and FEF25-75 of the tables of 1999.",
+  "citation": "Hankinson JL, Odencrantz JR, Fedan KB. Spirometric reference values from a sample of the general U.S. population. Am J Respir Crit Care Med. 1999;159(1):179-187.",
+  "synthetic": true,
+  "note": "Synthetic placeholder values for a demo or a test. They are not the measurements of a patient and they are not a clinical finding.",
+  "inputs": {
+    "age_years": 45,
+    "sex": "male",
+    "height_cm": 175,
+    "ethnicity": "caucasian",
+    "peak_flow_l_s": 7.2,
+    "fef25_75_l_s": 2.4
+  }
+}

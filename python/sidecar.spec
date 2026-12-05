@@ -134,6 +134,17 @@ datas += [
     for path in sorted((HERE / "plugins").rglob("*.yaml"))
 ]
 
+# The reference tables of the lung function equations are data files
+# that live next to the module that reads them, and the module finds
+# them through ``Path(__file__).with_name("data")``.  PyInstaller puts
+# the module in the archive and the table has to travel with it, or the
+# packaged app cannot compute a single reference value.
+datas += [
+    (str(path), f"clinical/data/{path.parent.name}")
+    for path in sorted((HERE / "clinical" / "data").rglob("*"))
+    if path.is_file()
+]
+
 binaries = []
 
 # The CUDA runtime libraries of the `nvidia-*-cu12` wheels live in the

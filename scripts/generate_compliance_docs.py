@@ -123,7 +123,7 @@ def _licensing() -> str:
         "",
     ])
     for item in licence_registry.records():
-        if item.kind not in ("software", "font"):
+        if item.kind not in ("software", "font", "reference_tables"):
             continue
         lines.extend([
             f"### {item.name}",

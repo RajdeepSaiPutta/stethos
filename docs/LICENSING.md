@@ -201,6 +201,13 @@ The arithmetic of a published scale is not copyrightable. The wording and the la
 
 ## The other third-party material
 
+### The GLI and the NHANES look-up tables of the lung function reference equations, transcribed from pyspiro
+
+- **Identifier.** `pyspiro_tables`
+- **Source.** the pyspiro package (Pott H, Schmeck B, Heider D, Martin R), version 1.0.0
+- **Licence.** MIT Licence, Copyright (c) 2024 OnlineArts
+- **What has to happen.** Nothing is owed beyond shipping the notice of the licence. The package carries it in python/clinical/data/pft/LICENSE-pyspiro.
+
 ### Inter (SIL Open Font License) and the fonts of the interface
 
 - **Identifier.** `sil_font`
@@ -324,8 +331,12 @@ Instruments whose form is owned by somebody else
   licence: proprietary form
   the app ships the arithmetic of this instrument and not the form; the form is entered by the clinician
 
-Software and fonts
-------------------
+Software, fonts and look-up tables
+----------------------------------
+
+- The GLI and the NHANES look-up tables of the lung function reference equations, transcribed from pyspiro
+  licence: MIT
+  source: the pyspiro package (Pott H, Schmeck B, Heider D, Martin R), version 1.0.0
 
 - Inter (SIL Open Font License) and the fonts of the interface
   licence: OFL-1.1

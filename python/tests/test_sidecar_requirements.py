@@ -288,5 +288,40 @@ def test_the_training_packages_are_not_in_the_sidecar_requirements():
     assert "torchaudio" not in installed
 
 
+def test_the_reference_tables_travel_with_the_packaged_sidecar():
+    """A table that is not in the bundle is a table the app cannot read.
+
+    The modules that read the reference equations find their table
+    through ``Path(__file__).with_name("data")``.  PyInstaller puts the
+    module into the archive and the table has to be copied beside it,
+    or the packaged app raises ``FileNotFoundError`` the moment a
+    clinician asks for a reference value.
+    """
+    spec = (PYTHON_ROOT / "sidecar.spec").read_text(encoding="utf-8")
+    assert "clinical" in spec and "data" in spec, (
+        "the recipe of the sidecar does not carry the data files of the "
+        "clinical package"
+    )
+
+    tables = sorted(
+        path.name for path in (PYTHON_ROOT / "clinical" / "data").rglob("*")
+        if path.is_file()
+    )
+    assert tables, "the clinical package carries no reference table"
+
+    # Every table is beside a module that reads it, and every module
+    # that reads a table has one.
+    readers = {
+        "gli2012.csv": "clinical/pft_reference.py",
+        "gli2017_splines.csv": "clinical/pft_tables.py",
+        "gli2021_splines.csv": "clinical/pft_tables.py",
+        "bowerman2022_splines.csv": "clinical/pft_tables.py",
+        "hankinson1999.csv": "clinical/pft_tables.py",
+    }
+    for name, reader in readers.items():
+        assert name in tables, f"{name} is not in the repository"
+        assert (PYTHON_ROOT / reader).exists(), reader
+
+
 if __name__ == "__main__":
     sys.exit(pytest.main([__file__, "-v"]))

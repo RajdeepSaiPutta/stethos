@@ -1,0 +1,14 @@
+{
+  "score_id": "lung_volumes_gli2021",
+  "name": "Reference values of the lung volumes (GLI-2021)",
+  "category": "Function",
+  "summary": "The predicted FRC, TLC, RV, RV/TLC, ERV, IC and VC of the GLI-2021 tables.",
+  "citation": "Hall GL, Filipow N, Ruppel G, et al.; GLI Network members. Official ERS technical standard: Global Lung Function Initiative reference values for static lung volumes in individuals of European ancestry. Eur Respir J. 2021;57(3):2000289.",
+  "synthetic": true,
+  "note": "Synthetic placeholder values for a demo or a test. They are not the measurements of a patient and they are not a clinical finding.",
+  "inputs": {
+    "age_years": 45,
+    "sex": "male",
+    "height_cm": 175
+  }
+}
