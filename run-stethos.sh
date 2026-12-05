@@ -24,15 +24,31 @@ log() { echo "[stethos] $*"; }
 export RUST_LOG="${RUST_LOG:-info}"
 
 # ---- stage 1: sidecar -------------------------------------------------------
-probe() { curl -s -o /dev/null -w "%{http_code}" --max-time 2 "http://127.0.0.1:8765/health" 2>/dev/null; }
+# The sidecar refuses a request that does not carry the token of the
+# session, so the probe carries it too.  The token lives in a file in
+# the data directory of the app; the script below makes it when it is
+# not there yet.
+TOKEN="$("$PY" "$APP_DIR/scripts/session_token.py" 2>/dev/null || true)"
+if [ -z "$TOKEN" ]; then
+    TOKEN="$(python3 "$APP_DIR/scripts/session_token.py" 2>/dev/null || true)"
+fi
+export STETHOS_SESSION_TOKEN="$TOKEN"
+
+probe() {
+    if [ -n "$TOKEN" ]; then
+        curl -s -o /dev/null -w "%{http_code}" --max-time 2 \
+            -H "x-stethos-session: $TOKEN" "http://127.0.0.1:8765/health" 2>/dev/null
+    else
+        curl -s -o /dev/null -w "%{http_code}" --max-time 2 "http://127.0.0.1:8765/health" 2>/dev/null
+    fi
+}
 
 if [ "$(probe)" = "200" ]; then
     log "sidecar already healthy on :8765 — adopting"
 else
     log "no healthy sidecar — starting uvicorn sidecar (models dir: $APP_DIR/python/models)"
     ( cd "$APP_DIR/python" && setsid nohup "$PY" -m uvicorn api.main:app --host 127.0.0.1 --port 8765 \
-        >> "$SIDECAR_LOG" 2>&1 < /dev/null & )
-    # wait for readiness: weights load on cuda can take a few seconds
+        >> "$SIDECAR_LOG" 2>&1 < /dev/null & )    # wait for readiness: weights load on cuda can take a few seconds
     for i in $(seq 1 30); do
         [ "$(probe)" = "200" ] && break
         sleep 1

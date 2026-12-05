@@ -20,6 +20,30 @@
 /** The sidecar of the developer machine. */
 export const SIDECAR_URL = 'http://127.0.0.1:8765'
 
+/**
+ * The token of the session, when the front end talks to the sidecar
+ * directly.
+ *
+ * The packaged app reaches the sidecar through the Tauri bridge, and
+ * the Rust side carries the token.  The browser preview of the app
+ * speaks to the sidecar over HTTP, and the sidecar refuses a request
+ * that does not carry the token: a loopback port is reachable by every
+ * program on the machine and by every page of every browser, and a
+ * patient record may not be handed to a page on the internet.
+ */
+function readSessionToken(): string {
+  try {
+    const env = (import.meta as unknown as { env?: Record<string, string | undefined> }).env
+    return env?.VITE_STETHOS_SESSION_TOKEN ?? ''
+  } catch {
+    // A runtime without a build-time environment has no token: the
+    // app talks to the sidecar through the bridge, which carries it.
+    return ''
+  }
+}
+
+const SESSION_TOKEN = readSessionToken()
+
 /** Is the app running inside the Tauri shell? */
 export function insideTauri(): boolean {
   return (
@@ -35,6 +59,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       ...init,
       headers: {
         'Content-Type': 'application/json',
+        ...(SESSION_TOKEN ? { 'X-Stethos-Session': SESSION_TOKEN } : {}),
         ...(init?.headers ?? {}),
       },
     })
@@ -65,6 +90,11 @@ export function health(): Promise<any> {
 /** Every plugin the sidecar knows, and whether it is loaded. */
 export function models(): Promise<any> {
   return request('/models')
+}
+
+/** What every feature of the app is, and what may be done with it. */
+export function evidence(): Promise<any> {
+  return request('/evidence')
 }
 
 /** Pin the execution provider ("auto" | "cuda" | "rocm" | "cpu"). */

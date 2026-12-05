@@ -265,6 +265,34 @@ code, pre, kbd {
     color: var(--text-faint);
   }
 
+  /* ---------- the badge of the evidence ----------
+     A panel that reads an image or a waveform and produces a finding
+     is a medical device, whatever the disclaimer says.  The badge
+     tells the reader what the panel is before they read the result,
+     and it is the same registry the export reads. */
+  .evidence-badge {
+    @apply text-[9.5px] uppercase tracking-wider px-1.5 py-0.5 rounded-[3px] border;
+    border-color: var(--border);
+    color: var(--text-faint);
+  }
+
+  .evidence-badge.evidence-published_rule,
+  .evidence-badge.evidence-validated_model,
+  .evidence-badge.evidence-deterministic_algorithm {
+    color: var(--good);
+    border-color: color-mix(in srgb, var(--good) 40%, transparent);
+  }
+
+  .evidence-badge.evidence-experimental_model {
+    color: var(--warn);
+    border-color: color-mix(in srgb, var(--warn) 45%, transparent);
+  }
+
+  .evidence-badge.evidence-untrained {
+    color: var(--bad);
+    border-color: color-mix(in srgb, var(--bad) 45%, transparent);
+  }
+
   .metric-label {
     @apply text-[11px] uppercase tracking-wider;
     color: var(--text-faint);

@@ -27,6 +27,12 @@ import { fusionAvailable, fusionInputModalities, FUSION_INPUT_MODALITIES } from 
 import { prognosticationAvailable, prognosticationPercentileLabel } from './lib/prognostication'
 import { adherenceSummary } from './lib/adherence'
 import { modalityCondition, modalityMarker } from './lib/provenance'
+import {
+  isResearchOnly,
+  researchMode,
+  setResearchMode,
+  type PanelEvidence,
+} from './lib/evidence'
 import type { FusionResult } from './lib/types'
 
 interface ModalityResult {
@@ -283,6 +289,49 @@ export function App() {
   const [modelsLoaded, setModelsLoaded] = useState<Record<string, boolean>>({})
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const [backendNote, setBackendNote] = useState<string | null>(null)
+  // The research switch. It is off by default and it gates the panels
+  // whose weights have no clinical validation and the head that was
+  // never trained. The setting is kept for the session and in the
+  // browser storage, so a reload does not quietly put a research panel
+  // back in front of the clinician.
+  const [researchOn, setResearchOn] = useState(() => researchMode())
+  const [panelEvidence, setPanelEvidence] = useState<Record<string, PanelEvidence>>({})
+
+  const toggleResearch = useCallback(() => {
+    setResearchOn((on) => {
+      const next = !on
+      setResearchMode(next)
+      return next
+    })
+  }, [])
+
+  // The evidence of every panel, read once from the sidecar. It is the
+  // same registry the export reads, so the badge on the panel and the
+  // line in the report cannot disagree.
+  useEffect(() => {
+    let cancelled = false
+    const read = async () => {
+      try {
+        const answer = await sidecar.evidence()
+        if (!cancelled && answer?.panels) setPanelEvidence(answer.panels)
+      } catch {
+        // A sidecar that does not answer leaves the panels without a
+        // badge. The badge is information, not a gate: the gate is the
+        // switch itself.
+      }
+    }
+    void read()
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  // A panel that needs the research switch cannot stay open when the
+  // switch is turned off.
+  useEffect(() => {
+    if (!researchOn && isResearchOnly(view)) setView('dashboard')
+  }, [researchOn, view])
+
   // always-current mirror of modalityResults for callbacks that fire long
   // after their render (slow inference resolving over a newer run otherwise
   // clobbers the other modality's result)
@@ -855,7 +904,7 @@ export function App() {
 
         <nav className="flex-1 px-1.5 py-2 space-y-0.5 overflow-y-auto">
           {sidebarOpen && <p className="px-2 pt-1 pb-1 text-[9.5px] uppercase tracking-widest text-[var(--text-faint)]">Modalities</p>}
-          {MODALITIES.map(mod => (
+          {MODALITIES.filter(mod => researchOn || !isResearchOnly(mod.id)).map(mod => (
             <RailItem
               key={mod.id}
               icon={<mod.icon className="w-3.5 h-3.5" />}
@@ -881,7 +930,7 @@ export function App() {
           ))}
 
           {sidebarOpen && <p className="px-2 pt-3 pb-1 text-[9.5px] uppercase tracking-widest text-[var(--text-faint)]">Analysis</p>}
-          {OTHER_VIEWS.map(v => (
+          {OTHER_VIEWS.filter(v => researchOn || !isResearchOnly(v.id)).map(v => (
             <RailItem
               key={v.id}
               icon={<v.icon className="w-3.5 h-3.5" />}
@@ -965,8 +1014,40 @@ export function App() {
                 onClick={() => switchDevice('gpu')}
               >gpu</button>
             </div>
+            <button
+              type="button"
+              onClick={toggleResearch}
+              aria-pressed={researchOn}
+              className={`px-2 py-1 text-[10.5px] border rounded-[3px] transition-colors ${
+                researchOn
+                  ? 'bg-[var(--warn-bg,rgba(245,158,11,0.14))] border-[var(--warn)] text-[var(--warn)]'
+                  : 'bg-[var(--inset)] border-[var(--border)] text-[var(--text-faint)] hover:text-[var(--text)]'
+              }`}
+              title={
+                researchOn
+                  ? 'Research features are visible: the chest X-ray and fusion panels are experimental and are not medical devices'
+                  : 'Turn on the experimental panels: the chest X-ray classifier and the fusion head'
+              }
+            >
+              research
+            </button>
           </div>
         </header>
+
+        {researchOn && (
+          <div
+            className="px-3 py-1.5 text-[11px] flex items-start gap-2 flex-shrink-0"
+            style={{ background: 'rgba(245,158,11,0.10)', color: 'var(--warn)', borderBottom: '1px solid var(--border)' }}
+            role="status"
+          >
+            <span>
+              Research features are on. The chest X-ray classifier was trained on
+              synthetic images and the fusion head was never trained: neither is a
+              medical device, neither is clinically validated, and neither may be
+              used for a decision about a patient.
+            </span>
+          </div>
+        )}
 
         <div className="flex-1 overflow-auto p-4">
           {view === 'dashboard' && (
@@ -985,6 +1066,7 @@ export function App() {
             <div className="flex-1 flex flex-col">
               <ModalityPanel
                 modality="breath"
+                evidence={panelEvidence.breath}
                 icon={Mic2}
                 title="Breath Sound Analysis"
                 description={modalityCondition('breath')}
@@ -1010,6 +1092,7 @@ export function App() {
           {view === 'cxr' && (
             <ModalityPanel
               modality="cxr"
+                evidence={panelEvidence.cxr}
               icon={Image}
               title="Chest X-Ray Analysis"
               description={modalityCondition('cxr')}
@@ -1024,6 +1107,7 @@ export function App() {
           {view === 'spirometry' && (
             <ModalityPanel
               modality="spirometry"
+                evidence={panelEvidence.spirometry}
               icon={Activity}
               title="Spirometry Analysis"
               description={modalityCondition('spirometry')}
@@ -1038,6 +1122,7 @@ export function App() {
           {view === 'ct_emphysema' && (
             <ModalityPanel
               modality="ct_emphysema"
+                evidence={panelEvidence.ct_emphysema}
               icon={Scan}
               title="CT Emphysema Analysis"
               description={modalityCondition('ct_emphysema')}
@@ -1052,6 +1137,7 @@ export function App() {
           {view === 'ct_quant' && (
             <ModalityPanel
               modality="ct_quant"
+                evidence={panelEvidence.ct_quant}
               icon={Boxes}
               title="CT Quantitative Analysis"
               description={modalityCondition('ct_quant')}
@@ -1066,6 +1152,7 @@ export function App() {
           {view === 'sleep_staging' && (
             <ModalityPanel
               modality="sleep_staging"
+                evidence={panelEvidence.sleep_staging}
               icon={Moon}
               title="Sleep Staging"
               description={modalityCondition('sleep_staging')}
@@ -1080,6 +1167,7 @@ export function App() {
           {view === 'adherence' && (
             <ModalityPanel
               modality="adherence"
+                evidence={panelEvidence.adherence}
               icon={Pill}
               title="Inhaler Adherence & Technique"
               description={modalityCondition('adherence')}
@@ -1094,6 +1182,7 @@ export function App() {
           {view === 'prognostication' && (
             <ModalityPanel
               modality="prognostication"
+                evidence={panelEvidence.prognostication}
               icon={TrendingUp}
               title="Survival Risk Stratification"
               description={modalityCondition('prognostication')}
@@ -1108,6 +1197,7 @@ export function App() {
           {view === 'classical_cv' && (
             <ModalityPanel
               modality="classical_cv"
+                evidence={panelEvidence.classical_cv}
               icon={Ruler}
               title="CT Measurements"
               description={modalityCondition('classical_cv')}

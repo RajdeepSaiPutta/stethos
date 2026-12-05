@@ -15,7 +15,9 @@ from __future__ import annotations
 
 from typing import Any, Callable, Dict, List, Optional
 
+from .evidence import INSTRUMENT_RIGHTS
 from .toolkit import TOOLS as _TOOLS
+from .units import check_units, normalise_inputs
 
 __all__ = ["CATEGORIES", "SCORE_IDS", "compute", "registry", "score_spec"]
 
@@ -835,7 +837,7 @@ def _gap_ipf(inputs: Dict[str, Any]) -> Dict[str, Any]:
 
 def _abg(inputs: Dict[str, Any]) -> Dict[str, Any]:
     ph = _num(inputs, "ph", minimum=6.5, maximum=8.0)
-    paco2 = _num(inputs, "paco2_mmhg", minimum=5, maximum=150)
+    paco2 = _num(inputs, "paco2_mmhg", minimum=10, maximum=150)
     hco3 = _num(inputs, "hco3_mmol_l", minimum=1, maximum=60)
     pao2 = _num(inputs, "pao2_mmhg", minimum=10, maximum=700)
     fio2 = _num(inputs, "fio2", minimum=0.21, maximum=100.0, required=False)
@@ -2547,7 +2549,7 @@ _SPEC_LIST = [
         [
             _number("bmi", "BMI", unit="kg/m²", minimum=5, maximum=80, step=0.1),
             _number("fev1_percent_predicted", "FEV₁ % predicted", unit="%", minimum=1, maximum=150, step=0.1),
-            _number("mmrc", "mMRC dyspnoea grade", minimum=0, maximum=4),
+            _number("mmrc", "mMRC dyspnoea grade", unit="grade 0-4", minimum=0, maximum=4),
             _number("six_minute_walk_m", "6-minute walk distance", unit="m", minimum=0, maximum=1200),
         ],
         _bode,
@@ -2573,10 +2575,10 @@ _SPEC_LIST = [
         "The current GOLD grouping from exacerbation history and symptoms.",
         _GOLD_CITATION,
         [
-            _number("moderate_exacerbations", "Moderate exacerbations in the past year", minimum=0, maximum=50),
+            _number("moderate_exacerbations", "Moderate exacerbations in the past year", unit="exacerbations/year", minimum=0, maximum=50),
             _bool("hospitalised_exacerbation", "At least one exacerbation with hospitalisation"),
-            _number("cat", "CAT score", minimum=0, maximum=40, optional=True),
-            _number("mmrc", "mMRC grade", minimum=0, maximum=4, optional=True),
+            _number("cat", "CAT score", unit="points (0-40)", minimum=0, maximum=40, optional=True),
+            _number("mmrc", "mMRC grade", unit="grade 0-4", minimum=0, maximum=4, optional=True),
         ],
         _gold_abe,
         0,
@@ -2587,7 +2589,7 @@ _SPEC_LIST = [
         "COPD",
         "The five-grade Medical Research Council dyspnoea scale.",
         _MMRC_CITATION,
-        [_number("mmrc", "mMRC grade", minimum=0, maximum=4)],
+        [_number("mmrc", "mMRC grade", unit="grade 0-4", minimum=0, maximum=4)],
         _mmrc,
         4,
     ),
@@ -2598,7 +2600,13 @@ _SPEC_LIST = [
         "Eight items, each scored 0–5, for the impact of COPD on health status.",
         _CAT_CITATION,
         [
-            _number(f"cat{index}", f"CAT item {index}", minimum=0, maximum=5)
+            _number(
+                f"cat{index}",
+                f"CAT item {index}",
+                unit="points (0-5)",
+                minimum=0,
+                maximum=5,
+            )
             for index in range(1, 9)
         ],
         _cat,
@@ -2635,7 +2643,16 @@ _SPEC_LIST = [
         "Asthma",
         "Five items, each scored 1–5, for asthma control in the past four weeks.",
         _ACT_CITATION,
-        [_number(f"act{index}", f"ACT item {index}", minimum=1, maximum=5) for index in range(1, 6)],
+        [
+            _number(
+                f"act{index}",
+                f"ACT item {index}",
+                unit="points (1-5)",
+                minimum=1,
+                maximum=5,
+            )
+            for index in range(1, 6)
+        ],
         _act,
         25,
     ),
@@ -2664,7 +2681,16 @@ _SPEC_LIST = [
         "Sleep",
         "Eight situations, each scored 0–3, for daytime sleepiness.",
         _ESS_CITATION,
-        [_number(f"ess{index}", f"Situation {index}", minimum=0, maximum=3) for index in range(1, 9)],
+        [
+            _number(
+                f"ess{index}",
+                f"Situation {index}",
+                unit="points (0-3)",
+                minimum=0,
+                maximum=3,
+            )
+            for index in range(1, 9)
+        ],
         _epworth,
         24,
     ),
@@ -2731,11 +2757,11 @@ _SPEC_LIST = [
         "Primary acid–base disorder, compensation and the alveolar–arterial gradient.",
         _ABG_CITATION,
         [
-            _number("ph", "pH", minimum=6.5, maximum=8.0, step=0.01),
-            _number("paco2_mmhg", "PaCO₂", unit="mmHg", minimum=5, maximum=150, step=0.1),
+            _number("ph", "pH", unit="pH", minimum=6.5, maximum=8.0, step=0.01),
+            _number("paco2_mmhg", "PaCO₂", unit="mmHg", minimum=10, maximum=150, step=0.1),
             _number("hco3_mmol_l", "HCO₃⁻", unit="mmol/L", minimum=1, maximum=60, step=0.1),
             _number("pao2_mmhg", "PaO₂", unit="mmHg", minimum=10, maximum=700, step=0.1),
-            _number("fio2", "FiO₂ (0.21 or 21)", minimum=0.21, maximum=100, step=0.01, optional=True, default=0.21),
+            _number("fio2", "FiO₂ (0.21 or 21)", unit="% or fraction", minimum=0.21, maximum=100, step=0.01, optional=True, default=0.21),
             _number("age", "Age", unit="years", minimum=0, maximum=120, optional=True),
             _number("barometric_pressure_mmhg", "Barometric pressure", unit="mmHg", minimum=400, maximum=800, optional=True, default=760),
         ],
@@ -2750,7 +2776,7 @@ _SPEC_LIST = [
         _DLCO_CITATION,
         [
             _number("dlco_percent_predicted", "DLCO % predicted", unit="%", minimum=1, maximum=150, step=0.1),
-            _number("dlco_z_score", "DLCO z-score", minimum=-10, maximum=5, step=0.01, optional=True),
+            _number("dlco_z_score", "DLCO z-score", unit="z-score", minimum=-10, maximum=5, step=0.01, optional=True),
             _number("kco_percent_predicted", "KCO % predicted", unit="%", minimum=1, maximum=200, step=0.1, optional=True),
         ],
         _dlco_severity,
@@ -2774,7 +2800,7 @@ _SPEC_LIST = [
             ),
             _number("pre_spo2", "SpO₂ before", unit="%", minimum=50, maximum=100, optional=True),
             _number("post_spo2", "SpO₂ after", unit="%", minimum=50, maximum=100, optional=True),
-            _number("borg_dyspnoea", "Borg dyspnoea after", minimum=0, maximum=10, step=0.5, optional=True),
+            _number("borg_dyspnoea", "Borg dyspnoea after", unit="grade 0-10", minimum=0, maximum=10, step=0.5, optional=True),
         ],
         _six_mwt,
         100,
@@ -2849,7 +2875,7 @@ _SPEC_LIST = [
             _number("systolic_bp", "Systolic blood pressure", unit="mmHg", minimum=20, maximum=300),
             _number("temperature_c", "Temperature", unit="°C", minimum=25, maximum=45, step=0.1),
             _number("heart_rate", "Heart rate", unit="/min", minimum=20, maximum=300),
-            _number("ph", "Arterial pH", minimum=6.5, maximum=8.0, step=0.01, optional=True),
+            _number("ph", "Arterial pH", unit="pH", minimum=6.5, maximum=8.0, step=0.01, optional=True),
             _number("bun_mg_dl", "Blood urea nitrogen", unit="mg/dL", minimum=0, maximum=200, optional=True),
             _number("sodium_mmol_l", "Sodium", unit="mmol/L", minimum=90, maximum=200, optional=True),
             _number("glucose_mg_dl", "Glucose", unit="mg/dL", minimum=0, maximum=1500, optional=True),
@@ -2977,10 +3003,10 @@ _SPEC_LIST = [
         "Dyspnoea, obstruction, smoking and exacerbations in COPD.",
         _DOSE_CITATION,
         [
-            _number("mmrc", "mMRC grade", minimum=0, maximum=4),
+            _number("mmrc", "mMRC grade", unit="grade 0-4", minimum=0, maximum=4),
             _number("fev1_percent_predicted", "FEV₁ % predicted", unit="%", minimum=1, maximum=150, step=0.1),
             _bool("current_smoker", "Current smoker"),
-            _number("exacerbations_past_year", "Exacerbations in the past year", minimum=0, maximum=50),
+            _number("exacerbations_past_year", "Exacerbations in the past year", unit="exacerbations/year", minimum=0, maximum=50),
         ],
         _dose_index,
         7,
@@ -3009,8 +3035,8 @@ _SPEC_LIST = [
             _number("fev1_percent_predicted", "FEV₁ % predicted", unit="%", minimum=1, maximum=150, step=0.1),
             _number("age", "Age", unit="years", minimum=18, maximum=110),
             _bool("pseudomonas_colonization", "Chronic Pseudomonas colonisation"),
-            _number("lobes_involved", "Lobes involved", minimum=1, maximum=6),
-            _number("mmrc", "mMRC grade", minimum=0, maximum=4),
+            _number("lobes_involved", "Lobes involved", unit="lobes (0-5)", minimum=1, maximum=6),
+            _number("mmrc", "mMRC grade", unit="grade 0-4", minimum=0, maximum=4),
         ],
         _faced,
         7,
@@ -3046,9 +3072,9 @@ _SPEC_LIST = [
         "Obstruction, restriction and severity from the z-scores.",
         _SPIRO_PATTERN_CITATION,
         [
-            _number("fev1_fvc_z", "FEV₁/FVC z-score", minimum=-10, maximum=10, step=0.01),
-            _number("fvc_z", "FVC z-score", minimum=-10, maximum=10, step=0.01),
-            _number("fev1_z", "FEV₁ z-score", minimum=-10, maximum=10, step=0.01),
+            _number("fev1_fvc_z", "FEV₁/FVC z-score", unit="z-score", minimum=-10, maximum=10, step=0.01),
+            _number("fvc_z", "FVC z-score", unit="z-score", minimum=-10, maximum=10, step=0.01),
+            _number("fev1_z", "FEV₁ z-score", unit="z-score", minimum=-10, maximum=10, step=0.01),
         ],
         _spirometry_pattern,
         0,
@@ -3060,7 +3086,7 @@ _SPEC_LIST = [
         "The six grades of the Eastern Cooperative Oncology Group.",
         _ECOG_CITATION,
         [
-            _number("ecog", "ECOG grade", minimum=0, maximum=5),
+            _number("ecog", "ECOG grade", unit="grade 0-5", minimum=0, maximum=5),
         ],
         _ecog,
         5,
@@ -3072,7 +3098,7 @@ _SPEC_LIST = [
         "The four functional classes of the World Health Organization.",
         _WHO_FC_CITATION,
         [
-            _number("who_fc", "WHO functional class", minimum=1, maximum=4),
+            _number("who_fc", "WHO functional class", unit="grade 0-4", minimum=1, maximum=4),
         ],
         _who_fc,
         4,
@@ -3129,8 +3155,8 @@ _SPEC_LIST = [
         "Winter's formula, the anion gap, the delta ratio and the A-a gradient.",
         _ACID_BASE_CITATION,
         [
-            _number("ph", "Arterial pH", minimum=6.5, maximum=8.0, step=0.01),
-            _number("paco2_mmhg", "PaCO₂", unit="mmHg", minimum=5, maximum=150, step=0.1),
+            _number("ph", "Arterial pH", unit="pH", minimum=6.5, maximum=8.0, step=0.01),
+            _number("paco2_mmhg", "PaCO₂", unit="mmHg", minimum=10, maximum=150, step=0.1),
             _number("hco3_mmol_l", "Bicarbonate", unit="mmol/L", minimum=1, maximum=60, step=0.1),
             _number("sodium_mmol_l", "Sodium", unit="mmol/L", minimum=90, maximum=200),
             _number("chloride_mmol_l", "Chloride", unit="mmol/L", minimum=60, maximum=160),
@@ -3143,7 +3169,7 @@ _SPEC_LIST = [
                 optional=True,
             ),
             _number(
-                "fio2", "FiO₂ (0.21 or 21 %)", minimum=0.21, maximum=100, step=0.01,
+                "fio2", "FiO₂ (0.21 or 21 %)", unit="% or fraction", minimum=0.21, maximum=100, step=0.01,
                 optional=True,
             ),
             _number(
@@ -3161,7 +3187,7 @@ _SPEC_LIST = [
         "The exposure in pack-years and the dependence on nicotine.",
         _FAGERSTROM_CITATION,
         [
-            _number("cigarettes_per_day", "Cigarettes per day", minimum=1, maximum=100),
+            _number("cigarettes_per_day", "Cigarettes per day", unit="cigarettes/day", minimum=1, maximum=100),
             _number("years_smoking", "Years of smoking", unit="years", minimum=0, maximum=80),
             _choice(
                 "time_to_first_cigarette",
@@ -3274,14 +3300,14 @@ _SPEC_LIST = [
         "The B-line score of the eight-zone protocol.",
         _LUS_CITATION,
         [
-            _number("b_lines_zone1", "Zone 1 (right upper)", minimum=0, maximum=20),
-            _number("b_lines_zone2", "Zone 2 (right lower)", minimum=0, maximum=20),
-            _number("b_lines_zone3", "Zone 3 (right anterior)", minimum=0, maximum=20),
-            _number("b_lines_zone4", "Zone 4 (right lateral)", minimum=0, maximum=20),
-            _number("b_lines_zone5", "Zone 5 (left upper)", minimum=0, maximum=20),
-            _number("b_lines_zone6", "Zone 6 (left lower)", minimum=0, maximum=20),
-            _number("b_lines_zone7", "Zone 7 (left anterior)", minimum=0, maximum=20),
-            _number("b_lines_zone8", "Zone 8 (left lateral)", minimum=0, maximum=20),
+            _number("b_lines_zone1", "Zone 1 (right upper)", unit="B-lines", minimum=0, maximum=20),
+            _number("b_lines_zone2", "Zone 2 (right lower)", unit="B-lines", minimum=0, maximum=20),
+            _number("b_lines_zone3", "Zone 3 (right anterior)", unit="B-lines", minimum=0, maximum=20),
+            _number("b_lines_zone4", "Zone 4 (right lateral)", unit="B-lines", minimum=0, maximum=20),
+            _number("b_lines_zone5", "Zone 5 (left upper)", unit="B-lines", minimum=0, maximum=20),
+            _number("b_lines_zone6", "Zone 6 (left lower)", unit="B-lines", minimum=0, maximum=20),
+            _number("b_lines_zone7", "Zone 7 (left anterior)", unit="B-lines", minimum=0, maximum=20),
+            _number("b_lines_zone8", "Zone 8 (left lateral)", unit="B-lines", minimum=0, maximum=20),
         ],
         _tool("lus_bline_score"),
         24,
@@ -3293,9 +3319,9 @@ _SPEC_LIST = [
         "MDR, XDR and PDR from the susceptibility of the isolate.",
         _MDR_CITATION,
         [
-            _number("categories_tested", "Antimicrobial categories tested", minimum=1, maximum=20),
+            _number("categories_tested", "Antimicrobial categories tested", unit="count", minimum=1, maximum=20),
             _number(
-                "categories_non_susceptible", "Categories with a non-susceptible isolate",
+                "categories_non_susceptible", "Categories with a non-susceptible isolate", unit="count",
                 minimum=0, maximum=20,
             ),
             _bool("non_susceptible_carbapenems", "Non-susceptible to at least one carbapenem"),
@@ -3313,8 +3339,8 @@ _SPEC_LIST = [
         "The four-hour and seventy-per-cent criterion of positive airway pressure therapy.",
         _CPAP_CITATION,
         [
-            _number("nights_used", "Nights the device was used", minimum=1, maximum=365),
-            _number("nights_over_4_hours", "Nights with at least four hours of use", minimum=0, maximum=365),
+            _number("nights_used", "Nights the device was used", unit="nights", minimum=1, maximum=365),
+            _number("nights_over_4_hours", "Nights with at least four hours of use", unit="nights", minimum=0, maximum=365),
             _number(
                 "average_hours_per_night", "Mean use per night", unit="h",
                 minimum=0, maximum=24, step=0.1,
@@ -3333,10 +3359,14 @@ SCORE_IDS: List[str] = [spec["id"] for spec in _SPEC_LIST]
 
 def registry() -> List[Dict[str, Any]]:
     """Every score, with the form the app draws. No callables."""
-    return [
-        {key: value for key, value in spec.items() if key != "compute"}
-        for spec in _SPEC_LIST
-    ]
+    described = []
+    for spec in _SPEC_LIST:
+        entry = {key: value for key, value in spec.items() if key != "compute"}
+        rights = INSTRUMENT_RIGHTS.get(spec["id"])
+        if rights:
+            entry["rights"] = dict(rights)
+        described.append(entry)
+    return described
 
 
 def score_spec(score_id: str) -> Dict[str, Any]:
@@ -3344,19 +3374,32 @@ def score_spec(score_id: str) -> Dict[str, Any]:
     spec = _SPECS.get(score_id)
     if spec is None:
         raise KeyError(score_id)
-    return {key: value for key, value in spec.items() if key != "compute"}
+    described = {key: value for key, value in spec.items() if key != "compute"}
+    rights = INSTRUMENT_RIGHTS.get(score_id)
+    if rights:
+        described["rights"] = dict(rights)
+    return described
 
 
 def compute(score_id: str, inputs: Dict[str, Any]) -> Dict[str, Any]:
     """Compute one score from its inputs.
 
     Raises ``KeyError`` for an unknown score and ``ValueError`` for an
-    input that is missing, out of range or of the wrong type. The API
-    turns both into a 4xx answer; nothing is silently defaulted.
+    input that is missing, out of range, of the wrong type or of a unit
+    that cannot be right. The API turns both into a 4xx answer; nothing
+    is silently defaulted.
+
+    The unit of an input is checked **before** the rule runs, so a value
+    that was entered in the wrong unit is refused instead of being
+    turned into a wrong number. A value that carries its unit
+    (``"800 umol/L"``, ``"6.7 kPa"``) is converted into the unit the
+    rule expects before it is checked.
     """
     spec = _SPECS.get(score_id)
     if spec is None:
         raise KeyError(score_id)
     if not isinstance(inputs, dict):
         raise ValueError("inputs must be an object")
-    return spec["compute"](inputs)
+    converted = normalise_inputs(score_id, inputs)
+    check_units(score_id, converted)
+    return spec["compute"](converted)

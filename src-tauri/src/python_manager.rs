@@ -5,6 +5,8 @@ use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::{Child, Command as AsyncCommand};
 use anyhow::Result;
 
+use crate::session;
+
 static PYTHON_PROCESS: OnceLock<Arc<Mutex<Option<Child>>>> = OnceLock::new();
 static PYTHON_PORT: u16 = 8765;
 
@@ -79,6 +81,15 @@ impl PythonManager {
             .current_dir(&python_dir)
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
+            // The token of the session, and the file it belongs to. The
+            // sidecar refuses every request that does not carry it, and
+            // it leaves when this shell is gone.
+            .env("STETHOS_SESSION_TOKEN", session::token()?)
+            .env(
+                "STETHOS_SESSION_TOKEN_FILE",
+                session::token_path(app)?.to_string_lossy().to_string(),
+            )
+            .env("STETHOS_WATCH_PARENT", "1")
             .spawn()?;
 
         let stdout = child.stdout.take().unwrap();
@@ -124,7 +135,7 @@ impl PythonManager {
     }
 
     pub async fn health_check() -> Result<serde_json::Value> {
-        let client = reqwest::Client::new();
+        let client = session::client()?;
         let resp = client
             .get(format!("http://127.0.0.1:{}/health", PYTHON_PORT))
             .timeout(std::time::Duration::from_secs(5))
@@ -139,7 +150,7 @@ impl PythonManager {
         input_path: String,
         options: Option<serde_json::Value>,
     ) -> Result<serde_json::Value> {
-        let client = reqwest::Client::new();
+        let client = session::client()?;
         let resp = client
             .post(format!("http://127.0.0.1:{}/inference", PYTHON_PORT))
             .json(&serde_json::json!({
@@ -155,7 +166,7 @@ impl PythonManager {
     }
 
     pub async fn run_fusion_inference(inputs: serde_json::Value) -> Result<serde_json::Value> {
-        let client = reqwest::Client::new();
+        let client = session::client()?;
         let resp = client
             .post(format!("http://127.0.0.1:{}/fusion", PYTHON_PORT))
             .json(&inputs)
@@ -171,7 +182,7 @@ impl PythonManager {
         data: serde_json::Value,
         output_path: String,
     ) -> Result<String> {
-        let client = reqwest::Client::new();
+        let client = session::client()?;
         let resp = client
             .post(format!("http://127.0.0.1:{}/export", PYTHON_PORT))
             .json(&serde_json::json!({
@@ -187,7 +198,7 @@ impl PythonManager {
     }
 
     pub async fn list_models() -> Result<serde_json::Value> {
-        let client = reqwest::Client::new();
+        let client = session::client()?;
         let resp = client
             .get(format!("http://127.0.0.1:{}/models", PYTHON_PORT))
             .timeout(std::time::Duration::from_secs(10))
@@ -198,7 +209,7 @@ impl PythonManager {
     }
 
     pub async fn set_device(device: String) -> Result<serde_json::Value> {
-        let client = reqwest::Client::new();
+        let client = session::client()?;
         let resp = client
             .post(format!("http://127.0.0.1:{}/device", PYTHON_PORT))
             .json(&serde_json::json!({ "device": device }))
@@ -210,7 +221,7 @@ impl PythonManager {
     }
 
     pub async fn download_model(model_name: String) -> Result<String> {
-        let client = reqwest::Client::new();
+        let client = session::client()?;
         let resp = client
             .post(format!("http://127.0.0.1:{}/models/download", PYTHON_PORT))
             .json(&serde_json::json!({ "model": model_name }))

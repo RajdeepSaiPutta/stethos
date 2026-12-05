@@ -42,8 +42,27 @@ from plugins.adherence.plugin import register_adherence_plugin
 from plugins.prognostication.plugin import register_prognostication_plugin
 from plugins.classical_cv.plugin import register_classical_cv_plugin
 from api.database import get_database
+from api.lifecycle import install_parent_death_signal, start_parent_watchdog, watch_requested
+from api.session import SessionGuard, load_token
 from clinical import compute as compute_clinical_score
 from clinical import registry as clinical_score_registry
+from clinical.evidence import (
+    DISTRIBUTIONS,
+    INSTRUMENT_RIGHTS,
+    PANELS,
+    commercial_blocked_panels,
+    panel_evidence,
+)
+
+#: The distribution this build was made for.
+#:
+#: ``research`` is the default and ships every panel. ``commercial`` is
+#: the build a company sells, and it refuses the panels whose training
+#: data carries a non-commercial or a no-redistribution licence, because
+#: the weights of those panels may not be shipped in it.
+DISTRIBUTION = str(os.environ.get("STETHOS_DISTRIBUTION", "research")).strip().lower()
+if DISTRIBUTION not in DISTRIBUTIONS:
+    DISTRIBUTION = "research"
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -83,6 +102,12 @@ ALLOWED_ORIGINS = [
     # the tauri:// one above.
     "http://tauri.localhost",
 ]
+
+# The guard goes in **before** the CORS middleware, so that the CORS
+# middleware is the outer one: it answers the preflight of the browser
+# (which carries no credentials) and adds its headers to the refusal of
+# the guard.
+app.add_middleware(SessionGuard, allowed_origins=ALLOWED_ORIGINS)
 
 app.add_middleware(
     CORSMiddleware,
@@ -305,6 +330,19 @@ spirometry_uq = create_spirometry_uq()
 # until their first request so the GPU is not filled at boot.
 @app.on_event("startup")
 async def load_models():
+    # The session token is read once, here, so that the first request
+    # does not pay for it and so that a missing token file is written
+    # before anything answers.
+    logger.info("sidecar session token ready")
+    load_token()
+
+    # The sidecar leaves when the app that started it is gone.  Only
+    # the launcher that can keep the sidecar as its child asks for it.
+    if watch_requested():
+        install_parent_death_signal()
+        start_parent_watchdog()
+        logger.info("the sidecar will leave when its parent does")
+
     for name in list(registry._plugins):
         plugin = registry.get(name)
         if getattr(plugin, "lazy", False):
@@ -486,6 +524,8 @@ async def health_check():
         "version": app.version,
         "device": DEVICE,
         "device_override": DEVICE_OVERRIDE,
+        "distribution": DISTRIBUTION,
+        "commercial_blocked_panels": commercial_blocked_panels(DISTRIBUTION),
         "execution_providers": providers,
         "cuda_available": (
             "CUDAExecutionProvider" in providers and cuda_device_available()
@@ -670,6 +710,7 @@ def _next_or_none(iterator):
 # List available models
 @app.get("/models")
 async def list_models():
+    blocked = commercial_blocked_panels(DISTRIBUTION)
     return {
         "plugins": [
             {
@@ -680,12 +721,61 @@ async def list_models():
                 "input_types": p.input_types,
                 "output_types": p.output_types,
                 "gpu_memory_mb": p.gpu_memory_mb,
-                "loaded": registry.is_loaded(p.name)
+                "loaded": registry.is_loaded(p.name),
+                "evidence": panel_evidence(p.name).as_dict(),
+                "allowed_in_distribution": p.name not in blocked,
             }
             for p in registry.list_plugins()
         ],
         "onnx_models": MODEL_MANAGER.status(),
+        "distribution": DISTRIBUTION,
     }
+
+
+@app.get("/evidence")
+async def list_evidence():
+    """What every feature of the app is, and what may be done with it.
+
+    The front end reads this to keep the deterministic rules, the
+    validated models, the experimental models and the untrained head
+    apart on screen, and to print the licence of the training data next
+    to the panel that carries it.
+    """
+    blocked = commercial_blocked_panels(DISTRIBUTION)
+    return {
+        "distribution": DISTRIBUTION,
+        "distribution_meaning": DISTRIBUTIONS[DISTRIBUTION]["meaning"],
+        "blocked_panels": blocked,
+        "panels": {
+            name: evidence.as_dict() for name, evidence in PANELS.items()
+        },
+        "instruments": {
+            "level": "published_rule",
+            "rights": INSTRUMENT_RIGHTS,
+        },
+    }
+
+
+def _assert_panel_allowed(modality: str) -> None:
+    """Refuse a panel whose licence does not allow this distribution.
+
+    The block is on the panel, because the licence of the training data
+    travels with the weights and not with the code.
+    """
+    blocked = commercial_blocked_panels(DISTRIBUTION)
+    if modality not in blocked:
+        return
+    evidence = panel_evidence(modality)
+    raise HTTPException(
+        status_code=403,
+        detail=(
+            f"The {modality} panel may not run in a {DISTRIBUTION} distribution. "
+            f"The training data of that panel carries the licence "
+            f"'{evidence.licence}', which does not allow redistribution, so its "
+            f"weights may not be shipped in this build. Read the evidence of "
+            f"the panel at /evidence, or run a research distribution."
+        ),
+    )
 
 # Single modality inference
 def _with_demographics(options: Dict[str, Any], patient_id: Optional[str]) -> Dict[str, Any]:
@@ -727,6 +817,7 @@ async def run_inference(request: InferenceRequest):
     plugin = registry.get(request.modality)
     if not plugin:
         raise HTTPException(status_code=404, detail=f"Modality '{request.modality}' not found")
+    _assert_panel_allowed(request.modality)
 
     if not registry.is_loaded(request.modality):
         success = registry.load(request.modality, DEVICE)
@@ -756,6 +847,7 @@ async def run_inference_upload(
     plugin = registry.get(modality)
     if not plugin:
         raise HTTPException(status_code=404, detail=f"Modality '{modality}' not found")
+    _assert_panel_allowed(modality)
 
     if not registry.is_loaded(modality):
         success = registry.load(modality, DEVICE)
@@ -787,6 +879,7 @@ async def run_fusion(request: FusionRequest):
     fusion_plugin = registry.get("fusion")
     if not fusion_plugin:
         raise HTTPException(status_code=404, detail="Fusion plugin not found")
+    _assert_panel_allowed("fusion")
 
     if not registry.is_loaded("fusion"):
         success = registry.load("fusion", DEVICE)

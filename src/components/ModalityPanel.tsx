@@ -34,6 +34,7 @@ import {
   changeSummary,
   type ChangeBlock,
 } from '../lib/spirometry/change'
+import { evidenceLabel, type PanelEvidence } from '../lib/evidence'
 
 interface ModalityPanelProps {
   modality: string
@@ -43,6 +44,8 @@ interface ModalityPanelProps {
   description: string
   result?: any
   patientContext?: { age?: number; sex?: string; height_cm?: number; weight_kg?: number; bmi?: number }
+  /** What is known about this panel: the rule, the validation or nothing. */
+  evidence?: PanelEvidence
   onRun: (modality: string, filePath?: string, options?: Record<string, any>) => void
   /**
    * Runs a modality on data that the front end already has - the live
@@ -53,7 +56,7 @@ interface ModalityPanelProps {
   isProcessing: boolean
 }
 
-export function ModalityPanel({ modality, icon: Icon, title, description, result, patientContext, onRun, onRunData, isProcessing }: ModalityPanelProps) {
+export function ModalityPanel({ modality, icon: Icon, title, description, result, patientContext, evidence, onRun, onRunData, isProcessing }: ModalityPanelProps) {
   const [dragActive, setDragActive] = useState(false)
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
   const [show3D, setShow3D] = useState(true)
@@ -616,8 +619,21 @@ export function ModalityPanel({ modality, icon: Icon, title, description, result
   return (
     <div className="flex-1 flex flex-col max-w-3xl">
       <div className="mb-4">
-        <h2 className="text-[13px] font-medium text-white">{title}</h2>
+        <div className="flex items-center gap-2 flex-wrap">
+          <h2 className="text-[13px] font-medium text-white">{title}</h2>
+          {evidence && (
+            <span
+              className={`evidence-badge evidence-${evidence.level}`}
+              title={evidence.limitations.join(' ')}
+            >
+              {evidenceLabel(evidence.level)}
+            </span>
+          )}
+        </div>
         <p className="text-[11.5px] text-[var(--text-faint)] mt-0.5">{description}</p>
+        {evidence && evidence.validation && (
+          <p className="text-[11px] text-[var(--text-faint)] mt-1">{evidence.validation}</p>
+        )}
       </div>
 
       {/* Drop zone / result */}

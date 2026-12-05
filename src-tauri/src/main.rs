@@ -2,6 +2,7 @@
 
 use tauri::{command, AppHandle};
 
+mod session;
 mod sidecar_manager;
 use sidecar_manager::SidecarManager;
 
@@ -28,7 +29,7 @@ async fn python_health_check() -> Result<serde_json::Value, String> {
 }
 
 async fn health_impl() -> Result<serde_json::Value, String> {
-    let client = reqwest::Client::new();
+    let client = session::client().map_err(|e| e.to_string())?;
     let resp = client
         .get("http://127.0.0.1:8765/health")
         .timeout(std::time::Duration::from_secs(10))
@@ -46,7 +47,7 @@ async fn run_inference(
     options: Option<serde_json::Value>,
 ) -> Result<serde_json::Value, String> {
     // Wait for sidecar to be healthy before making the request
-    let client = reqwest::Client::new();
+    let client = session::client().map_err(|e| e.to_string())?;
     for _ in 0..30 {
         if let Ok(resp) = client.get("http://127.0.0.1:8765/health").send().await {
             if resp.status().is_success() {
@@ -81,7 +82,7 @@ async fn run_inference_data(
     // instead of being read from a file.  The live spirometry session
     // uses this: the measurement is already in the front end and does
     // not have to be written to disk before it can be interpreted.
-    let client = reqwest::Client::new();
+    let client = session::client().map_err(|e| e.to_string())?;
     for _ in 0..30 {
         if let Ok(resp) = client.get("http://127.0.0.1:8765/health").send().await {
             if resp.status().is_success() {
@@ -114,7 +115,7 @@ async fn run_inference_data(
 /// The serial ports of this machine, plus the synthetic test signal.
 #[command]
 async fn spirometry_ports() -> Result<serde_json::Value, String> {
-    let client = reqwest::Client::new();
+    let client = session::client().map_err(|e| e.to_string())?;
     let resp = client
         .get("http://127.0.0.1:8765/spirometry/ports")
         .timeout(std::time::Duration::from_secs(10))
@@ -137,7 +138,7 @@ async fn spirometry_probe(
     settings: serde_json::Value,
     seconds: Option<f64>,
 ) -> Result<serde_json::Value, String> {
-    let client = reqwest::Client::new();
+    let client = session::client().map_err(|e| e.to_string())?;
     let mut payload = settings;
     if let Some(seconds) = seconds {
         if let Some(object) = payload.as_object_mut() {
@@ -161,7 +162,7 @@ async fn spirometry_probe(
 /// Start reading a spirometer.
 #[command]
 async fn spirometry_start(settings: serde_json::Value) -> Result<serde_json::Value, String> {
-    let client = reqwest::Client::new();
+    let client = session::client().map_err(|e| e.to_string())?;
     let resp = client
         .post("http://127.0.0.1:8765/spirometry/start")
         .json(&settings)
@@ -181,7 +182,7 @@ async fn spirometry_start(settings: serde_json::Value) -> Result<serde_json::Val
 /// its own.
 #[command]
 async fn spirometry_stream(app: AppHandle) -> Result<(), String> {
-    let client = reqwest::Client::new();
+    let client = session::client().map_err(|e| e.to_string())?;
     let mut response = client
         .get("http://127.0.0.1:8765/spirometry/stream")
         .send()
@@ -236,7 +237,7 @@ async fn spirometry_stream(app: AppHandle) -> Result<(), String> {
 /// Stop reading the spirometer.
 #[command]
 async fn spirometry_stop() -> Result<serde_json::Value, String> {
-    let client = reqwest::Client::new();
+    let client = session::client().map_err(|e| e.to_string())?;
     let resp = client
         .post("http://127.0.0.1:8765/spirometry/stop")
         .timeout(std::time::Duration::from_secs(10))
@@ -252,7 +253,7 @@ async fn run_fusion_inference(
     inputs: serde_json::Value,
 ) -> Result<serde_json::Value, String> {
     // Wait for sidecar to be healthy before making the request
-    let client = reqwest::Client::new();
+    let client = session::client().map_err(|e| e.to_string())?;
     for _ in 0..30 {
         if let Ok(resp) = client.get("http://127.0.0.1:8765/health").send().await {
             if resp.status().is_success() {
@@ -279,7 +280,7 @@ async fn export_report(
     data: serde_json::Value,
     output_path: String,
 ) -> Result<String, String> {
-    let client = reqwest::Client::new();
+    let client = session::client().map_err(|e| e.to_string())?;
     let resp = client
         .post("http://127.0.0.1:8765/export")
         .json(&serde_json::json!({
@@ -297,7 +298,7 @@ async fn export_report(
 
 #[command]
 async fn list_models() -> Result<serde_json::Value, String> {
-    let client = reqwest::Client::new();
+    let client = session::client().map_err(|e| e.to_string())?;
     let resp = client
         .get("http://127.0.0.1:8765/models")
         .timeout(std::time::Duration::from_secs(10))
@@ -310,7 +311,7 @@ async fn list_models() -> Result<serde_json::Value, String> {
 
 #[command]
 async fn set_device(device: String) -> Result<serde_json::Value, String> {
-    let client = reqwest::Client::new();
+    let client = session::client().map_err(|e| e.to_string())?;
     let resp = client
         .post("http://127.0.0.1:8765/device")
         .json(&serde_json::json!({ "device": device }))
@@ -324,7 +325,7 @@ async fn set_device(device: String) -> Result<serde_json::Value, String> {
 
 #[command]
 async fn download_model(model_name: String) -> Result<String, String> {
-    let client = reqwest::Client::new();
+    let client = session::client().map_err(|e| e.to_string())?;
     let resp = client
         .post("http://127.0.0.1:8765/models/download")
         .json(&serde_json::json!({ "model": model_name }))
@@ -354,7 +355,7 @@ async fn sidecar_request(
     let method = reqwest::Method::from_bytes(method.as_bytes())
         .map_err(|_| format!("{method} is not a method"))?;
     let url = format!("http://127.0.0.1:8765{path}");
-    let client = reqwest::Client::new();
+    let client = session::client().map_err(|e| e.to_string())?;
     let mut request = client
         .request(method, &url)
         .timeout(std::time::Duration::from_secs(60));
@@ -423,6 +424,14 @@ fn main() {
         ])
         .setup(|app| {
             let handle = app.handle().clone();
+
+            // The session token comes before the sidecar: the sidecar
+            // is started with it and every request carries it.
+            if let Err(error) = session::init(&handle) {
+                tracing::error!("the session token is not ready: {}", error);
+                return Err(error.into());
+            }
+
             tauri::async_runtime::spawn(async move {
                 tracing::info!("Setup hook: starting sidecar...");
                 if let Err(e) = SidecarManager::start(&handle).await {
@@ -440,6 +449,17 @@ fn main() {
                 });
             }
         })
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building the tauri application")
+        .run(|_app, event| {
+            // The window may be closed by the window manager, the shell
+            // may be killed, and the last exit is the one that leaves a
+            // sidecar behind.  The sidecar watches for its parent as
+            // well, but it should not wait to be told.
+            if let tauri::RunEvent::Exit = event {
+                tauri::async_runtime::block_on(async {
+                    let _ = SidecarManager::stop().await;
+                });
+            }
+        });
 }

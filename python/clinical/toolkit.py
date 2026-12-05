@@ -95,7 +95,7 @@ def _round(value: float, digits: int = 2) -> float:
 def acid_base_solver(inputs: Dict[str, Any]) -> Dict[str, Any]:
     """Winter's formula, the anion gap, the delta ratio and the A-a gradient."""
     ph = _num(inputs, "ph", minimum=6.5, maximum=8.0)
-    paco2 = _num(inputs, "paco2_mmhg", minimum=5, maximum=150)
+    paco2 = _num(inputs, "paco2_mmhg", minimum=10, maximum=150)
     hco3 = _num(inputs, "hco3_mmol_l", minimum=1, maximum=60)
     sodium = _num(inputs, "sodium_mmol_l", minimum=90, maximum=200)
     chloride = _num(inputs, "chloride_mmol_l", minimum=60, maximum=160)

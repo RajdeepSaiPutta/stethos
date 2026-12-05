@@ -5,6 +5,8 @@ use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::{Child, Command as AsyncCommand};
 use anyhow::Result;
 
+use crate::session;
+
 static SIDECAR_PROCESS: OnceLock<Arc<Mutex<Option<Child>>>> = OnceLock::new();
 static SIDECAR_PORT: u16 = 8765;
 
@@ -104,6 +106,15 @@ impl SidecarManager {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .env("PYTHON_PORT", SIDECAR_PORT.to_string())
+            // The token of the session, and the file it belongs to. The
+            // sidecar refuses every request that does not carry it, and
+            // it leaves when this shell is gone.
+            .env("STETHOS_SESSION_TOKEN", session::token()?)
+            .env(
+                "STETHOS_SESSION_TOKEN_FILE",
+                session::token_path(app)?.to_string_lossy().to_string(),
+            )
+            .env("STETHOS_WATCH_PARENT", "1")
             .spawn()?;
 
         let stdout = child.stdout.take().unwrap();
@@ -133,10 +144,8 @@ impl SidecarManager {
         // one-file build unpacks PyTorch first, so allow 120s.
         for _ in 0..240 {
             tokio::time::sleep(tokio::time::Duration::from_millis(500)).await;
-            if let Ok(resp) = reqwest::get(format!("http://127.0.0.1:{}/health", SIDECAR_PORT)).await {
-                if resp.status().is_success() {
-                    return Ok(format!("Sidecar started on port {}", SIDECAR_PORT));
-                }
+            if Self::healthy_wait(1).await {
+                return Ok(format!("Sidecar started on port {}", SIDECAR_PORT));
             }
         }
         Err(anyhow::anyhow!("Sidecar failed to start within 120 seconds"))
@@ -144,8 +153,16 @@ impl SidecarManager {
 
     /// True if a sidecar answers /health on the port within `tries` * 100ms.
     async fn healthy_wait(tries: u32) -> bool {
+        let Ok(client) = session::client() else {
+            return false;
+        };
         for _ in 0..tries {
-            if let Ok(resp) = reqwest::get(format!("http://127.0.0.1:{}/health", SIDECAR_PORT)).await {
+            if let Ok(resp) = client
+                .get(format!("http://127.0.0.1:{}/health", SIDECAR_PORT))
+                .timeout(std::time::Duration::from_secs(2))
+                .send()
+                .await
+            {
                 if resp.status().is_success() {
                     return true;
                 }

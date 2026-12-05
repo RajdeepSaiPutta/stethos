@@ -98,7 +98,41 @@ class BreathPlugin(ModalityPlugin):
         samples, rate = load_audio(path)
         return resample(samples, rate, SAMPLE_RATE)
 
+    def _check_domain(self, input_data: InferenceInput) -> None:
+        """Refuse an adult record: the corpus of the model is paediatric.
+
+        The classifier was trained on SPRSound, a corpus of paediatric
+        respiratory recordings. The chest wall of a child and the chest
+        wall of an adult do not resonate alike, the respiratory rate of
+        a child is not the respiratory rate of an adult, and the
+        repository holds no adult recording that could show whether the
+        model survives the difference. Running an adult recording
+        through it would produce a number that looks like a finding and
+        is not one.
+
+        A record without an age is not refused: the app does not know
+        the age, and the panel then says so in its note.
+        """
+        demographics = input_data.options.get("patient_demographics") or {}
+        age = demographics.get("age")
+        if age is None:
+            return
+        try:
+            years = float(age)
+        except (TypeError, ValueError):
+            return
+        if years >= 18:
+            raise ValueError(
+                "The breath classifier was trained on SPRSound, a corpus of "
+                "paediatric respiratory recordings, and the repository holds no "
+                f"adult recording that shows whether it generalises. This record "
+                f"belongs to a {years:g}-year-old, so the panel refuses to run. "
+                "Use the reference values of the spirometry and the clinical "
+                "rules instead, or run the model on a paediatric record."
+            )
+
     def preprocess(self, input_data: InferenceInput) -> Any:
+        self._check_domain(input_data)
         source = input_data.data if input_data.data is not None else input_data.data_path
         if isinstance(source, (list, tuple)):
             # The live capture of the microphone sends the samples with
@@ -145,6 +179,19 @@ class BreathPlugin(ModalityPlugin):
         # Clinical interpretation
         interpretation = self._interpret(class_probs)
 
+        # The age of the patient decides whether the corpus of the model
+        # is the corpus of the patient. The record does not always hold
+        # it, and then the domain was not checked.
+        demographics = options.get("patient_demographics") or {}
+        age = demographics.get("age")
+        age_note = ""
+        if age is None:
+            age_note = (
+                " The age of the patient is not in the record, so the panel could "
+                "not check that the patient belongs to the paediatric population the "
+                "corpus was drawn from."
+            )
+
         return InferenceOutput(
             modality=self.metadata.name,
             success=True,
@@ -166,6 +213,7 @@ class BreathPlugin(ModalityPlugin):
                     "patient. Its performance on adults is unknown, and its "
                     "finding is not clinically validated: it says which class the "
                     "network chose, not what is wrong with the patient."
+                    + age_note
                 ),
             },
             metadata={
