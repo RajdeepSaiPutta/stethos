@@ -8,9 +8,14 @@ different score.
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 import pytest
 
 from clinical import SCORE_IDS, compute, registry, score_spec
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
 def sample_inputs(spec):
@@ -32,7 +37,7 @@ def sample_inputs(spec):
 
 def test_registry_is_complete_and_unique():
     scores = registry()
-    assert len(scores) == len(SCORE_IDS) == 45
+    assert len(scores) == len(SCORE_IDS)
     ids = [score["id"] for score in scores]
     assert len(set(ids)) == len(ids)
     for score in scores:
@@ -46,6 +51,27 @@ def test_registry_is_complete_and_unique():
             assert field["label"]
             if field["type"] == "choice":
                 assert field["options"]
+
+
+def test_every_instrument_has_a_placeholder_and_an_expected_result():
+    """The count of the instruments cannot drift away from the test data."""
+    folder = REPO_ROOT / "test-data" / "clinical-scores"
+    index = json.loads((folder / "index.json").read_text(encoding="utf-8"))
+    expected = json.loads(
+        (folder / "expected-results.json").read_text(encoding="utf-8")
+    )["results"]
+
+    assert index["count"] == len(SCORE_IDS)
+    assert {item["score_id"] for item in index["instruments"]} == set(SCORE_IDS)
+    assert set(expected) == set(SCORE_IDS)
+
+    for score_id in SCORE_IDS:
+        placeholder = folder / f"{score_id}.json"
+        assert placeholder.exists(), score_id
+        data = json.loads(placeholder.read_text(encoding="utf-8"))
+        assert data["synthetic"] is True, score_id
+        assert data["citation"], score_id
+        assert data["inputs"], score_id
 
 
 def test_every_score_runs_on_a_valid_form():
@@ -733,8 +759,9 @@ def test_rox_index_accepts_a_fio2_fraction():
 
 
 def test_ards_berlin_severity_and_definition():
-    def ards(pao2, peep=5, bilateral=True, alternative=False):
+    def ards(pao2, peep=5, bilateral=True, alternative=False, within_week=True):
         return compute("ards_berlin", {
+            "within_one_week": within_week,
             "pao2_mmhg": pao2, "fio2": 100, "peep_cmh2o": peep,
             "bilateral_infiltrates": bilateral,
             "alternative_explanation": alternative,
@@ -749,6 +776,18 @@ def test_ards_berlin_severity_and_definition():
     assert ards(150, peep=4)["band"] == "does not meet the Berlin definition"
     assert ards(150, bilateral=False)["band"] == "does not meet the Berlin definition"
     assert ards(150, alternative=True)["band"] == "does not meet the Berlin definition"
+    assert ards(150, within_week=False)["band"] == "does not meet the Berlin definition"
+
+
+def test_ards_berlin_needs_the_paO2_too_high_to_be_ards():
+    result = compute("ards_berlin", {
+        "within_one_week": True,
+        "pao2_mmhg": 400, "fio2": 100, "peep_cmh2o": 5,
+        "bilateral_infiltrates": True,
+        "alternative_explanation": False,
+    })
+    assert result["band"] == "does not meet the Berlin definition"
+    assert result["meets_definition"] is False
 
 
 # -- COPD, interstitial disease and bronchiectasis ---------------------------

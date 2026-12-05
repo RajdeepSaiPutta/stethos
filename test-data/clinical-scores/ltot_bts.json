@@ -1,0 +1,17 @@
+{
+  "score_id": "ltot_bts",
+  "name": "Home oxygen criteria (BTS)",
+  "category": "Critical care",
+  "summary": "Whether the British Thoracic Society criteria for an assessment for home oxygen are met.",
+  "citation": "Hardinge M, Annandale J, Bourne S, et al. British Thoracic Society Guidelines for Home Oxygen Use in Adults. Thorax. 2015;70(Suppl 1):i1-i43. NICE. Chronic Obstructive Pulmonary Disease in Over 16s: Diagnosis and Management. NICE guideline NG115. 2018, updated 2019.",
+  "synthetic": true,
+  "note": "Synthetic placeholder values for a demo or a test. They are not the measurements of a patient and they are not a clinical finding.",
+  "inputs": {
+    "pao2_kpa": 7.1,
+    "haematocrit_percent": 56,
+    "peripheral_oedema": false,
+    "polycythaemia": true,
+    "pulmonary_hypertension": false,
+    "stable_copd": true
+  }
+}

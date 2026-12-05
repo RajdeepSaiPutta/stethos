@@ -1,0 +1,14 @@
+{
+  "score_id": "ardsnet_low_vt",
+  "name": "ARDSNet low tidal volume",
+  "category": "Critical care",
+  "summary": "The tidal volume of the ARDSNet protocol and whether the plateau pressure allows it.",
+  "citation": "Acute Respiratory Distress Syndrome Network. Ventilation with Lower Tidal Volumes as Compared with Traditional Tidal Volumes for Acute Lung Injury and the Acute Respiratory Distress Syndrome. N Engl J Med. 2000;342(18):1301-1308.",
+  "synthetic": true,
+  "note": "Synthetic placeholder values for a demo or a test. They are not the measurements of a patient and they are not a clinical finding.",
+  "inputs": {
+    "pbw_kg": 70.6,
+    "plateau_pressure_cm_h2o": 28,
+    "severe_dyspnoea": false
+  }
+}

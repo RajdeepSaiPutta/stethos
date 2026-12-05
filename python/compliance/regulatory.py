@@ -83,7 +83,20 @@ __all__ = [
     "non_device_features",
     "device_features",
     "summary",
+    "calculator_count",
 ]
+
+
+def calculator_count() -> int:
+    """How many published calculators the app ships.
+
+    The number is read from the registry of the instruments instead of
+    being written down, so that a new rule cannot leave the regulatory
+    documents and the release checklist behind.
+    """
+    from clinical.scores import SCORE_IDS
+
+    return len(SCORE_IDS)
 
 
 @dataclass(frozen=True)
@@ -144,7 +157,7 @@ _CDSS_STATUS = (
 FEATURES: Dict[str, RegulatoryRecord] = {
     "clinical_instruments": RegulatoryRecord(
         id="clinical_instruments",
-        feature="The 45 published clinical calculators",
+        feature=f"The {calculator_count()} published clinical calculators",
         kind="calculator",
         classification="non_device_cdss",
         basis=(

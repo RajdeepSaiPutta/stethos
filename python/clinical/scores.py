@@ -113,8 +113,20 @@ def _number(
     )
 
 
-def _bool(input_id: str, label: str, *, help_text: str = "") -> Dict[str, Any]:
-    return _input(input_id, label, "bool", help_text=help_text)
+def _bool(
+    input_id: str,
+    label: str,
+    *,
+    help_text: str = "",
+    optional: bool = False,
+) -> Dict[str, Any]:
+    return _input(
+        input_id,
+        label,
+        "bool",
+        help_text=help_text,
+        optional=optional,
+    )
 
 
 def _choice(
@@ -198,6 +210,20 @@ def _flag(inputs: Dict[str, Any], input_id: str, *, required: bool = True) -> bo
         if lowered in ("false", "no", "n", "0", "absent"):
             return False
     raise ValueError(f"{input_id} must be true or false")
+
+
+def _optional_flag(inputs: Dict[str, Any], input_id: str) -> Optional[bool]:
+    """A flag that may be absent.
+
+    ``_flag`` with ``required=False`` answers ``False`` for a value that
+    was never given, and a question that was never asked is not a
+    question whose answer is "no".  This helper keeps the three apart,
+    so that an instrument can report an unmeasured item as absent.
+    """
+    value = inputs.get(input_id)
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return None
+    return _flag(inputs, input_id)
 
 
 def _choice_value(
@@ -1738,45 +1764,22 @@ def _rox_index(inputs: Dict[str, Any]) -> Dict[str, Any]:
     fio2_fraction = fio2 / 100.0 if fio2 > 1 else fio2
     if fio2_fraction < 0.21:
         raise ValueError("fio2 must be at least 0.21 or 21 %")
-    rox = (spo2 / fio2_fraction) / respiratory_rate
-    if rox >= 4.88:
-        band = "low risk of failure"
-        detail = (
-            "At or above 4.88, the value associated with success of high-flow nasal "
-            "cannula therapy in the derivation cohort."
-        )
-    elif rox < 3.85:
-        band = "high risk of failure"
-        detail = (
-            "Below 3.85, the value associated with failure of high-flow nasal cannula "
-            "therapy in the derivation cohort."
-        )
-    else:
-        band = "indeterminate"
-        detail = (
-            "Between 3.85 and 4.88, the zone in which the index did not separate "
-            "success from failure clearly."
-        )
+    result = rox_index(spo2, fio2_fraction, respiratory_rate)
     components = [
         {"label": "SpO₂", "points": None, "detail": f"{_fmt(spo2)} %"},
         {"label": "FiO₂", "points": None, "detail": f"{fio2_fraction * 100:.0f} %"},
         {"label": "Respiratory rate", "points": None, "detail": f"{_fmt(respiratory_rate)} /min"},
-        {"label": "ROX index", "points": None, "detail": f"{rox:.2f}"},
+        {"label": "ROX index", "points": None, "detail": f"{result['index']:.2f}"},
     ]
     return _result(
         "rox_index",
-        score=round(rox, 2),
-        band=band,
-        detail=detail,
+        score=result["index"],
+        band=result["band"],
+        detail=result["detail"],
         components=components,
         inputs={**inputs, "fio2": fio2_fraction},
-        notes=[
-            "The index is read after 2, 6 and 12 hours of high-flow nasal cannula "
-            "therapy; a single value is not a decision.",
-            "The cut-offs come from a derivation cohort and have not been validated in "
-            "every cause of acute hypoxaemic respiratory failure.",
-        ],
-        extra={"score_display": f"{rox:.2f}", "score_unit": "index"},
+        notes=result["notes"],
+        extra={"score_display": f"{result['index']:.2f}", "score_unit": "index"},
     )
 
 
@@ -1786,58 +1789,48 @@ def _ards_berlin(inputs: Dict[str, Any]) -> Dict[str, Any]:
     peep = _num(inputs, "peep_cmh2o", minimum=0, maximum=40)
     bilateral = _flag(inputs, "bilateral_infiltrates")
     alternative = _flag(inputs, "alternative_explanation")
+    within_one_week = _flag(inputs, "within_one_week")
     fio2_fraction = fio2 / 100.0 if fio2 > 1 else fio2
     if fio2_fraction < 0.21:
         raise ValueError("fio2 must be at least 0.21 or 21 %")
     pf_ratio = pao2 / fio2_fraction
 
+    result = berlin_ards(
+        within_one_week=within_one_week,
+        not_cardiac_failure_or_fluid_overload=not alternative,
+        bilateral_opacities=bilateral,
+        pao2_fio2_mmhg=pf_ratio,
+        peep_cm_h2o=peep,
+    )
+
     components = [
         {"label": "PaO₂", "points": None, "detail": f"{_fmt(pao2)} mmHg"},
         {"label": "FiO₂", "points": None, "detail": f"{fio2_fraction * 100:.0f} %"},
         {"label": "PEEP", "points": None, "detail": f"{_fmt(peep)} cmH₂O"},
-        {"label": "Bilateral infiltrates", "points": None, "detail": "yes" if bilateral else "no"},
-        {"label": "Alternative explanation", "points": None, "detail": "yes" if alternative else "no"},
         {"label": "PaO₂/FiO₂", "points": None, "detail": f"{pf_ratio:.0f} mmHg"},
     ]
-
-    reasons = []
-    if not bilateral:
-        reasons.append("the opacities are not bilateral")
-    if alternative:
-        reasons.append("the respiratory failure is fully explained by another cause")
-    if peep < 5:
-        reasons.append("PEEP is below 5 cmH₂O")
-    if pf_ratio > 300:
-        reasons.append("the PaO₂/FiO₂ ratio is above 300 mmHg")
-    if reasons:
-        band = "does not meet the Berlin definition"
-        detail = "It does not meet the definition because " + "; ".join(reasons) + "."
-    elif pf_ratio > 200:
-        band = "mild"
-        detail = "Mild ARDS: PaO₂/FiO₂ above 200 and at most 300 mmHg with PEEP at least 5 cmH₂O."
-    elif pf_ratio > 100:
-        band = "moderate"
-        detail = "Moderate ARDS: PaO₂/FiO₂ above 100 and at most 200 mmHg with PEEP at least 5 cmH₂O."
-    else:
-        band = "severe"
-        detail = "Severe ARDS: PaO₂/FiO₂ at most 100 mmHg with PEEP at least 5 cmH₂O."
+    components.extend(
+        {
+            "label": item["label"],
+            "points": 1 if item["met"] else 0,
+        }
+        for item in result["criteria"]
+    )
 
     return _result(
         "ards_berlin",
         score=round(pf_ratio, 0),
-        band=band,
-        detail=detail,
+        band=result["band"],
+        detail=result["detail"],
         components=components,
         inputs={**inputs, "fio2": fio2_fraction},
-        notes=[
-            "The Berlin definition also requires onset within one week of a known "
-            "insult or new or worsening respiratory symptoms, and opacities that are "
-            "not fully explained by cardiac failure or fluid overload. The two "
-            "findings above record the clinician's assessment of the last point.",
-            "The severity bands are the ones of the Berlin definition; they are not a "
-            "treatment algorithm.",
-        ],
-        extra={"score_display": f"{pf_ratio:.0f} mmHg", "score_unit": "mmHg"},
+        notes=result["notes"],
+        extra={
+            "score_display": f"{pf_ratio:.0f} mmHg",
+            "score_unit": "mmHg",
+            "severity": result["severity"],
+            "meets_definition": result["meets_definition"],
+        },
     )
 
 
@@ -2265,8 +2258,374 @@ def _tnm_lung(inputs: Dict[str, Any]) -> Dict[str, Any]:
 
 
 # ---------------------------------------------------------------------------
+# The rules of the intensive care, of the imaging follow-up and of the
+# asthma biologics
+#
+# The arithmetic lives in ``clinical.critical_care`` and in
+# ``clinical.guidelines``, where the source and the limits of each rule
+# are written down next to it.  What follows is the adapter that turns
+# the result of a rule into the shape the app draws.
+# ---------------------------------------------------------------------------
+
+
+def _pbw_ardsnet(inputs: Dict[str, Any]) -> Dict[str, Any]:
+    height = _num(inputs, "height_cm", minimum=100, maximum=220)
+    sex = _choice_value(inputs, "sex", {"male", "female"})
+    pbw = predicted_body_weight(height, sex)
+    return _result(
+        "pbw_ardsnet",
+        score=round(pbw, 1),
+        band="predicted body weight",
+        detail=(
+            f"The predicted body weight is {pbw:.1f} kg. It is the weight that "
+            f"the normal lung volume of a person of that height and sex is "
+            f"expected to have, and it is what the tidal volume of the "
+            f"ARDSNet trial was set from. It is not the weight of the patient."
+        ),
+        components=[
+            {
+                "label": "Predicted body weight",
+                "value": f"{pbw:.1f} kg",
+                "points": None,
+            },
+            {
+                "label": "Height",
+                "value": f"{height:g} cm",
+                "points": None,
+            },
+            {"label": "Sex", "value": sex, "points": None},
+        ],
+        inputs=inputs,
+        notes=[
+            "Men: 50 + 0.91 x (height in cm - 152.4). Women: 45.5 + 0.91 x "
+            "(height in cm - 152.4).",
+            "The formula is the one published in the protocol of the ARDSNet "
+            "trial. It is the Devine formula, and the 1974 paper that first "
+            "published it in inches was a case study on gentamicin dosing.",
+        ],
+    )
+
+
+def _ardsnet_low_vt(inputs: Dict[str, Any]) -> Dict[str, Any]:
+    pbw = _num(inputs, "pbw_kg", minimum=30, maximum=120)
+    plateau = _num(inputs, "plateau_pressure_cm_h2o", minimum=5, maximum=60)
+    dyspnoea = _flag(inputs, "severe_dyspnoea", required=False)
+    result = ardsnet_tidal_volume(pbw, plateau, dyspnoea=dyspnoea)
+    return _result(
+        "ardsnet_low_vt",
+        score=result["target_ml"],
+        band=result["verdict"],
+        detail=result["detail"],
+        components=[
+            {
+                "label": "Target tidal volume (6 mL/kg PBW)",
+                "value": f"{result['target_ml']:g} mL",
+                "points": None,
+            },
+            {
+                "label": "Range of the protocol",
+                "value": f"{result['minimum_ml']:g} to {result['maximum_ml']:g} mL",
+                "points": None,
+            },
+            {
+                "label": "Plateau pressure limit",
+                "value": "30 cm H2O",
+                "points": None,
+            },
+        ],
+        inputs=inputs,
+        notes=[
+            "The protocol starts at 8 mL/kg of predicted body weight and "
+            "reduces by 1 mL/kg at intervals of no longer than two hours to "
+            "6 mL/kg, with a plateau pressure of 30 cm H2O or less. A tidal "
+            "volume below 4 mL/kg is not used.",
+            "The trial report does not contain a single sentence that says "
+            "\"6 mL/kg, range 4 to 8\". The summary is a summary.",
+        ],
+        extra={
+            "target_ml": result["target_ml"],
+            "minimum_ml": result["minimum_ml"],
+            "maximum_ml": result["maximum_ml"],
+            "dyspnoea_maximum_ml": result["dyspnoea_maximum_ml"],
+        },
+    )
+
+
+def _driving_pressure(inputs: Dict[str, Any]) -> Dict[str, Any]:
+    tidal_volume = _num(inputs, "tidal_volume_ml", minimum=50, maximum=1500)
+    plateau = _num(inputs, "plateau_pressure_cm_h2o", minimum=5, maximum=60)
+    peep = _num(inputs, "peep_cm_h2o", minimum=0, maximum=30)
+    result = driving_pressure(tidal_volume, plateau, peep)
+    return _result(
+        "driving_pressure",
+        score=result["driving_pressure_cm_h2o"],
+        band="driving pressure",
+        detail=(
+            f"The driving pressure is {result['driving_pressure_cm_h2o']:g} "
+            f"cm H2O and the compliance of the respiratory system is "
+            f"{result['compliance_ml_cm_h2o']:g} mL per cm H2O. The driving "
+            f"pressure is a derived value: the tidal volume divided by the "
+            f"compliance."
+        ),
+        components=[
+            {
+                "label": "Driving pressure",
+                "value": f"{result['driving_pressure_cm_h2o']:g} cm H2O",
+                "points": None,
+            },
+            {
+                "label": "Compliance of the respiratory system",
+                "value": f"{result['compliance_ml_cm_h2o']:g} mL/cm H2O",
+                "points": None,
+            },
+            {
+                "label": "Plateau pressure minus PEEP",
+                "value": f"{result['plateau_minus_peep_cm_h2o']:g} cm H2O",
+                "points": None,
+            },
+        ],
+        inputs=inputs,
+        notes=result["notes"],
+    )
+
+
+def _static_compliance(inputs: Dict[str, Any]) -> Dict[str, Any]:
+    tidal_volume = _num(inputs, "tidal_volume_ml", minimum=50, maximum=1500)
+    plateau = _num(inputs, "plateau_pressure_cm_h2o", minimum=5, maximum=60)
+    peep = _num(inputs, "peep_cm_h2o", minimum=0, maximum=30)
+    total = _flag(inputs, "total_peep_measured", required=False)
+    result = static_compliance(
+        tidal_volume, plateau, peep, total_peep=total
+    )
+    return _result(
+        "static_compliance",
+        score=result["compliance_ml_cm_h2o"],
+        band="compliance of the respiratory system",
+        detail=(
+            f"The compliance is {result['compliance_ml_cm_h2o']:g} mL per cm "
+            f"H2O, using the {result['peep_kind']} PEEP."
+        ),
+        components=[
+            {
+                "label": "Compliance",
+                "value": f"{result['compliance_ml_cm_h2o']:g} mL/cm H2O",
+                "points": None,
+            },
+            {
+                "label": "PEEP used",
+                "value": f"{result['peep_used_cm_h2o']:g} cm H2O ({result['peep_kind']})",
+                "points": None,
+            },
+        ],
+        inputs=inputs,
+        notes=result["notes"],
+    )
+
+
+def _ltot_bts(inputs: Dict[str, Any]) -> Dict[str, Any]:
+    pao2 = _num(inputs, "pao2_kpa", minimum=3, maximum=20)
+    haematocrit = _num(
+        inputs, "haematocrit_percent", minimum=10, maximum=70, required=False
+    )
+    result = ltot_eligibility(
+        pao2,
+        peripheral_oedema=_flag(inputs, "peripheral_oedema"),
+        polycythaemia=_flag(inputs, "polycythaemia"),
+        pulmonary_hypertension=_flag(inputs, "pulmonary_hypertension"),
+        haematocrit_percent=haematocrit,
+        stable_copd=_flag(inputs, "stable_copd"),
+    )
+    components = [
+        {"label": item["label"], "points": 1 if item["met"] else 0}
+        for item in result["criteria"]
+    ]
+    return _result(
+        "ltot_bts",
+        score=None if result["eligible"] is None else (1 if result["eligible"] else 0),
+        band=(
+            "not assessable"
+            if result["eligible"] is None
+            else ("criteria met" if result["eligible"] else "criteria not met")
+        ),
+        detail=result["detail"],
+        components=components,
+        inputs=inputs,
+        notes=result["notes"],
+        extra={"eligible": result["eligible"]},
+    )
+
+
+def _rapid_pleural(inputs: Dict[str, Any]) -> Dict[str, Any]:
+    bun = _num(inputs, "bun_mg_dl", minimum=1, maximum=200, required=False)
+    age = _num(inputs, "age_years", minimum=1, maximum=120, required=False)
+    result = rapid_score(
+        bun_mg_dl=bun,
+        age_years=age,
+        purulence=_flag(inputs, "purulence"),
+        chest_source=_flag(inputs, "chest_source"),
+        not_eating=_flag(inputs, "not_eating"),
+    )
+    return _result(
+        "rapid_pleural",
+        score=result["score"],
+        band=result["band"],
+        detail=result["detail"],
+        components=result["components"],
+        inputs=inputs,
+        notes=result["notes"],
+        extra={"known_score": result["known_score"]},
+    )
+
+
+def _fleischner_nodule(inputs: Dict[str, Any]) -> Dict[str, Any]:
+    age = _num(inputs, "age_years", minimum=18, maximum=120)
+    size = _num(inputs, "nodule_size_mm", minimum=1, maximum=100)
+    nodule_type = _choice_value(
+        inputs,
+        "nodule_type",
+        {"solid", "multiple_solid", "ground_glass", "part_solid"},
+    )
+    result = fleischner_surveillance(
+        age_years=age,
+        nodule_type=nodule_type,
+        nodule_size_mm=size,
+        risk_factors=_flag(inputs, "risk_factors"),
+    )
+    return _result(
+        "fleischner_nodule",
+        score=None,
+        band=result["recommendation"],
+        detail=result["detail"],
+        components=[
+            {"label": "Nodule type", "value": nodule_type, "points": None},
+            {"label": "Size", "value": f"{size:g} mm", "points": None},
+            {
+                "label": "Risk",
+                "value": result.get("risk", "not applicable"),
+                "points": None,
+            },
+        ],
+        inputs=inputs,
+        notes=result["notes"],
+        extra={
+            "applicable": result["applicable"],
+            "recommendation": result["recommendation"],
+        },
+    )
+
+
+def _ppf_progression(inputs: Dict[str, Any]) -> Dict[str, Any]:
+    def optional(name, low, high):
+        return _num(inputs, name, minimum=low, maximum=high, required=False)
+
+    result = ppf_progression(
+        fvc_measured_ml=optional("fvc_measured_ml", 100, 10000),
+        fvc_predicted_ml=optional("fvc_predicted_ml", 100, 10000),
+        fvc_previous_measured_ml=optional("fvc_previous_measured_ml", 100, 10000),
+        fvc_previous_predicted_ml=optional("fvc_previous_predicted_ml", 100, 10000),
+        dlco_measured=optional("dlco_measured", 0.1, 40),
+        dlco_predicted=optional("dlco_predicted", 0.1, 40),
+        dlco_previous_measured=optional("dlco_previous_measured", 0.1, 40),
+        dlco_previous_predicted=optional("dlco_previous_predicted", 0.1, 40),
+        ct_extent_percent=optional("ct_extent_percent", 0, 100),
+        previous_ct_extent_percent=optional("previous_ct_extent_percent", 0, 100),
+        months_between=optional("months_between", 1, 60) or 12,
+    )
+    components = [
+        {
+            "label": item["domain"],
+            "value": (
+                "absent"
+                if item["met"] is None
+                else ("progression" if item["met"] else "no progression")
+            ),
+            "points": None,
+        }
+        for item in result["domains"]
+    ]
+    band = {
+        True: "criteria met",
+        False: "criteria not met",
+        None: "not assessable",
+    }[result["criteria_met"]]
+    return _result(
+        "ppf_progression",
+        score=None if result["criteria_met"] is None else result["met_domains"],
+        band=band,
+        detail=result["detail"],
+        components=components,
+        inputs=inputs,
+        notes=result["notes"],
+        extra={"criteria_met": result["criteria_met"]},
+    )
+
+
+def _asthma_biologic(inputs: Dict[str, Any]) -> Dict[str, Any]:
+    eos = _num(inputs, "eosinophils_per_ul", minimum=0, maximum=5000, required=False)
+    feno = _num(inputs, "feno_ppb", minimum=0, maximum=300, required=False)
+    ige = _num(inputs, "total_ige_iu_ml", minimum=1, maximum=5000, required=False)
+    perennial = inputs.get("perennial_allergen")
+    perennial = None if perennial is None else bool(perennial)
+    result = asthma_biologic_response(
+        eosinophils_per_ul=eos,
+        feno_ppb=feno,
+        total_ige_iu_ml=ige,
+        perennial_allergen=perennial,
+    )
+    components = [
+        {
+            "label": item["biologic"],
+            "value": (
+                "absent"
+                if item["threshold_met"] is None
+                else ("threshold met" if item["threshold_met"] else "threshold not met")
+            ),
+            "points": None,
+        }
+        for item in result["candidates"]
+    ]
+    return _result(
+        "asthma_biologic",
+        score=None if result["band"] == "not assessable" else len(result["met"]),
+        band=result["band"],
+        detail=result["detail"],
+        components=components,
+        inputs=inputs,
+        notes=result["notes"],
+        extra={"candidates": result["candidates"]},
+    )
+
+
+# ---------------------------------------------------------------------------
 # citations and the registry
 # ---------------------------------------------------------------------------
+
+from clinical.critical_care import (  # noqa: E402
+    ARDSNET_VT_CITATION as _ARDSNET_VT_CITATION,
+    BERLIN_CITATION as _BERLIN_CITATION,
+    BTS_LTOT_CITATION as _BTS_LTOT_CITATION,
+    COMPLIANCE_CITATION as _COMPLIANCE_CITATION,
+    DRIVING_PRESSURE_CITATION as _DRIVING_PRESSURE_CITATION,
+    PBW_CITATION as _PBW_CITATION,
+    RAPID_CITATION as _RAPID_CITATION,
+    ROX_CITATION as _ROX_CITATION,
+    ardsnet_tidal_volume,
+    berlin_ards,
+    driving_pressure,
+    ltot_eligibility,
+    predicted_body_weight,
+    rapid_score,
+    rox_index,
+    static_compliance,
+)
+from clinical.guidelines import (  # noqa: E402
+    ASTHMA_BIOLOGIC_CITATION as _ASTHMA_BIOLOGIC_CITATION,
+    FLEISCHNER_CITATION as _FLEISCHNER_CITATION,
+    PPF_CITATION as _PPF_CITATION,
+    asthma_biologic_response,
+    fleischner_surveillance,
+    ppf_progression,
+)
 
 _CURB_CITATION = (
     "Lim WS, van der Eerden MM, Laing R, et al. Defining community acquired "
@@ -2987,6 +3346,10 @@ _SPEC_LIST = [
         "The Berlin definition and severity of acute respiratory distress syndrome.",
         _ARDS_CITATION,
         [
+            _bool(
+                "within_one_week",
+                "Within one week of a known insult or of new or worsening symptoms",
+            ),
             _number("pao2_mmhg", "PaO₂", unit="mmHg", minimum=10, maximum=700),
             _number("fio2", "FiO₂", unit="%", minimum=21, maximum=100),
             _number("peep_cmh2o", "PEEP", unit="cmH₂O", minimum=0, maximum=40),
@@ -3349,6 +3712,206 @@ _SPEC_LIST = [
         ],
         _tool("cpap_adherence"),
         100,
+    ),
+    _spec(
+        "pbw_ardsnet",
+        "ARDSNet predicted body weight",
+        "Critical care",
+        "The predicted body weight that the tidal volume of the ARDSNet trial was set from.",
+        _PBW_CITATION,
+        [
+            _number("height_cm", "Height", unit="cm", minimum=100, maximum=220, step=0.1),
+            _choice(
+                "sex",
+                "Sex",
+                [{"value": "female", "label": "Female"}, {"value": "male", "label": "Male"}],
+            ),
+        ],
+        _pbw_ardsnet,
+        1,
+    ),
+    _spec(
+        "ardsnet_low_vt",
+        "ARDSNet low tidal volume",
+        "Critical care",
+        "The tidal volume of the ARDSNet protocol and whether the plateau pressure allows it.",
+        _ARDSNET_VT_CITATION,
+        [
+            _number("pbw_kg", "Predicted body weight", unit="kg", minimum=30, maximum=120, step=0.1),
+            _number(
+                "plateau_pressure_cm_h2o", "Plateau pressure", unit="cm H₂O",
+                minimum=5, maximum=60, step=0.1,
+            ),
+            _bool(
+                "severe_dyspnoea",
+                "Severe dyspnoea",
+                help_text="The protocol allows the tidal volume to be raised above 6 mL/kg when the patient is severely dyspnoeic and the plateau pressure stays at 30 cm H₂O or less.",
+            ),
+        ],
+        _ardsnet_low_vt,
+        1,
+    ),
+    _spec(
+        "driving_pressure",
+        "Driving pressure",
+        "Critical care",
+        "The driving pressure of the respiratory system and the compliance it was derived from.",
+        _DRIVING_PRESSURE_CITATION,
+        [
+            _number("tidal_volume_ml", "Tidal volume", unit="mL", minimum=50, maximum=1500),
+            _number(
+                "plateau_pressure_cm_h2o", "Plateau pressure", unit="cm H₂O",
+                minimum=5, maximum=60, step=0.1,
+            ),
+            _number("peep_cm_h2o", "PEEP", unit="cm H₂O", minimum=0, maximum=30, step=0.1),
+        ],
+        _driving_pressure,
+        1,
+    ),
+    _spec(
+        "static_compliance",
+        "Compliance of the respiratory system",
+        "Critical care",
+        "The compliance of the respiratory system from the tidal volume, the plateau pressure and the PEEP.",
+        _COMPLIANCE_CITATION,
+        [
+            _number("tidal_volume_ml", "Tidal volume", unit="mL", minimum=50, maximum=1500),
+            _number(
+                "plateau_pressure_cm_h2o", "Plateau pressure", unit="cm H₂O",
+                minimum=5, maximum=60, step=0.1,
+            ),
+            _number("peep_cm_h2o", "PEEP", unit="cm H₂O", minimum=0, maximum=30, step=0.1),
+            _bool(
+                "total_peep_measured",
+                "The PEEP was measured during an end-expiratory hold",
+                help_text="The compliance with the total PEEP is the compliance of the respiratory system. The compliance with the applied PEEP is the static compliance of the lung. They are not the same number.",
+            ),
+        ],
+        _static_compliance,
+        1,
+    ),
+    _spec(
+        "ltot_bts",
+        "Home oxygen criteria (BTS)",
+        "Critical care",
+        "Whether the British Thoracic Society criteria for an assessment for home oxygen are met.",
+        _BTS_LTOT_CITATION,
+        [
+            _number("pao2_kpa", "Resting PaO₂", unit="kPa", minimum=3, maximum=20, step=0.1),
+            _number(
+                "haematocrit_percent", "Haematocrit", unit="%",
+                minimum=10, maximum=70, step=0.1, optional=True,
+                help_text="The guideline uses a haematocrit of 55 % or more for the polycythaemia of the 7.3 to 8.0 kPa band.",
+            ),
+            _bool("peripheral_oedema", "Peripheral oedema"),
+            _bool("polycythaemia", "Polycythaemia"),
+            _bool("pulmonary_hypertension", "Pulmonary hypertension"),
+            _bool(
+                "stable_copd",
+                "The patient is in the stable state the guideline describes",
+                help_text="The guideline describes stable COPD. The assessment needs at least eight weeks of stability after the last exacerbation.",
+            ),
+        ],
+        _ltot_bts,
+        1,
+    ),
+    _spec(
+        "rapid_pleural",
+        "RAPID score of a pleural infection",
+        "Critical care",
+        "The risk of a poor outcome at the presentation of a pleural infection.",
+        _RAPID_CITATION,
+        [
+            _number(
+                "bun_mg_dl", "Blood urea nitrogen", unit="mg/dL",
+                minimum=1, maximum=200, step=0.1, optional=True,
+            ),
+            _number("age_years", "Age", unit="years", minimum=1, maximum=120, optional=True),
+            _bool("purulence", "Frank pus in the pleural fluid"),
+            _bool("chest_source", "The chest is the source of the infection"),
+            _bool("not_eating", "The patient is not eating"),
+        ],
+        _rapid_pleural,
+        7,
+    ),
+    _spec(
+        "fleischner_nodule",
+        "Fleischner follow-up of an incidental nodule",
+        "Imaging",
+        "What the Fleischner table says to do with a nodule that was found by accident.",
+        _FLEISCHNER_CITATION,
+        [
+            _number("age_years", "Age", unit="years", minimum=18, maximum=120),
+            _choice(
+                "nodule_type",
+                "Type of the nodule",
+                [
+                    {"value": "solid", "label": "Single solid"},
+                    {"value": "multiple_solid", "label": "Multiple solid"},
+                    {"value": "ground_glass", "label": "Pure ground-glass"},
+                    {"value": "part_solid", "label": "Part-solid"},
+                ],
+            ),
+            _number(
+                "nodule_size_mm", "Size of the nodule", unit="mm",
+                minimum=1, maximum=100, step=0.1,
+            ),
+            _bool(
+                "risk_factors",
+                "A risk factor is present",
+                help_text="A history of cancer, a known cancer, a history of thoracic surgery, a history of emphysema, or a known immunosuppression.",
+            ),
+        ],
+        _fleischner_nodule,
+        1,
+    ),
+    _spec(
+        "ppf_progression",
+        "Progressive pulmonary fibrosis criteria",
+        "Imaging",
+        "Whether the criteria of a progressive fibrosing disease are met.",
+        _PPF_CITATION,
+        [
+            _number("fvc_measured_ml", "FVC, this examination", unit="mL", minimum=100, maximum=10000, optional=True),
+            _number("fvc_predicted_ml", "FVC, predicted", unit="mL", minimum=100, maximum=10000, optional=True),
+            _number("fvc_previous_measured_ml", "FVC, previous examination", unit="mL", minimum=100, maximum=10000, optional=True),
+            _number("fvc_previous_predicted_ml", "FVC, previous predicted", unit="mL", minimum=100, maximum=10000, optional=True),
+            _number("dlco_measured", "DLCO, this examination", unit="mL/min/mmHg", minimum=0.1, maximum=40, step=0.1, optional=True),
+            _number("dlco_predicted", "DLCO, predicted", unit="mL/min/mmHg", minimum=0.1, maximum=40, step=0.1, optional=True),
+            _number("dlco_previous_measured", "DLCO, previous examination", unit="mL/min/mmHg", minimum=0.1, maximum=40, step=0.1, optional=True),
+            _number("dlco_previous_predicted", "DLCO, previous predicted", unit="mL/min/mmHg", minimum=0.1, maximum=40, step=0.1, optional=True),
+            _number("ct_extent_percent", "Extent of the fibrosis on the high-resolution CT", unit="%", minimum=0, maximum=100, step=0.1, optional=True),
+            _number("previous_ct_extent_percent", "Extent of the fibrosis on the previous high-resolution CT", unit="%", minimum=0, maximum=100, step=0.1, optional=True),
+            _number("months_between", "Months between the two examinations", unit="months", minimum=1, maximum=60, optional=True),
+        ],
+        _ppf_progression,
+        3,
+    ),
+    _spec(
+        "asthma_biologic",
+        "Asthma biologic response thresholds",
+        "Asthma",
+        "Which asthma biologics the published response thresholds point at.",
+        _ASTHMA_BIOLOGIC_CITATION,
+        [
+            _number(
+                "eosinophils_per_ul", "Eosinophil count", unit="cells/µL",
+                minimum=0, maximum=5000, optional=True,
+            ),
+            _number("feno_ppb", "FeNO", unit="ppb", minimum=0, maximum=300, optional=True),
+            _number(
+                "total_ige_iu_ml", "Total IgE", unit="IU/mL",
+                minimum=1, maximum=5000, optional=True,
+            ),
+            _bool(
+                "perennial_allergen",
+                "A perennial allergen is present",
+                optional=True,
+                help_text="The anti-IgE threshold needs a perennial allergen.",
+            ),
+        ],
+        _asthma_biologic,
+        3,
     ),
 ]
 

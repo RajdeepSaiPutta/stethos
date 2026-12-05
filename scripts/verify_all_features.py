@@ -143,16 +143,46 @@ def check_instrument(spec: Dict[str, Any], expected: Dict[str, Any], report: Rep
 
     # 5. A missing value is absent, never zero: the rule has to refuse
     #    an input that was not measured, and it has to name it.
-    try:
-        compute_score(score_id, {})
-    except ValueError as exc:
-        message = str(exc)
-        if "required" not in message and "is required" not in message:
-            report.fail(score_id, f"the refusal does not name the variable: {message!r}")
-    except Exception as exc:  # noqa: BLE001
-        report.fail(score_id, f"an empty input raised {type(exc).__name__}: {exc}")
+    #
+    #    An instrument whose every input is optional cannot refuse an
+    #    empty request, because an empty request is a legitimate one for
+    #    it.  What it has to do instead is answer "not assessable" with
+    #    no score, so that an unmeasured value never becomes a zero.
+    required_inputs = [
+        field for field in spec.get("inputs", []) if not field.get("optional")
+    ]
+    if required_inputs:
+        try:
+            compute_score(score_id, {})
+        except ValueError as exc:
+            message = str(exc)
+            if "required" not in message and "is required" not in message:
+                report.fail(score_id, f"the refusal does not name the variable: {message!r}")
+        except Exception as exc:  # noqa: BLE001
+            report.fail(score_id, f"an empty input raised {type(exc).__name__}: {exc}")
+        else:
+            report.fail(score_id, "an empty input was accepted")
     else:
-        report.fail(score_id, "an empty input was accepted")
+        try:
+            empty = compute_score(score_id, {})
+        except Exception as exc:  # noqa: BLE001
+            report.fail(
+                score_id,
+                f"an empty input raised {type(exc).__name__}: {exc}",
+            )
+        else:
+            if empty.get("score") is not None:
+                report.fail(
+                    score_id,
+                    "the rule reports a score when nothing was measured; an "
+                    "unmeasured value has to be absent and not zero",
+                )
+            if "not assessable" not in str(empty.get("band", "")).lower():
+                report.fail(
+                    score_id,
+                    f"the rule does not say that it cannot be assessed: "
+                    f"{empty.get('band')!r}",
+                )
 
     report.row(
         kind="instrument",

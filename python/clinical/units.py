@@ -213,6 +213,33 @@ UNIT_GUARDS: Dict[str, List[UnitGuard]] = {
         UnitGuard("ahi", "events/hour", 0, 200),
         UnitGuard("average_hours_per_night", "hours", 0, 24),
     ],
+    "pbw_ardsnet": [
+        UnitGuard("height_cm", "cm", 100, 220, (("in", CM_PER_INCH, 100.0, 220.0),)),
+    ],
+    "ardsnet_low_vt": [
+        UnitGuard("pbw_kg", "kg", 30, 120, (("lb", KG_PER_LB, 30.0, 120.0),)),
+    ],
+    "ltot_bts": [
+        UnitGuard(
+            "pao2_kpa",
+            "kPa",
+            3,
+            20,
+            (("mmHg", 1.0 / MMHG_PER_KPA, 3.0, 20.0),),
+        ),
+    ],
+    "ards_berlin": [
+        UnitGuard(
+            "pao2_mmhg",
+            "mmHg",
+            10,
+            700,
+            (("kPa", MMHG_PER_KPA, 10.0, 700.0),),
+        ),
+    ],
+    "rox_index": [
+        UnitGuard("spo2_percent", "%", 50, 100),
+    ],
 }
 
 
@@ -276,6 +303,9 @@ _UNIT_ALIASES = {
     "lbs": "lb",
     "kg": "kg",
     "cm": "cm",
+    "in": "in",
+    "inch": "in",
+    "inches": "in",
     "cm3": "cm³",
     "cm³": "cm³",
     "mm3": "mm³",

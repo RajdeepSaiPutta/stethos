@@ -1,0 +1,15 @@
+{
+  "score_id": "fleischner_nodule",
+  "name": "Fleischner follow-up of an incidental nodule",
+  "category": "Imaging",
+  "summary": "What the Fleischner table says to do with a nodule that was found by accident.",
+  "citation": "MacMahon H, Tammemägi MC, Awad SO, et al. Guidelines for Management of Incidentally Detected Nodules in the Lungs Detected on CT Scans: From the Fleischner Society 2017. Radiology. 2017;284(2):228-243.",
+  "synthetic": true,
+  "note": "Synthetic placeholder values for a demo or a test. They are not the measurements of a patient and they are not a clinical finding.",
+  "inputs": {
+    "age_years": 58,
+    "nodule_type": "solid",
+    "nodule_size_mm": 7,
+    "risk_factors": false
+  }
+}

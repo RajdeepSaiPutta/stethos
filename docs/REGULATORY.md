@@ -76,7 +76,7 @@ The dates that matter: the Act entered into force on 1 August 2024. The prohibit
 - **The evidence a submission would need.** A comparison against a reference segmentation on a cohort, and a tolerance analysis across scanners and protocols.
 - **Where this project stands.** Not cleared in any jurisdiction. The feature carries its evidence level on screen and the export prints it, so no output of it may be described as a clinical finding.
 
-### The 45 published clinical calculators
+### The 54 published clinical calculators
 
 - **Identifier.** `clinical_instruments`
 - **Kind.** calculator

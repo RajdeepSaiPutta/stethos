@@ -275,6 +275,7 @@ PLACEHOLDERS: Dict[str, Dict[str, Any]] = {
         "respiratory_rate": 26,
     },
     "ards_berlin": {
+        "within_one_week": True,
         "pao2_mmhg": 68,
         "fio2": 40,
         "peep_cmh2o": 5,
@@ -377,6 +378,68 @@ PLACEHOLDERS: Dict[str, Dict[str, Any]] = {
         "nights_over_4_hours": 18,
         "average_hours_per_night": 4.6,
         "ahi": 3.2,
+    },
+    # -- the intensive care ---------------------------------------------------
+    "pbw_ardsnet": {
+        "height_cm": 175,
+        "sex": "male",
+    },
+    "ardsnet_low_vt": {
+        "pbw_kg": 70.6,
+        "plateau_pressure_cm_h2o": 28,
+        "severe_dyspnoea": False,
+    },
+    "driving_pressure": {
+        "tidal_volume_ml": 420,
+        "plateau_pressure_cm_h2o": 30,
+        "peep_cm_h2o": 8,
+    },
+    "static_compliance": {
+        "tidal_volume_ml": 420,
+        "plateau_pressure_cm_h2o": 30,
+        "peep_cm_h2o": 8,
+        "total_peep_measured": False,
+    },
+    "ltot_bts": {
+        "pao2_kpa": 7.1,
+        "haematocrit_percent": 56,
+        "peripheral_oedema": False,
+        "polycythaemia": True,
+        "pulmonary_hypertension": False,
+        "stable_copd": True,
+    },
+    "rapid_pleural": {
+        "bun_mg_dl": 32,
+        "age_years": 64,
+        "purulence": True,
+        "chest_source": True,
+        "not_eating": False,
+    },
+    # -- the imaging and the asthma ------------------------------------------
+    "fleischner_nodule": {
+        "age_years": 58,
+        "nodule_type": "solid",
+        "nodule_size_mm": 7,
+        "risk_factors": False,
+    },
+    "ppf_progression": {
+        "fvc_measured_ml": 1800,
+        "fvc_predicted_ml": 2400,
+        "fvc_previous_measured_ml": 2100,
+        "fvc_previous_predicted_ml": 2400,
+        "dlco_measured": 12,
+        "dlco_predicted": 18,
+        "dlco_previous_measured": 16,
+        "dlco_previous_predicted": 18,
+        "ct_extent_percent": 30,
+        "previous_ct_extent_percent": 20,
+        "months_between": 11,
+    },
+    "asthma_biologic": {
+        "eosinophils_per_ul": 320,
+        "feno_ppb": 30,
+        "total_ige_iu_ml": 300,
+        "perennial_allergen": True,
     },
 }
 

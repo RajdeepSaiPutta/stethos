@@ -225,6 +225,51 @@
       "score": 60,
       "band": "not adherent",
       "score_display": null
+    },
+    "pbw_ardsnet": {
+      "score": 70.6,
+      "band": "predicted body weight",
+      "score_display": null
+    },
+    "ardsnet_low_vt": {
+      "score": 423.6,
+      "band": "within the protocol",
+      "score_display": null
+    },
+    "driving_pressure": {
+      "score": 22,
+      "band": "driving pressure",
+      "score_display": null
+    },
+    "static_compliance": {
+      "score": 19.1,
+      "band": "compliance of the respiratory system",
+      "score_display": null
+    },
+    "ltot_bts": {
+      "score": 1,
+      "band": "criteria met",
+      "score_display": null
+    },
+    "rapid_pleural": {
+      "score": 4,
+      "band": "medium",
+      "score_display": null
+    },
+    "fleischner_nodule": {
+      "score": null,
+      "band": "CT at 6 to 12 months, then consider CT at 18 to 24 months",
+      "score_display": null
+    },
+    "ppf_progression": {
+      "score": 3,
+      "band": "criteria met",
+      "score_display": null
+    },
+    "asthma_biologic": {
+      "score": 3,
+      "band": "one or more thresholds met",
+      "score_display": null
     }
   }
 }

@@ -1,0 +1,16 @@
+{
+  "score_id": "rapid_pleural",
+  "name": "RAPID score of a pleural infection",
+  "category": "Critical care",
+  "summary": "The risk of a poor outcome at the presentation of a pleural infection.",
+  "citation": "Rahman NM, Kahan BC, Miller RF, et al. A Clinical Score (RAPID) to Identify Those at Risk for Poor Outcome at Presentation in Patients With Pleural Infection. Chest. 2014;145(3):848-855.",
+  "synthetic": true,
+  "note": "Synthetic placeholder values for a demo or a test. They are not the measurements of a patient and they are not a clinical finding.",
+  "inputs": {
+    "bun_mg_dl": 32,
+    "age_years": 64,
+    "purulence": true,
+    "chest_source": true,
+    "not_eating": false
+  }
+}

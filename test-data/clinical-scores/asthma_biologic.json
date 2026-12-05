@@ -1,0 +1,15 @@
+{
+  "score_id": "asthma_biologic",
+  "name": "Asthma biologic response thresholds",
+  "category": "Asthma",
+  "summary": "Which asthma biologics the published response thresholds point at.",
+  "citation": "Holguin F, Cardenas-Barrios MA, Gauvreau G, et al. Efficacy and Safety of Biologics for Severe Asthma: A Systematic Review and Meta-analysis. Eur Respir J. 2020;55(5):1900588. (The ERS and the ATS task force.) Global Initiative for Asthma. Global Strategy for Asthma Management and Prevention. 2025.",
+  "synthetic": true,
+  "note": "Synthetic placeholder values for a demo or a test. They are not the measurements of a patient and they are not a clinical finding.",
+  "inputs": {
+    "eosinophils_per_ul": 320,
+    "feno_ppb": 30,
+    "total_ige_iu_ml": 300,
+    "perennial_allergen": true
+  }
+}

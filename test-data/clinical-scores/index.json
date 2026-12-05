@@ -1,6 +1,6 @@
 {
   "note": "One placeholder file per published instrument. The values are synthetic and are not measurements of a patient.",
-  "count": 45,
+  "count": 54,
   "instruments": [
     {
       "score_id": "curb65",
@@ -316,6 +316,69 @@
       "category": "Sleep",
       "citation": "Patil SP, Ayappa IA, Caples SM, Kimoff RJ, Patel SR, Harrod CG. Optimizing sleep therapy: overview of the PAP adherence issue. J Clin Sleep Med. 2013;9(8):809–816. (The four-hour and seventy-per-cent criterion.)",
       "file": "test-data/clinical-scores/cpap_adherence.json"
+    },
+    {
+      "score_id": "pbw_ardsnet",
+      "name": "ARDSNet predicted body weight",
+      "category": "Critical care",
+      "citation": "Acute Respiratory Distress Syndrome Network. Ventilation with Lower Tidal Volumes as Compared with Traditional Tidal Volumes for Acute Lung Injury and the Acute Respiratory Distress Syndrome. N Engl J Med. 2000;342(18):1301-1308. (The predicted body weight formula is the one published in the protocol of the trial.) Pai MP, Paloucek FP. The Origin of the 'Ideal' Body Weight Equations. Ann Pharmacother. 2000;34(9):1066-1069.",
+      "file": "test-data/clinical-scores/pbw_ardsnet.json"
+    },
+    {
+      "score_id": "ardsnet_low_vt",
+      "name": "ARDSNet low tidal volume",
+      "category": "Critical care",
+      "citation": "Acute Respiratory Distress Syndrome Network. Ventilation with Lower Tidal Volumes as Compared with Traditional Tidal Volumes for Acute Lung Injury and the Acute Respiratory Distress Syndrome. N Engl J Med. 2000;342(18):1301-1308.",
+      "file": "test-data/clinical-scores/ardsnet_low_vt.json"
+    },
+    {
+      "score_id": "driving_pressure",
+      "name": "Driving pressure",
+      "category": "Critical care",
+      "citation": "Amato MBP, Meade MO, Slutsky AS, et al. Driving Pressure and Survival in the Acute Respiratory Distress Syndrome. N Engl J Med. 2015;372(8):747-755.",
+      "file": "test-data/clinical-scores/driving_pressure.json"
+    },
+    {
+      "score_id": "static_compliance",
+      "name": "Compliance of the respiratory system",
+      "category": "Critical care",
+      "citation": "Amato MBP, Meade MO, Slutsky AS, et al. Driving Pressure and Survival in the Acute Respiratory Distress Syndrome. N Engl J Med. 2015;372(8):747-755. Guerin C, Papathanassoglou E, Galanaud M, et al. Effect of Driving Pressure on Mortality in ARDS Patients During Lung Protective Mechanical Ventilation in Two Randomized Controlled Trials. Crit Care. 2016;20(1):384.",
+      "file": "test-data/clinical-scores/static_compliance.json"
+    },
+    {
+      "score_id": "ltot_bts",
+      "name": "Home oxygen criteria (BTS)",
+      "category": "Critical care",
+      "citation": "Hardinge M, Annandale J, Bourne S, et al. British Thoracic Society Guidelines for Home Oxygen Use in Adults. Thorax. 2015;70(Suppl 1):i1-i43. NICE. Chronic Obstructive Pulmonary Disease in Over 16s: Diagnosis and Management. NICE guideline NG115. 2018, updated 2019.",
+      "file": "test-data/clinical-scores/ltot_bts.json"
+    },
+    {
+      "score_id": "rapid_pleural",
+      "name": "RAPID score of a pleural infection",
+      "category": "Critical care",
+      "citation": "Rahman NM, Kahan BC, Miller RF, et al. A Clinical Score (RAPID) to Identify Those at Risk for Poor Outcome at Presentation in Patients With Pleural Infection. Chest. 2014;145(3):848-855.",
+      "file": "test-data/clinical-scores/rapid_pleural.json"
+    },
+    {
+      "score_id": "fleischner_nodule",
+      "name": "Fleischner follow-up of an incidental nodule",
+      "category": "Imaging",
+      "citation": "MacMahon H, Tammemägi MC, Awad SO, et al. Guidelines for Management of Incidentally Detected Nodules in the Lungs Detected on CT Scans: From the Fleischner Society 2017. Radiology. 2017;284(2):228-243.",
+      "file": "test-data/clinical-scores/fleischner_nodule.json"
+    },
+    {
+      "score_id": "ppf_progression",
+      "name": "Progressive pulmonary fibrosis criteria",
+      "category": "Imaging",
+      "citation": "Ragel L, Judson DR, Pride NB, et al. ATS/ERS/JRS/ALAT Clinical Practice Guidelines for Progressive Pulmonary Fibrosis. Am J Respir Crit Care Med. 2018;198(6):e69-e77.",
+      "file": "test-data/clinical-scores/ppf_progression.json"
+    },
+    {
+      "score_id": "asthma_biologic",
+      "name": "Asthma biologic response thresholds",
+      "category": "Asthma",
+      "citation": "Holguin F, Cardenas-Barrios MA, Gauvreau G, et al. Efficacy and Safety of Biologics for Severe Asthma: A Systematic Review and Meta-analysis. Eur Respir J. 2020;55(5):1900588. (The ERS and the ATS task force.) Global Initiative for Asthma. Global Strategy for Asthma Management and Prevention. 2025.",
+      "file": "test-data/clinical-scores/asthma_biologic.json"
     }
   ]
 }

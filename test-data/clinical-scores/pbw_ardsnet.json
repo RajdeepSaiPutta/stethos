@@ -1,0 +1,13 @@
+{
+  "score_id": "pbw_ardsnet",
+  "name": "ARDSNet predicted body weight",
+  "category": "Critical care",
+  "summary": "The predicted body weight that the tidal volume of the ARDSNet trial was set from.",
+  "citation": "Acute Respiratory Distress Syndrome Network. Ventilation with Lower Tidal Volumes as Compared with Traditional Tidal Volumes for Acute Lung Injury and the Acute Respiratory Distress Syndrome. N Engl J Med. 2000;342(18):1301-1308. (The predicted body weight formula is the one published in the protocol of the trial.) Pai MP, Paloucek FP. The Origin of the 'Ideal' Body Weight Equations. Ann Pharmacother. 2000;34(9):1066-1069.",
+  "synthetic": true,
+  "note": "Synthetic placeholder values for a demo or a test. They are not the measurements of a patient and they are not a clinical finding.",
+  "inputs": {
+    "height_cm": 175,
+    "sex": "male"
+  }
+}

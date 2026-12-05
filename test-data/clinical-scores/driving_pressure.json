@@ -1,0 +1,14 @@
+{
+  "score_id": "driving_pressure",
+  "name": "Driving pressure",
+  "category": "Critical care",
+  "summary": "The driving pressure of the respiratory system and the compliance it was derived from.",
+  "citation": "Amato MBP, Meade MO, Slutsky AS, et al. Driving Pressure and Survival in the Acute Respiratory Distress Syndrome. N Engl J Med. 2015;372(8):747-755.",
+  "synthetic": true,
+  "note": "Synthetic placeholder values for a demo or a test. They are not the measurements of a patient and they are not a clinical finding.",
+  "inputs": {
+    "tidal_volume_ml": 420,
+    "plateau_pressure_cm_h2o": 30,
+    "peep_cm_h2o": 8
+  }
+}

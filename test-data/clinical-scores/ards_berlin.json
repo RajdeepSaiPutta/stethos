@@ -7,6 +7,7 @@
   "synthetic": true,
   "note": "Synthetic placeholder values for a demo or a test. They are not the measurements of a patient and they are not a clinical finding.",
   "inputs": {
+    "within_one_week": true,
     "pao2_mmhg": 68,
     "fio2": 40,
     "peep_cmh2o": 5,

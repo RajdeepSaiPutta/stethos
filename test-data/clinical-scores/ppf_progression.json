@@ -1,0 +1,22 @@
+{
+  "score_id": "ppf_progression",
+  "name": "Progressive pulmonary fibrosis criteria",
+  "category": "Imaging",
+  "summary": "Whether the criteria of a progressive fibrosing disease are met.",
+  "citation": "Ragel L, Judson DR, Pride NB, et al. ATS/ERS/JRS/ALAT Clinical Practice Guidelines for Progressive Pulmonary Fibrosis. Am J Respir Crit Care Med. 2018;198(6):e69-e77.",
+  "synthetic": true,
+  "note": "Synthetic placeholder values for a demo or a test. They are not the measurements of a patient and they are not a clinical finding.",
+  "inputs": {
+    "fvc_measured_ml": 1800,
+    "fvc_predicted_ml": 2400,
+    "fvc_previous_measured_ml": 2100,
+    "fvc_previous_predicted_ml": 2400,
+    "dlco_measured": 12,
+    "dlco_predicted": 18,
+    "dlco_previous_measured": 16,
+    "dlco_previous_predicted": 18,
+    "ct_extent_percent": 30,
+    "previous_ct_extent_percent": 20,
+    "months_between": 11
+  }
+}
