@@ -135,7 +135,7 @@ PANELS: Dict[str, Evidence] = {
             "Held-out macro-F1 0.561 on the SPRSound corpus. The corpus is a "
             "paediatric one."
         ),
-        licence="SPRSound: CC BY 4.0",
+        licence="CC BY 4.0",
         commercial_use="permitted",
         limitations=(
             "The corpus is paediatric. The model was not trained or validated on "
@@ -157,7 +157,7 @@ PANELS: Dict[str, Evidence] = {
             "None. Both the segmentation and the classifier were trained on "
             "synthetic radiographs generated in-house."
         ),
-        licence="n/a — generated in-house (synthetic radiographs)",
+        licence="n/a — generated in-house",
         commercial_use="permitted",
         limitations=(
             "The weights were trained on synthetic images. Nothing in the "
@@ -178,7 +178,7 @@ PANELS: Dict[str, Evidence] = {
             "None. The model was trained on synthetic PFT traces generated in "
             "house."
         ),
-        licence="n/a — generated in-house (synthetic PFT traces)",
+        licence="n/a — generated in-house",
         commercial_use="permitted",
         limitations=(
             "The weights were trained on synthetic traces. The reference values "
@@ -198,10 +198,7 @@ PANELS: Dict[str, Evidence] = {
             "Tested against the Computed Tomography Emphysema Database of the "
             "University of Copenhagen."
         ),
-        licence=(
-            "Computed Tomography Emphysema Database: research use, no "
-            "redistribution"
-        ),
+        licence="research use, no redistribution",
         commercial_use="research_only",
         limitations=(
             "The licence of the training corpus does not allow redistribution. The "
@@ -218,7 +215,7 @@ PANELS: Dict[str, Evidence] = {
             "quantifies them."
         ),
         validation="Tested against TotalSegmentator v2.0.1.",
-        licence="TotalSegmentator: CC BY 4.0",
+        licence="CC BY 4.0",
         commercial_use="permitted",
         limitations=(
             "The result depends on the DICOM metadata being normalised: the "
@@ -233,7 +230,7 @@ PANELS: Dict[str, Evidence] = {
         level="validated_model",
         summary="Stages a sleep recording from an EEG signal.",
         validation="Tested against the Sleep-EDF Expanded (Sleep Cassette) dataset.",
-        licence="Sleep-EDF: CC BY 4.0",
+        licence="CC BY 4.0",
         commercial_use="permitted",
         limitations=(
             "The validation cohort is mostly healthy and mild sleep apnoea, on the "
@@ -254,7 +251,7 @@ PANELS: Dict[str, Evidence] = {
             "Tested against the DPI-Watch inhaler sound dataset and against the "
             "Taylor et al. inhaler audio and spirometry flow data."
         ),
-        licence="DPI-Watch: CC BY 4.0; Taylor et al.: CC0 1.0",
+        licence="CC BY 4.0; CC0 1.0",
         commercial_use="permitted",
         limitations=(
             "The number is a technique measure, not a dose. It does not say how "
@@ -273,7 +270,7 @@ PANELS: Dict[str, Evidence] = {
             "5-fold cross-validation over 422 patients of the TCIA NSCLC-Radiomics "
             "collection, cross-validated C-index 0.610 ± 0.045."
         ),
-        licence="TCIA NSCLC-Radiomics (Lung1): CC BY-NC 3.0",
+        licence="CC BY-NC 3.0",
         commercial_use="research_only",
         limitations=(
             "The licence of the training collection is non-commercial. The weights "

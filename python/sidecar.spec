@@ -18,7 +18,9 @@ them (the dynamic loader does not search the bundle).
 """
 
 import os
+import shutil
 import sys
+import tempfile
 from pathlib import Path
 
 block_cipher = None
@@ -90,7 +92,40 @@ hiddenimports = [
 # PyTorch checkpoints the legacy models were converted from live in
 # ``python/models_legacy`` and stay out of the installer - the sidecar
 # does not need a torch runtime to run an ONNX graph.
-datas = [(str(HERE / "models"), "models")]
+#
+# A **commercial** distribution does not ship the weights of the panels
+# whose training data may not be redistributed.  The licence of the
+# training data travels with the weights, so a weight file in the
+# installer is a licence question in the package: the file is left out
+# of the package, not only refused at run time.
+#
+# The list comes from the registry of the evidence, so there is one
+# place that knows which panel may not be shipped.
+DISTRIBUTION = os.environ.get("STETHOS_DISTRIBUTION", "research").strip().lower()
+MODELS_SOURCE = HERE / "models"
+
+if DISTRIBUTION == "commercial":
+    sys.path.insert(0, str(HERE))
+    from clinical.provenance import blocked_weight_files, weights_for_distribution
+
+    _blocked = set(blocked_weight_files("commercial"))
+    _allowed = set(weights_for_distribution("commercial"))
+    _staging = Path(tempfile.mkdtemp(prefix="stethos-models-"))
+    for _source in sorted(MODELS_SOURCE.iterdir()):
+        if not _source.is_file():
+            continue
+        if _source.name in _blocked:
+            print(f"[sidecar] the commercial build leaves out {_source.name}")
+            continue
+        # The metadata sidecar of a blocked model goes with it.
+        if _source.suffix == ".json" and _source.stem + ".onnx" in _blocked:
+            print(f"[sidecar] the commercial build leaves out {_source.name}")
+            continue
+        shutil.copy2(_source, _staging / _source.name)
+    MODELS_SOURCE = _staging
+    print(f"[sidecar] commercial distribution: {len(_allowed)} weight files")
+
+datas = [(str(MODELS_SOURCE), "models")]
 
 # The plugin package is bundled as bytecode by PyInstaller; the YAML
 # configuration files are data and have to be copied explicitly.

@@ -2,7 +2,7 @@
 Local-only inference API for the stethos desktop shell.
 """
 
-from fastapi import FastAPI, HTTPException, UploadFile, File, Form
+from fastapi import FastAPI, HTTPException, UploadFile, File, Form, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel
@@ -43,6 +43,7 @@ from plugins.prognostication.plugin import register_prognostication_plugin
 from plugins.classical_cv.plugin import register_classical_cv_plugin
 from api.database import get_database
 from api.lifecycle import install_parent_death_signal, start_parent_watchdog, watch_requested
+from api.operators import OperatorGuard, identity_store, require_operator
 from api.session import SessionGuard, load_token
 from clinical import compute as compute_clinical_score
 from clinical import registry as clinical_score_registry
@@ -109,6 +110,13 @@ ALLOWED_ORIGINS = [
 # (which carries no credentials) and adds its headers to the refusal of
 # the guard.
 app.add_middleware(SessionGuard, allowed_origins=ALLOWED_ORIGINS)
+
+# The operator middleware reads the token of the unlocked workstation
+# and puts the person it belongs to in the context of the request.  It
+# is **inside** the session guard: a request that does not carry the
+# session token of the app never reaches it, so the sidecar answers
+# only the app, and the operator is a second lock on top of the first.
+app.add_middleware(OperatorGuard)
 
 app.add_middleware(
     CORSMiddleware,
@@ -526,6 +534,22 @@ async def health_check():
         encryption = encryption_state(get_database().path)
     except Exception as exc:  # noqa: BLE001 - the health answer still happens
         encryption = {"encrypted": False, "error": str(exc)}
+    try:
+        # The chain of the audit trail is checked on every health answer,
+        # so a deployment knows that its trail is whole without having to
+        # ask for it.
+        audit = get_database().audit_chain_is_intact()
+    except Exception as exc:  # noqa: BLE001 - the health answer still happens
+        audit = {"intact": False, "error": str(exc)}
+    try:
+        # Whether the workstation is locked.  A workstation that has
+        # never been unlocked is usable and says so.
+        store = identity_store()
+        operators = store.list()
+        locked = bool(operators)
+    except Exception as exc:  # noqa: BLE001 - the health answer still happens
+        locked = False
+        operators = []
     return {
         "status": "healthy",
         "version": app.version,
@@ -535,6 +559,9 @@ async def health_check():
         "commercial_blocked_panels": commercial_blocked_panels(DISTRIBUTION),
         "execution_providers": providers,
         "encryption": encryption,
+        "audit_chain": audit,
+        "workstation_locked": locked,
+        "operators": [operator.display_name for operator in operators],
         "cuda_available": (
             "CUDAExecutionProvider" in providers and cuda_device_available()
         ),
@@ -554,6 +581,122 @@ async def health_check():
 class DeviceRequest(BaseModel):
     # "auto" | "cuda" | "rocm" | "cpu" - re-loads every plugin on the new provider
     device: str
+
+
+# -- the lock of the workstation --------------------------------------------
+
+
+class OperatorSetupRequest(BaseModel):
+    """The first operator of the workstation."""
+
+    display_name: str
+    pin: str
+    role: str = "clinician"
+
+
+class OperatorLoginRequest(BaseModel):
+    """An unlock of the workstation."""
+
+    operator_id: str
+    pin: str
+
+
+@app.get("/session/operators")
+async def list_operators():
+    """Every operator of this workstation.
+
+    The answer carries no secret: no hash and no salt.  A list of
+    names is enough for the app to show who may unlock the machine.
+    """
+    store = identity_store()
+    return {
+        "locked": store.has_operators(),
+        "operators": [operator.as_dict() for operator in store.list()],
+    }
+
+
+@app.post("/session/setup")
+async def setup_operator(request: OperatorSetupRequest):
+    """Create the first operator of the workstation.
+
+    Only the **first** operator may be created this way.  After that
+    the endpoint refuses, because a workstation that anybody may lock
+    is not locked at all.  A new operator is added by an operator who
+    is already signed in.
+    """
+    store = identity_store()
+    if store.has_operators():
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "this workstation already has an operator. Ask the "
+                "operator who is signed in to add the next one."
+            ),
+        )
+    try:
+        operator = store.create(
+            display_name=request.display_name,
+            pin=request.pin,
+            role=request.role,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    session = store.issue(operator.id)
+    return {"operator": operator.as_dict(), **session}
+
+
+@app.post("/session/login")
+async def login_operator(request: OperatorLoginRequest):
+    """Unlock the workstation.
+
+    The identification number is checked against the stored hash.  A
+    wrong one gives the same answer as an unknown operator, so that the
+    answer does not say which of the two it was.
+    """
+    store = identity_store()
+    if not store.has_operators():
+        raise HTTPException(
+            status_code=409,
+            detail="this workstation has no operator yet",
+        )
+    if not store.verify(request.operator_id, request.pin):
+        raise HTTPException(status_code=401, detail="the identification number is wrong")
+    operator = store.get(request.operator_id)
+    if operator is None:
+        raise HTTPException(status_code=401, detail="the identification number is wrong")
+    store.touch(operator.id)
+    session = store.issue(operator.id)
+    return {"operator": operator.as_dict(), **session}
+
+
+@app.post("/session/operators")
+async def add_operator(request: OperatorSetupRequest, http_request: Request):
+    """Add another operator.  Only a signed-in operator may do it."""
+    require_operator(http_request)
+    store = identity_store()
+    try:
+        operator = store.create(
+            display_name=request.display_name,
+            pin=request.pin,
+            role=request.role,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return {"operator": operator.as_dict()}
+
+
+@app.get("/session/whoami")
+async def whoami(http_request: Request):
+    """Who is signed in, if anybody."""
+    operator_id = getattr(http_request.state, "operator_id", None)
+    if not operator_id:
+        return {"operator": None, "locked": identity_store().has_operators()}
+    store = identity_store()
+    operator = store.get(str(operator_id))
+    return {
+        "operator": operator.as_dict() if operator else None,
+        "locked": store.has_operators(),
+    }
 
 
 @app.post("/device")
@@ -748,8 +891,15 @@ async def list_evidence():
     validated models, the experimental models and the untrained head
     apart on screen, and to print the licence of the training data next
     to the panel that carries it.
+
+    The licence registry and the regulatory map travel with it, so that
+    a deployment can read the position of every feature without opening
+    a document that may be out of date.
     """
     blocked = commercial_blocked_panels(DISTRIBUTION)
+    from compliance import licences as licence_registry
+    from compliance import regulatory as regulatory_registry
+
     return {
         "distribution": DISTRIBUTION,
         "distribution_meaning": DISTRIBUTIONS[DISTRIBUTION]["meaning"],
@@ -761,6 +911,15 @@ async def list_evidence():
             "level": "published_rule",
             "rights": INSTRUMENT_RIGHTS,
         },
+        "licences": {
+            item.id: item.as_dict() for item in licence_registry.records()
+        },
+        "redistribution_blocked": licence_registry.redistribution_blocked(DISTRIBUTION),
+        "permission_required": licence_registry.permission_required(),
+        "regulatory": {
+            item.id: item.as_dict() for item in regulatory_registry.records()
+        },
+        "regulatory_summary": regulatory_registry.summary(),
         "build": fingerprint(),
     }
 
@@ -1068,8 +1227,9 @@ async def list_patients():
 
 
 @app.post("/patients")
-async def save_patient(request: PatientRequest):
+async def save_patient(request: PatientRequest, http_request: Request):
     """Write a patient — the record of a person, not of a visit."""
+    require_operator(http_request)
     try:
         # Only the fields the caller actually sent are written: a
         # partial update must not erase the rest of the record.
@@ -1102,8 +1262,11 @@ async def get_patient(patient_id: str):
 
 
 @app.put("/patients/{patient_id}")
-async def update_patient(patient_id: str, request: PatientRequest):
+async def update_patient(
+    patient_id: str, request: PatientRequest, http_request: Request
+):
     """Change a patient. The identifier of the path is the identifier."""
+    require_operator(http_request)
     payload = request.model_dump(exclude_unset=True)
     payload["patient_id"] = patient_id
     try:
@@ -1115,8 +1278,9 @@ async def update_patient(patient_id: str, request: PatientRequest):
 
 
 @app.delete("/patients/{patient_id}")
-async def delete_patient(patient_id: str):
+async def delete_patient(patient_id: str, http_request: Request):
     """Remove a patient and everything that belongs to them."""
+    require_operator(http_request)
     removed = get_database().delete_patient(patient_id)
     if not removed:
         raise HTTPException(status_code=404, detail=f"no patient {patient_id}")
@@ -1176,8 +1340,11 @@ async def list_patient_care_plans(patient_id: str):
 
 
 @app.post("/patients/{patient_id}/care-plans")
-async def save_patient_care_plan(patient_id: str, request: CarePlanRequest):
+async def save_patient_care_plan(
+    patient_id: str, request: CarePlanRequest, http_request: Request
+):
     """Write the care plan of a patient into the record."""
+    require_operator(http_request)
     payload = request.model_dump()
     payload["patient_id"] = patient_id
     try:
@@ -1205,8 +1372,11 @@ async def list_patient_visit_notes(patient_id: str):
 
 
 @app.post("/patients/{patient_id}/visit-notes")
-async def save_patient_visit_note(patient_id: str, request: VisitNoteRequest):
+async def save_patient_visit_note(
+    patient_id: str, request: VisitNoteRequest, http_request: Request
+):
     """Write the visit note of a patient into the record."""
+    require_operator(http_request)
     payload = request.model_dump()
     payload["patient_id"] = patient_id
     try:
@@ -1289,7 +1459,7 @@ async def list_patient_clinical_scores(patient_id: str):
 
 @app.post("/patients/{patient_id}/clinical-scores")
 async def save_patient_clinical_score(
-    patient_id: str, request: ClinicalScoreSaveRequest
+    patient_id: str, request: ClinicalScoreSaveRequest, http_request: Request
 ):
     """Compute a score and keep it in the record.
 
@@ -1298,6 +1468,7 @@ async def save_patient_clinical_score(
     record that the published rule did not produce would be worse than
     no number.
     """
+    require_operator(http_request)
     try:
         result = compute_clinical_score(request.score_id, request.inputs)
     except KeyError:
@@ -1479,8 +1650,9 @@ async def export_patient_zip_endpoint(patient_id: str):
 
 
 @app.post("/studies")
-async def save_study(request: StudyRequest):
+async def save_study(request: StudyRequest, http_request: Request):
     """Write one examination into the record."""
+    require_operator(http_request)
     try:
         return {"study": get_database().add_study(request.model_dump())}
     except ValueError as exc:
@@ -1490,8 +1662,11 @@ async def save_study(request: StudyRequest):
 
 
 @app.post("/observations")
-async def save_observations(observations: List[ObservationRequest]):
+async def save_observations(
+    observations: List[ObservationRequest], http_request: Request
+):
     """Write measurements into the record."""
+    require_operator(http_request)
     try:
         count = get_database().add_observations(
             [observation.model_dump() for observation in observations]
@@ -1502,8 +1677,9 @@ async def save_observations(observations: List[ObservationRequest]):
 
 
 @app.post("/reports")
-async def save_report(request: ReportRequest):
+async def save_report(request: ReportRequest, http_request: Request):
     """Write down that a report was exported."""
+    require_operator(http_request)
     try:
         return {"report": get_database().add_report(request.model_dump())}
     except Exception as exc:

@@ -58,6 +58,7 @@ held open cannot leak a file handle when the sidecar is killed.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import sqlite3
@@ -225,12 +226,85 @@ MIGRATIONS: List[tuple] = [
         ALTER TABLE clinical_score ADD COLUMN provenance TEXT;
         """,
     ),
+    (
+        6,
+        """
+        -- The audit trail is **append-only**.
+        --
+        -- A row of the trail may not be changed and may not be removed:
+        -- the triggers make the database refuse both.  A trail that can
+        -- be edited is not a trail, it is a log.
+        --
+        -- The two columns of the chain make a silent edit visible even
+        -- to somebody who has the file and a SQLite shell: every row
+        -- carries the hash of the row before it, so removing a row in
+        -- the middle breaks the chain at that point, and changing one
+        -- row breaks every row after it.
+        ALTER TABLE audit_log ADD COLUMN prev_hash TEXT;
+        ALTER TABLE audit_log ADD COLUMN row_hash TEXT;
+
+        CREATE TRIGGER audit_log_is_append_only_update
+        BEFORE UPDATE ON audit_log
+        BEGIN
+            SELECT RAISE(ABORT, 'the audit trail is append-only: a row may not be changed');
+        END;
+
+        CREATE TRIGGER audit_log_is_append_only_delete
+        BEFORE DELETE ON audit_log
+        BEGIN
+            SELECT RAISE(ABORT, 'the audit trail is append-only: a row may not be removed');
+        END;
+        """,
+    ),
+    (
+        7,
+        """
+        -- The trail says **who** did it, not only what was done.
+        --
+        -- The identifier of the operator is the one of the person who
+        -- unlocked the workstation.  A workstation that has never been
+        -- locked records an empty operator, and that empty value is
+        -- itself the fact that an auditor needs.
+        ALTER TABLE audit_log ADD COLUMN operator TEXT;
+        """,
+    ),
 ]
 
 
 def _now() -> str:
     """The current time, in UTC, in the ISO format of the record."""
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _audit_row_hash(
+    *,
+    at: str,
+    action: str,
+    entity: str,
+    entity_id: Optional[str],
+    operator: Optional[str],
+    detail: str,
+    prev_hash: str,
+) -> str:
+    """The hash of one row of the audit trail.
+
+    The hash covers every field of the row and the hash of the row
+    before it.  The fields are joined with a separator that cannot
+    appear in them, so that two different rows cannot be given the
+    same input by moving a character from one field to the next.
+    """
+    payload = "\x1f".join(
+        [
+            at,
+            action,
+            entity,
+            "" if entity_id is None else str(entity_id),
+            "" if operator is None else str(operator),
+            detail,
+            prev_hash,
+        ]
+    )
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
 #: The tables whose rows belong to exactly one patient.
@@ -415,20 +489,109 @@ class Database:
         entity: str,
         entity_id: Optional[str] = None,
         detail: Optional[Dict[str, Any]] = None,
+        operator: Optional[str] = None,
     ) -> None:
-        """Write one row into the audit trail."""
+        """Write one row into the audit trail.
+
+        The trail is **append-only** and **chained**.  The database
+        refuses an update and a delete of a row of the trail, and every
+        row carries the hash of the row before it.  A row that is
+        removed in the middle of the chain breaks the chain at that
+        point, and a row that is changed breaks every row after it, so
+        a silent edit does not stay silent.
+
+        The hash covers the moment, the action, the entity, the
+        identifier, the operator and the detail of the row, and the
+        hash of the row before it.  The detail is encrypted before it
+        is written, and the **plain** detail is hashed, so the chain is
+        over what was written and not over the ciphertext: two rows
+        with the same content have different ciphertexts and the same
+        hash.
+
+        The operator is the person who unlocked the workstation.  When
+        the workstation has never been locked there is no operator, and
+        the row says so with an empty value rather than with a name
+        that means nothing.
+        """
+        from api.identity import current_operator
+
+        who = operator if operator is not None else current_operator()
+        at = _now()
+        plain_detail = json.dumps(detail, sort_keys=True, default=str) if detail else ""
+        encrypted_detail = self._enc(plain_detail) if detail else None
+
+        previous = connection.execute(
+            "SELECT row_hash FROM audit_log ORDER BY id DESC LIMIT 1"
+        ).fetchone()
+        prev_hash = str(previous["row_hash"]) if previous and previous["row_hash"] else ""
+        row_hash = _audit_row_hash(
+            at=at,
+            action=action,
+            entity=entity,
+            entity_id=entity_id,
+            operator=who,
+            detail=plain_detail,
+            prev_hash=prev_hash,
+        )
+
         connection.execute(
-            "INSERT INTO audit_log (at, action, entity, entity_id, detail) VALUES (?, ?, ?, ?, ?)",
+            """
+            INSERT INTO audit_log
+                (at, action, entity, entity_id, operator, detail, prev_hash, row_hash)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """,
             (
-                _now(),
+                at,
                 action,
                 entity,
                 entity_id,
-                self._enc(
-                    json.dumps(detail, sort_keys=True, default=str) if detail else None
-                ),
+                who,
+                encrypted_detail,
+                prev_hash,
+                row_hash,
             ),
         )
+
+    def audit_chain_is_intact(self) -> Dict[str, Any]:
+        """Is the chain of the audit trail whole?
+
+        The answer is the point of the chain.  It walks the rows from
+        the first to the last and recomputes the hash of each one: a
+        row that was changed, a row that was removed or a row that was
+        inserted in the middle shows up here.  The check is read-only,
+        so an auditor can run it without touching the trail.
+        """
+        self._ready()
+        connection = self.connect()
+        try:
+            rows = connection.execute(
+                "SELECT * FROM audit_log ORDER BY id ASC"
+            ).fetchall()
+            expected_prev = ""
+            broken_at: Optional[int] = None
+            for row in rows:
+                recomputed = _audit_row_hash(
+                    at=str(row["at"] or ""),
+                    action=str(row["action"] or ""),
+                    entity=str(row["entity"] or ""),
+                    entity_id=row["entity_id"],
+                    operator=row["operator"],
+                    detail=self._dec(row["detail"]) or "",
+                    prev_hash=str(row["prev_hash"] or ""),
+                )
+                stored = str(row["row_hash"] or "")
+                if str(row["prev_hash"] or "") != expected_prev or stored != recomputed:
+                    broken_at = int(row["id"])
+                    break
+                expected_prev = stored
+            return {
+                "intact": broken_at is None,
+                "rows": len(rows),
+                "broken_at": broken_at,
+                "head": expected_prev,
+            }
+        finally:
+            connection.close()
 
     def list_audit(self, limit: int = 100) -> List[Dict[str, Any]]:
         """The most recent entries of the audit trail."""
@@ -438,7 +601,12 @@ class Database:
             rows = connection.execute(
                 "SELECT * FROM audit_log ORDER BY id DESC LIMIT ?", (int(limit),)
             ).fetchall()
-            return [dict(row) for row in rows]
+            entries = []
+            for row in rows:
+                entry = dict(row)
+                entry["detail"] = self._dec(entry.get("detail"))
+                entries.append(entry)
+            return entries
         finally:
             connection.close()
 

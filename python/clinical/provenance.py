@@ -31,13 +31,16 @@ from __future__ import annotations
 import hashlib
 import inspect
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 __all__ = [
     "RULE_VERSION",
     "rule_hash",
     "file_hash",
     "model_hash",
+    "model_files",
+    "weights_for_distribution",
+    "blocked_weight_files",
     "score_provenance",
     "model_provenance",
     "fingerprint",
@@ -60,6 +63,42 @@ _MODEL_FILES = {
     "prognostication": "prognostication_v1.onnx",
     "fusion": "fusion_v1.onnx",
 }
+
+
+def model_files() -> Dict[str, str]:
+    """The file of the weights of every model."""
+    return dict(_MODEL_FILES)
+
+
+def weights_for_distribution(distribution: str) -> List[str]:
+    """The weight files a distribution may ship.
+
+    A weight trained on a corpus that may not be redistributed carries
+    that restriction into the binary that ships it.  A commercial build
+    therefore does not carry it, and the file is not in the package at
+    all: a panel that is blocked at run time but whose weights are in
+    the installer is a licence breach waiting to be found.
+    """
+    from .evidence import commercial_blocked_panels
+
+    blocked = set(commercial_blocked_panels(distribution))
+    return [
+        filename
+        for panel, filename in sorted(_MODEL_FILES.items())
+        if panel not in blocked
+    ]
+
+
+def blocked_weight_files(distribution: str) -> List[str]:
+    """The weight files a distribution may **not** ship."""
+    from .evidence import commercial_blocked_panels
+
+    blocked = set(commercial_blocked_panels(distribution))
+    return [
+        filename
+        for panel, filename in sorted(_MODEL_FILES.items())
+        if panel in blocked
+    ]
 
 
 def _models_dir() -> Path:
