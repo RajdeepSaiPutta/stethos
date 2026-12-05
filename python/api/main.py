@@ -22,6 +22,7 @@ from datetime import datetime, timezone
 
 # Import plugins
 from plugins.base import registry, InferenceInput, InferenceOutput, FusionInput, FusionOutput
+from plugins.base.accelerator import cuda_device_available, rocm_device_available
 from plugins.base.model_manager import ModelManager
 from plugins.breath import register_breath_plugin
 from plugins.cxr import register_cxr_plugin
@@ -110,18 +111,34 @@ def _available_providers() -> List[str]:
 
 
 def _pick_device(override: Optional[str] = None) -> str:
-    """The execution provider the models should run on."""
+    """The execution provider the models should run on.
+
+    The provider has to be **usable**, not merely compiled in. The
+    CUDA build of the sidecar offers the CUDA provider on a machine
+    with no NVIDIA card, and asking for it there makes ONNX Runtime
+    load the provider library, fail the device query and fall back to
+    the CPU. The fallback works, but the answer the app shows would be
+    a device that does not exist. The driver is asked instead.
+    """
     available = _available_providers()
-    if override == "cuda" and "CUDAExecutionProvider" in available:
+    if (
+        override == "cuda"
+        and "CUDAExecutionProvider" in available
+        and cuda_device_available()
+    ):
         return "cuda"
-    if override == "rocm" and "ROCMExecutionProvider" in available:
+    if (
+        override == "rocm"
+        and "ROCMExecutionProvider" in available
+        and rocm_device_available()
+    ):
         return "rocm"
     if override == "cpu":
         return "cpu"
     # auto: best available accelerator, cpu as the floor
-    if "CUDAExecutionProvider" in available:
+    if "CUDAExecutionProvider" in available and cuda_device_available():
         return "cuda"
-    if "ROCMExecutionProvider" in available:
+    if "ROCMExecutionProvider" in available and rocm_device_available():
         return "rocm"
     return "cpu"
 
@@ -470,8 +487,12 @@ async def health_check():
         "device": DEVICE,
         "device_override": DEVICE_OVERRIDE,
         "execution_providers": providers,
-        "cuda_available": "CUDAExecutionProvider" in providers,
-        "rocm_available": "ROCMExecutionProvider" in providers,
+        "cuda_available": (
+            "CUDAExecutionProvider" in providers and cuda_device_available()
+        ),
+        "rocm_available": (
+            "ROCMExecutionProvider" in providers and rocm_device_available()
+        ),
         "gpu_name": gpu["name"],
         "gpu_memory_total_mb": gpu["memory_total_mb"],
         "loaded_plugins": [name for name, loaded in registry._loaded.items() if loaded],

@@ -26,6 +26,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+from plugins.base.accelerator import cuda_device_available, rocm_device_available
 from plugins.base.export import json_safe
 
 logger = logging.getLogger(__name__)
@@ -202,6 +203,15 @@ class ModelManager:
         ONNX Runtime names the AMD provider ``ROCMExecutionProvider``; the
         ROCm build of the sidecar has to ask for it explicitly, otherwise
         every model would silently fall back to the CPU.
+
+        A provider is only asked for when the machine really has the
+        device behind it. The provider list of ONNX Runtime says what
+        was compiled in, and the CUDA build of the sidecar offers the
+        CUDA provider on a laptop with no NVIDIA card. Asking for it
+        there loads the provider library, fails the device query and
+        falls back to the CPU - the fallback works, but the app asked
+        for something the machine cannot give. The probe in
+        :mod:`plugins.base.accelerator` asks the driver instead.
         """
         try:
             import onnxruntime as ort
@@ -210,9 +220,17 @@ class ModelManager:
         available = ort.get_available_providers()
         providers: List[Any] = []
         if self.prefer_cuda:
-            if "CUDAExecutionProvider" in available and not self.only_rocm:
+            if (
+                "CUDAExecutionProvider" in available
+                and not self.only_rocm
+                and cuda_device_available()
+            ):
                 providers.append(("CUDAExecutionProvider", {"device_id": 0}))
-            if "ROCMExecutionProvider" in available and not self.only_cuda:
+            if (
+                "ROCMExecutionProvider" in available
+                and not self.only_cuda
+                and rocm_device_available()
+            ):
                 providers.append(("ROCMExecutionProvider", {"device_id": 0}))
         providers.append("CPUExecutionProvider")
         return providers

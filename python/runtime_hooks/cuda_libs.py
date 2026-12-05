@@ -19,6 +19,13 @@ loader reads it once, when the process starts.
 
 The hook is a no-op on the CPU build: there is no ``nvidia`` directory
 and nothing to load.
+
+It is also a no-op on a machine that has no NVIDIA GPU. The CUDA build
+of the sidecar carries the CUDA runtime whether the machine has a card
+or not, and loading twenty-odd shared objects on a laptop that will
+never use them costs startup time for nothing. The driver is asked
+first, and the libraries are only loaded when there is a device to run
+on.
 """
 
 import os
@@ -32,9 +39,12 @@ if getattr(sys, "frozen", False):
         sys.path.insert(0, meipass)
 
 try:
-    from plugins.base.cuda_runtime import ensure_cuda_libraries_loaded
+    from plugins.base.accelerator import cuda_device_available
 
-    ensure_cuda_libraries_loaded()
+    if cuda_device_available():
+        from plugins.base.cuda_runtime import ensure_cuda_libraries_loaded
+
+        ensure_cuda_libraries_loaded()
 except Exception as exc:  # pragma: no cover - the fallback is best effort
     print(
         f"warning: the bundled CUDA libraries could not be preloaded ({exc})",

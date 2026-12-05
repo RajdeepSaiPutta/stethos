@@ -23,6 +23,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
+from plugins.base.accelerator import cuda_device_available, rocm_device_available
+
 logger = logging.getLogger(__name__)
 
 __all__ = [
@@ -71,9 +73,13 @@ def _ort_providers(prefer_cuda: bool = True) -> List[Any]:
         return []
     available = ort.get_available_providers()
     providers: List[Any] = []
-    if prefer_cuda and "CUDAExecutionProvider" in available:
+    # A provider is only asked for when the machine has the device
+    # behind it. The provider list of ONNX Runtime says what was
+    # compiled in, and the CUDA build of the sidecar offers the CUDA
+    # provider on a machine with no NVIDIA card.
+    if prefer_cuda and "CUDAExecutionProvider" in available and cuda_device_available():
         providers.append(("CUDAExecutionProvider", {"device_id": 0}))
-    if prefer_cuda and "ROCMExecutionProvider" in available:
+    if prefer_cuda and "ROCMExecutionProvider" in available and rocm_device_available():
         providers.append(("ROCMExecutionProvider", {"device_id": 0}))
     providers.append("CPUExecutionProvider")
     return providers
