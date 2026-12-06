@@ -42,8 +42,8 @@ the cpu runs the models when it does not, so a single install covers both
 cases.
 
 the linux packages of the two builds have different names — the nvidia one
-is `Stethos_0.3.0_amd64.deb` and the amd one
-`Stethos_0.3.0_amd64-rocm.deb` — so they can sit in the same download
+is `Stethos_0.4.0_amd64.deb` and the amd one
+`Stethos_0.4.0_amd64-rocm.deb` — so they can sit in the same download
 folder without overwriting each other. install **one or the other**, not
 both.
 
@@ -51,12 +51,12 @@ both.
 
 github does not accept a release asset of 2 GiB or more. the linux
 installers carry a gpu runtime and are larger than that, so each one is
-attached as numbered parts (`Stethos_0.3.0_amd64.deb.part00`,
+attached as numbered parts (`Stethos_0.4.0_amd64.deb.part00`,
 `.part01`, …). download every part of the file, join them in order, and
 verify the result against the checksum of the whole file:
 
 ```bash
-cat Stethos_0.3.0_amd64.deb.part* > Stethos_0.3.0_amd64.deb
+cat Stethos_0.4.0_amd64.deb.part* > Stethos_0.4.0_amd64.deb
 sha256sum -c SHA256SUMS-linux.txt
 ```
 

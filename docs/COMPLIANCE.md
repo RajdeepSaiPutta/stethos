@@ -24,7 +24,7 @@ the policies of a clinic.
 | Class | Examples | Where it sits | Encrypted at rest |
 | --- | --- | --- | --- |
 | Identifiers | Patient id, display name, date of birth, sex, operator name | SQLite store | No, by design (see below) |
-| Clinical narrative | Medicines, allergies, comorbidities, study summary and result, observation interpretation, report path, care-plan title, visit-note body, score inputs and result, provenance | SQLite store | **Yes**, AES-256-GCM |
+| Clinical narrative | Medicines, allergies, comorbidities, study summary and result, observation interpretation, report path, care-plan intent, title and author, visit-note title, body and author, score inputs and result, provenance | SQLite store | **Yes**, AES-256-GCM |
 | Numeric measurements | Height, weight, FEV1, FVC, oxygen saturation, every measured value and its unit | SQLite store | No, by design |
 | Images and recordings | DICOM files, NIfTI volumes, spirometry traces, audio | The file the clinician selected, read at the moment of inference | No, the file stays where it is |
 | Credentials | The PIN of every operator | `operators.json` next to the store, mode 0600 | The PIN is stretched with scrypt, never stored |
@@ -97,6 +97,12 @@ The moment an operator exists, the machine is locked:
   `x-stethos-operator`. A write without a valid operator session is
   refused.
 
+**The export of a patient is a write of patient data.** It carries the
+record out of the app and onto the disk, in a file that the encryption
+of the record does not cover, and it writes a row into the trail. It
+asks for the operator, and so does the removal of a score. The report
+of the current session and the FHIR bundle ask for it as well.
+
 **What the operator lock does not do.** It does not stop a person who
 has the session token of another person from using it. The trail says
 which operator session was open. It does not say which human hand was on
@@ -112,11 +118,24 @@ from one of three places, in this order:
 1. `STETHOS_RECORD_KEY`, which holds either 64 hexadecimal characters
    (the key itself) or a passphrase (stretched with scrypt);
 2. the file `stethos.key` next to the store, readable by its owner only;
-3. a new key, when the store is new.
+3. a new key, when the store is new, or when the store was written
+   before the encryption was turned on.
 
-A store that holds records and whose key is gone **cannot be read**, and
-the app refuses to open it rather than write over it. A lost key is a
-lost record, and the only honest answer is to say so.
+**The upgrade of a store written before the encryption.** The release
+before this one shipped without encryption at rest, so every
+installation that upgrades has a store whose clinical narrative is in
+the clear and whose key file is not there. The app tells that store
+from one whose key is lost: it looks for the marker that every
+ciphertext carries.
+
+* A store that holds **no encrypted value** was written before the
+  encryption was turned on. The app writes a key for it and encrypts
+  what is already in it, so the store is encrypted at rest from the
+  moment of the upgrade and not only from the next write. The work runs
+  once, and the store records in `store_crypto` that it has run.
+* A store that holds an **encrypted value** needs the key that wrote it.
+  The app refuses to open it rather than write over it. A lost key is a
+  lost record, and the only honest answer is to say so.
 
 **The limits of this control, stated plainly:**
 
@@ -143,6 +162,14 @@ breaks the chain at the next row.
 A deployment knows that its trail is whole without having to ask for it.
 The export of a patient carries the fingerprint of the build that wrote
 the records.
+
+The rows that were written before the chain existed carry no hash. The
+upgrade gives them one: it recomputes the chain of the whole trail from
+its first row to its last one, so that the trail of an installation that
+upgrades is whole from the beginning and the health answer does not
+report a break that nobody made. The triggers are put away for the
+length of that work and put back straight after it, and the trail is
+append-only again as soon as it is done.
 
 ### 2.6 Every result says where it came from
 

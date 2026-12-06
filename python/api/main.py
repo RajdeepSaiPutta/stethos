@@ -71,7 +71,7 @@ logger = logging.getLogger(__name__)
 
 app = FastAPI(
     title="Stethos Sidecar API",
-    version="0.3.0",
+    version="0.4.0",
     description="Local multimodal respiratory ML API"
 )
 

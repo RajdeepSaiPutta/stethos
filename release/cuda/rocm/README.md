@@ -58,7 +58,7 @@ downloaded ends in `.part00`, `.part01`, …, join the parts in order and
 check the whole file:
 
 ```bash
-cat Stethos_0.3.0_amd64-rocm.deb.part* > Stethos_0.3.0_amd64-rocm.deb
+cat Stethos_0.4.0_amd64-rocm.deb.part* > Stethos_0.4.0_amd64-rocm.deb
 sha256sum -c SHA256SUMS-linux-rocm.txt
 ```
 
