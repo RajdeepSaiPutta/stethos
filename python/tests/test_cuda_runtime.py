@@ -107,6 +107,42 @@ def test_the_windows_loader_loads_every_dll_by_full_path(tmp_path, monkeypatch):
     assert {Path(path).name for path in asked} == {"cublas64_12.dll", "cublasLt64_12.dll"}
 
 
+def test_the_windows_loader_retries_a_dll_whose_dependency_came_later(tmp_path, monkeypatch):
+    """``cublas64_12.dll`` imports ``cublasLt64_12.dll``, and sorts first.
+
+    Windows keeps a loaded module in the process, so a second attempt
+    after the dependency is in succeeds. The loader does not rely on the
+    order the file names happen to have.
+    """
+    import ctypes
+
+    from plugins.base import cuda_runtime
+
+    folder = tmp_path / "nvidia" / "cublas" / "bin"
+    folder.mkdir(parents=True)
+    (folder / "cublas64_12.dll").write_bytes(b"MZ")
+    (folder / "cublasLt64_12.dll").write_bytes(b"MZ")
+
+    loaded = set()
+
+    class FakeCDLL:
+        def __init__(self, path, *args, **kwargs):
+            name = Path(path).name
+            # The plain cuBLAS library needs cuBLASLt, which the alphabet
+            # makes the loader try second.
+            if name == "cublas64_12.dll" and "cublasLt64_12.dll" not in loaded:
+                raise OSError("cublasLt64_12.dll was not found")
+            loaded.add(name)
+
+    monkeypatch.setattr(cuda_runtime, "_IS_WINDOWS", True)
+    monkeypatch.setattr(ctypes, "CDLL", FakeCDLL)
+
+    directories = cuda_runtime.cuda_library_directories(tmp_path)
+
+    assert cuda_runtime.load_cuda_libraries(directories) == 2
+    assert loaded == {"cublas64_12.dll", "cublasLt64_12.dll"}
+
+
 def test_the_windows_loader_does_not_need_add_dll_directory(tmp_path, monkeypatch):
     """Python before 3.8 has no ``os.add_dll_directory``; loading still works."""
     import ctypes

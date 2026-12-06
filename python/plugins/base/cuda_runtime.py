@@ -237,17 +237,30 @@ def _load_windows_libraries(directories: Iterable[Path]) -> int:
     process: releasing it takes the folder off the path again.
     """
     loaded = 0
+    pending: List[Path] = []
     for directory in _ordered(directories):
         try:
             _WINDOWS_DLL_DIRECTORIES.append(os.add_dll_directory(str(directory)))
         except (AttributeError, OSError):  # pragma: no cover - old Python
             pass
-        for path in _library_files(directory):
+        pending.extend(_library_files(directory))
+
+    # A DLL can depend on one that sorts after it: ``cublas64_12.dll``
+    # imports ``cublasLt64_12.dll``, and the alphabet puts the first one
+    # first. A failed load is retried, because the dependency may have
+    # been loaded by then. Three passes are enough for the layers of the
+    # stack (runtime, cuBLAS, cuDNN), and a cycle would simply stop.
+    for _ in range(3):
+        failed: List[Path] = []
+        for path in pending:
             try:
                 ctypes.CDLL(str(path.resolve()))
                 loaded += 1
             except Exception:
-                continue
+                failed.append(path)
+        if len(failed) == len(pending):
+            break
+        pending = failed
     return loaded
 
 
