@@ -28,7 +28,7 @@ the policies of a clinic.
 | Numeric measurements | Height, weight, FEV1, FVC, oxygen saturation, every measured value and its unit | SQLite store | No, by design |
 | Images and recordings | DICOM files, NIfTI volumes, spirometry traces, audio | The file the clinician selected, read at the moment of inference | No, the file stays where it is |
 | Credentials | The PIN of every operator | `operators.json` next to the store, mode 0600 | The PIN is stretched with scrypt, never stored |
-| The trail | Who wrote what, when, and the hash of every row | The `audit_log` table of the same store | Hash-chained, not encrypted |
+| The trail | Who wrote what, when, and the hash of every row | The `audit_log` table of the same store | Hash-chained; the detail of every row is encrypted |
 | The build | The fingerprint of the weights and the rules | The binary, and the provenance block of every score | n/a |
 
 **The identifiers are in the clear on purpose.** They are the keys of the
@@ -157,6 +157,12 @@ refuses `UPDATE` and `DELETE` with a trigger, so a row cannot be edited
 or removed through the database. Each row carries the SHA-256 of its own
 content together with the hash of the row before it, so a removed row
 breaks the chain at the next row.
+
+The detail of every row is encrypted with the key of the store, like the
+rest of the clinical narrative. The hash covers the plain text, so the
+chain can be recomputed and checked without writing anything, and the
+reader of the file sees the action, the entity and the time but not the
+detail.
 
 `GET /health` walks the chain and recomputes every hash on every answer.
 A deployment knows that its trail is whole without having to ask for it.

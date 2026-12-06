@@ -76,8 +76,9 @@ The technical measures are set out in Annex 2. In summary:
   request from a foreign origin;
 * a workstation that has an operator is locked, and every write of
   patient data needs a valid operator session;
-* the audit trail is append-only and hash-chained, and its integrity is
-  checked on every health answer;
+* the audit trail is append-only and hash-chained, the detail of every
+  row is encrypted with the key of the record, and the integrity of the
+  chain is checked on every health answer;
 * the software makes no network call at run time.
 
 ### A4. The protections the Customer has to provide
@@ -313,7 +314,7 @@ what it does not do.
 | Encryption at rest of the clinical narrative | AES-256-GCM with a per-value nonce; the key from `STETHOS_RECORD_KEY` or from a key file of mode 0600 next to the store |
 | Access control of the application | A session token on every route of the sidecar, held with the permissions of the operating system, and a refusal of a request from a foreign origin |
 | Authentication of the user | An operator store with a scrypt-stretched PIN, an HMAC-signed operator session, and a refusal of every write of patient data without a valid operator session |
-| Integrity of the record of the events | An append-only audit trail, refused at the database level by triggers, and hash-chained with SHA-256; the chain is checked on every health answer |
+| Integrity of the record of the events | An append-only audit trail, refused at the database level by triggers, and hash-chained with SHA-256; the detail of every row is encrypted, and the chain is checked on every health answer |
 | Separation of the environments | No network call at run time; the sidecar binds to the loopback interface; the download of a model is refused with a 410 |
 | Recovery | The Customer's own backup, kept with the key, and its restore tested |
 | Vulnerability management | The security defects of the software are reported without undue delay and fixed in a release or in a documented mitigation |

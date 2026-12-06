@@ -282,6 +282,43 @@ patient cascades to their studies and still leaves the audit row.
   text, **unchanged**, onto a printable sheet; it does not add a section,
   correct a sentence or reorder the lines.
 
+### The safety layer
+
+The record of a patient is protected in three ways. Each of them says what it
+does and what it does not do, and `docs/COMPLIANCE.md` has the full account.
+
+- **The clinical narrative is encrypted at rest**, with AES-256-GCM and a
+  per-value nonce. The key is 32 bytes: it comes from `STETHOS_RECORD_KEY`, or
+  from a file of mode 0600 next to the store, or from a new key for a new
+  store. The identifiers and the numeric measurements stay in the clear by
+  design, because they are the keys of the joins and the axes of the queries.
+- **The workstation is locked.** A machine that has never been unlocked says
+  so: the header reads "unattended", `/health` reports
+  `workstation_locked: false`, and every row of the trail records an empty
+  operator. Once an operator exists, the machine is locked, and every write of
+  patient data, every export of a patient and every removal of a score asks
+  for the operator token. The PIN is stretched with scrypt, the session token
+  is signed with HMAC, and the front end keeps it in memory only: a reload
+  re-locks the workstation.
+- **The trail is append-only and hash-chained.** A trigger refuses `UPDATE`
+  and `DELETE` on the `audit_log` table, and every row carries the SHA-256 of
+  its own content together with the hash of the row before it, so a removed
+  row breaks the chain at the next row. `GET /health` walks the chain and
+  recomputes every hash on every answer, so a deployment knows that its trail
+  is whole without having to ask for it.
+
+The sidecar refuses every request that does not carry the token of the
+session, `/health` included, and it rejects a request from a foreign
+`Origin`. The token is a random 43-character secret in a file of mode 0600,
+and the shell of the app reads it at run time. It is not in the shipped
+bundle, and the CI build fails if it finds it there.
+
+A store written before the encryption was turned on is opened, encrypted and
+given its chain, instead of being refused, so that the record of an
+installation that upgrades is not lost. A store whose values are encrypted
+and whose key is gone is refused, because the record cannot be read without
+that key.
+
 ### Clinical scores
 
 The **Clinical Scores** view computes **58 published instruments**, grouped
