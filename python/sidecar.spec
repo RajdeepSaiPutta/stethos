@@ -158,16 +158,25 @@ try:
         if not nvidia.is_dir():
             continue
         for package in sorted(nvidia.iterdir()):
-            lib = package / "lib"
-            if not lib.is_dir() or package.name in seen_packages:
+            if package.name in seen_packages:
                 continue
-            seen_packages.add(package.name)
-            for so in sorted(lib.iterdir()):
-                if so.is_symlink() or not so.is_file():
+            # The wheel lays the libraries out in ``lib`` on Linux and in
+            # ``bin`` on Windows. The folder is kept as it is, so that the
+            # runtime hook can add it to the search path of the process.
+            for folder in ("lib", "bin"):
+                lib = package / folder
+                if not lib.is_dir():
                     continue
-                if ".so" not in so.name and ".dll" not in so.name:
-                    continue
-                binaries.append((str(so), str(Path("nvidia") / package.name / "lib")))
+                seen_packages.add(package.name)
+                for so in sorted(lib.iterdir()):
+                    if so.is_symlink() or not so.is_file():
+                        continue
+                    if ".so" not in so.name and ".dll" not in so.name:
+                        continue
+                    binaries.append(
+                        (str(so), str(Path("nvidia") / package.name / folder))
+                    )
+                break
 except Exception:  # pragma: no cover - build-time convenience only
     pass
 

@@ -241,6 +241,20 @@ jobs:
             cuda: false
             rocm: false
             suffix: ""
+          # The Windows build with the CUDA runtime in the sidecar. The
+          # same `onnxruntime-gpu` wheel as the Linux build, with the CUDA
+          # 12 runtime and cuDNN 9 from the `nvidia-*-cu12` wheels, and
+          # the sidecar asks `nvcuda.dll` whether a card is there before
+          # it asks for the provider. A machine with an NVIDIA card runs
+          # the models on it; a machine without one runs them on the CPU
+          # from the same installer.
+          - os: windows-latest
+            label: Windows x64 (CPU + NVIDIA CUDA)
+            platform: windows
+            bundles: nsis,msi
+            cuda: true
+            rocm: false
+            suffix: "-cuda"
           - os: macos-latest
             label: macOS arm64 (CPU)
             platform: macos
@@ -296,7 +310,7 @@ jobs:
           fi
           FREE_MB=$(df -m "$TARGET" | awk 'NR==2 {gsub(/[^0-9]/,"",$4); print $4}')
           echo "free disk on ${TARGET}: ${FREE_MB} MB"
-          REQUIRED_MB=${{ matrix.platform == 'linux' && '9000' || '5000' }}
+          REQUIRED_MB=${{ matrix.platform == 'linux' && '9000' || (matrix.platform == 'windows' && matrix.cuda && '7000' || '5000') }}
           if [ -z "$FREE_MB" ] || [ "$FREE_MB" -lt "$REQUIRED_MB" ]; then
             echo "::error::only ${FREE_MB} MB free on the runner, ${REQUIRED_MB} MB are needed."
             echo "::error::the sidecar, the Tauri bundle and the installer all stage a copy."
@@ -403,6 +417,22 @@ jobs:
           python -m pip install -r "$REQ"
           python -m PyInstaller --clean -y sidecar.spec
 
+      # A CUDA build is only a CUDA build if the libraries the provider
+      # links are inside the bundle. The provider loads them by name, and
+      # a name that is not there does not raise: ONNX Runtime falls back
+      # to the CPU and the app reports a CPU device on a machine with a
+      # GPU. The archive of the frozen sidecar is read here, before the
+      # installer is packaged, so that a build that lost cuBLAS stops the
+      # release instead of shipping as a slow CPU build twice the size.
+      - name: The CUDA libraries travel with the sidecar
+        if: matrix.cuda
+        shell: bash
+        working-directory: python
+        run: |
+          exe="dist/stethos-sidecar"
+          if [ -f "dist/stethos-sidecar.exe" ]; then exe="dist/stethos-sidecar.exe"; fi
+          python scripts/check_cuda_bundle.py "$exe"
+
       # The runner has ~14 GB of free disk. The AppImage bundling stages a
       # second copy of the sidecar, so everything that is no longer needed
       # has to go before the installers are built.
@@ -428,7 +458,7 @@ jobs:
           fi
           FREE_MB=$(df -m "$TARGET" | awk 'NR==2 {gsub(/[^0-9]/,"",$4); print $4}')
           echo "free disk on ${TARGET}: ${FREE_MB} MB"
-          REQUIRED_MB=${{ matrix.platform == 'linux' && '6000' || '4000' }}
+          REQUIRED_MB=${{ matrix.platform == 'linux' && '6000' || (matrix.platform == 'windows' && matrix.cuda && '7000' || '4000') }}
           if [ -z "$FREE_MB" ] || [ "$FREE_MB" -lt "$REQUIRED_MB" ]; then
             echo "::error::only ${FREE_MB} MB free after the sidecar build, ${REQUIRED_MB} MB are needed for the installers."
             exit 1
@@ -476,6 +506,9 @@ jobs:
           # build.
           readme=""
           if [ "${{ matrix.rocm }}" = "true" ]; then readme="../cuda/rocm/README.md"; fi
+          if [ "${{ matrix.cuda }}" = "true" ] && [ "${{ matrix.platform }}" = "windows" ]; then
+            readme="../cuda/windows/README.md"
+          fi
           if [ -n "$readme" ] && [ -f "$readme" ]; then cp "$readme" README.md; fi
           if [ -f README.md ]; then mv README.md "README-${{ matrix.platform }}${suffix}.md"; fi
 

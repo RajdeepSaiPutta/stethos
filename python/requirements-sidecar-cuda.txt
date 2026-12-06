@@ -1,16 +1,31 @@
-# CUDA build of the inference sidecar (Linux only).
+# CUDA build of the inference sidecar (Linux and Windows).
 #
 #   python -m pip install -r requirements-sidecar-cuda.txt
 #
 # `onnxruntime-gpu` replaces the CPU wheel: the ONNX Runtime CUDA execution
-# provider needs the CUDA 12 runtime libraries and cuDNN 9. They are
-# installed as the `cuda` and `cudnn` extras of the wheel, so the sidecar
-# bundle carries them (sidecar.spec copies the `nvidia` directory into the
-# bundle) and does not need a system-wide CUDA toolkit.
+# provider needs the CUDA 12 runtime libraries and cuDNN 9. The `cuda` and
+# `cudnn` extras install them from PyPI, in the `nvidia` directory of
+# site-packages, and `sidecar.spec` copies that directory into the bundle.
+# The sidecar then runs on the GPU of the machine and does not need a
+# system-wide CUDA toolkit.
 #
-# The version is pinned to the 1.23 series on purpose: that is the last
+# cuBLAS is asked for by name, and the reason is worth writing down. The
+# CUDA provider links `cublas64_12.dll` (Windows) and `libcublas.so.12`
+# (Linux), but the `cuda` extra of ONNX Runtime 1.23 does not list cuBLAS:
+# it arrives today only because the cuDNN wheel depends on it. A build
+# that lost cuBLAS would not fail loudly - ONNX Runtime falls back to the
+# CPU, and a machine with a GPU runs like one without. Naming the wheel
+# here makes the library part of the request instead of a side effect of
+# the cuDNN package.
+#
+# The ceiling keeps Linux and Windows on the same cuBLAS: the newest
+# release of `nvidia-cublas-cu12` (12.9.3.13) ships no Windows wheel, so
+# Linux would resolve to it and Windows to 12.9.2.10. Both are CUDA 12 and
+# either works, but one version for both packages is one version to test.
+#
+# ONNX Runtime is pinned to the 1.23 series on purpose: that is the last
 # series built against CUDA 12. Later ones need CUDA 13, which needs a
-# much newer driver than the one the CUDA 12 runtime of the previous
-# installers asked for.
+# much newer driver than the CUDA 12 runtime asks for.
 -r requirements-sidecar-base.txt
 onnxruntime-gpu[cuda,cudnn]==1.23.*
+nvidia-cublas-cu12<12.9.3

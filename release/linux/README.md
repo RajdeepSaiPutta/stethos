@@ -13,7 +13,7 @@ have.
 | `Stethos-<version>-1.x86_64.rpm` | fedora, rhel, opensuse |
 | `Stethos_<version>_amd64.AppImage` | any distro, no root |
 
-the packages are about **2.1 GiB** each, because the cuda 12.9 runtime and
+the packages are about **2.1 GiB** each, because the cuda 12 runtime and
 the cudnn libraries are inside them. that is the price of the gpu being
 there on a machine that has one.
 

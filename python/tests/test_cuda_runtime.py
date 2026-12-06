@@ -62,6 +62,71 @@ def test_a_package_is_taken_from_one_directory_only(tmp_path):
     assert directories == [] or all(path.parent.parent.parent != second for path in directories)
 
 
+def test_a_windows_layout_is_found_under_bin(tmp_path):
+    """The Windows wheels use ``bin`` where the Linux wheels use ``lib``."""
+    nvidia = tmp_path / "nvidia"
+    (nvidia / "cublas" / "bin").mkdir(parents=True)
+    (nvidia / "cudnn" / "bin").mkdir(parents=True)
+
+    directories = cuda_library_directories(tmp_path)
+
+    assert sorted(path.parent.name for path in directories) == ["cublas", "cudnn"]
+    assert all(path.name == "bin" for path in directories)
+
+
+def test_the_windows_loader_loads_every_dll_by_full_path(tmp_path, monkeypatch):
+    """A DLL that is loaded by its path satisfies the provider's import.
+
+    ONNX Runtime loads the provider with ``LOAD_WITH_ALTERED_SEARCH_PATH``,
+    which does not search the folders of the process, so the DLLs of the
+    wheels have to be in the process before the provider asks for them.
+    """
+    import ctypes
+
+    from plugins.base import cuda_runtime
+
+    cublas = tmp_path / "nvidia" / "cublas" / "bin"
+    cublas.mkdir(parents=True)
+    (cublas / "cublas64_12.dll").write_bytes(b"MZ")
+    (cublas / "cublasLt64_12.dll").write_bytes(b"MZ")
+
+    asked = []
+
+    class FakeCDLL:
+        def __init__(self, path, *args, **kwargs):
+            asked.append(path)
+
+    monkeypatch.setattr(cuda_runtime, "_IS_WINDOWS", True)
+    monkeypatch.setattr(ctypes, "CDLL", FakeCDLL)
+
+    directories = cuda_runtime.cuda_library_directories(tmp_path)
+    loaded = cuda_runtime.load_cuda_libraries(directories)
+
+    assert loaded == 2
+    assert all(path.endswith(".dll") for path in asked)
+    assert {Path(path).name for path in asked} == {"cublas64_12.dll", "cublasLt64_12.dll"}
+
+
+def test_the_windows_loader_does_not_need_add_dll_directory(tmp_path, monkeypatch):
+    """Python before 3.8 has no ``os.add_dll_directory``; loading still works."""
+    import ctypes
+    import os
+
+    from plugins.base import cuda_runtime
+
+    folder = tmp_path / "nvidia" / "cublas" / "bin"
+    folder.mkdir(parents=True)
+    (folder / "cublas64_12.dll").write_bytes(b"MZ")
+
+    monkeypatch.setattr(cuda_runtime, "_IS_WINDOWS", True)
+    monkeypatch.delattr(os, "add_dll_directory", raising=False)
+    monkeypatch.setattr(ctypes, "CDLL", lambda path, *a, **k: None)
+
+    directories = cuda_runtime.cuda_library_directories(tmp_path)
+
+    assert cuda_runtime.load_cuda_libraries(directories) == 1
+
+
 def test_a_broken_library_is_not_fatal(tmp_path):
     library = tmp_path / "libcudart.so.12"
     library.write_bytes(b"this is not an ELF file")

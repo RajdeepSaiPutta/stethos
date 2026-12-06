@@ -13,6 +13,7 @@ the binaries are also in the folders below on a machine that built them.
 release/
 ├── linux/            cpu + cuda  .deb  .rpm  .AppImage  (+ install-linux.sh, README)
 ├── cuda/rocm/        cpu + rocm  .deb  .rpm  .AppImage  (README)
+├── cuda/windows/     cpu + cuda  .exe (nsis)  .msi  (README)
 ├── windows/          cpu  .exe (nsis)  .msi
 └── macos/            cpu  .dmg
 ```
@@ -20,12 +21,13 @@ release/
 every platform folder gets a checksum file next to the installers. the file
 is named after the platform and the variant — `SHA256SUMS-linux.txt`,
 `SHA256SUMS-linux-rocm.txt`, `SHA256SUMS-windows.txt`,
-`SHA256SUMS-macos.txt`. verify with:
+`SHA256SUMS-windows-cuda.txt`, `SHA256SUMS-macos.txt`. verify with:
 
 ```bash
 sha256sum -c SHA256SUMS-linux.txt        # linux
 shasum -a 256 -c SHA256SUMS-macos.txt    # macos
-certutil -hashfile <file> SHA256         # windows
+certutil -hashfile <file> SHA256         # windows, against SHA256SUMS-windows.txt
+certutil -hashfile <file> SHA256         # windows cuda, against SHA256SUMS-windows-cuda.txt
 ```
 
 ## which build?
@@ -34,6 +36,7 @@ certutil -hashfile <file> SHA256         # windows
 | --- | --- | --- | --- |
 | **cpu + cuda** | linux x64 | ~2.1 GiB | one executable with the cpu runtime and the nvidia cuda runtime in it. runs the models on an nvidia gpu when the machine has one and on the cpu when it does not. requires a driver that supports **cuda 12.9** (575.51.03 or newer) for the gpu path. |
 | **cpu + rocm** | linux x64 | ~2.0 GiB | one executable with the cpu runtime and the amd rocm runtime in it. runs the models on an amd gpu when the machine has one and on the cpu when it does not. requires an amd gpu supported by **ROCm 6.1** and the amdgpu kernel driver for the gpu path. |
+| **cpu + cuda** | windows x64 | ~1.5 GiB | one executable with the cpu runtime and the nvidia cuda runtime in it. runs the models on an nvidia gpu when the machine has a driver that supports cuda 12 (527.41 or newer), and on the cpu when it does not. |
 | **cpu** | windows, macos arm64 | ~190–340 MiB | runs everywhere. the sidecar reports the provider it selected on `/health`. |
 
 every linux package installs the same program: `/usr/bin/stethos` and
@@ -82,6 +85,8 @@ the `-rocm` suffix.
 
 run `Stethos_<version>_x64-setup.exe` (recommended) or `Stethos_<version>_x64_en-US.msi`. the installer creates a start-menu shortcut and an optional desktop shortcut.
 
+if the machine has an nvidia card, use the `-cuda` installer instead (`Stethos_<version>_x64-setup-cuda.exe` or `Stethos_<version>_x64_en-US-cuda.msi`). it carries the cuda 12 runtime and runs the models on the gpu when the driver supports it, and on the cpu when it does not. install **one or the other**, not both.
+
 ### macos
 
 open `Stethos_<version>_aarch64.dmg` (apple silicon), drag stethos into **applications**, then launch it from launchpad. the build is ad-hoc signed; on first launch use **system settings → privacy & security → open anyway** if gatekeeper asks. no intel build is shipped.
@@ -92,15 +97,21 @@ stethos uses the gpu when the machine can provide it and falls back to the
 cpu otherwise. the installer bundles the inference engine that matches its
 build:
 
-- **cpu + cuda build** (linux x64): ships the cuda 12.9 runtime and the
-  cudnn libraries next to the cpu provider, so `/health` reports
-  `"device": "cuda"` when an nvidia gpu and a driver that supports it are
-  there. these packages are ~2.1 GiB.
+- **cpu + cuda build** (linux x64 and windows x64): ships the cuda 12 runtime,
+  cublas and the cudnn libraries next to the cpu provider, so `/health`
+  reports `"device": "cuda"` when an nvidia gpu and a driver that supports it
+  are there. the linux packages are ~2.1 GiB; the windows one is ~1.5 GiB.
 - **cpu + rocm build** (linux x64): ships the ROCm runtime libraries (hip,
   miopen, rocm-smi, roctracer) next to the cpu provider, so onnx runtime
   can register its `ROCMExecutionProvider`. these packages are ~2.0 GiB.
 - **cpu build** (windows, macos arm64): ~190–340 MiB. it runs on the cpu
   and reports the providers it selected.
+
+the gpu path of the windows cuda build has not been run on windows hardware
+in this release. the build carries every library the provider links (the
+release gate reads the frozen sidecar and refuses a cuda build that lost
+one), and the cpu fallback is the path that every windows machine takes
+today. `/health` reports `"device"` so a machine says which one it is on.
 
 the sidecar asks the driver whether a gpu is really there before it asks
 onnx runtime for a gpu provider, so the device it reports is the device

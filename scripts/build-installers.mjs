@@ -66,26 +66,21 @@ function buildSidecar(triple) {
   if (!existsSync(built)) {
     const python = process.env.PYTHON || (PLATFORM === 'windows' ? 'python' : 'python3')
     console.log('\nSidecar binary not found - building it with PyInstaller...')
-    
-    // Install torch (CPU, CUDA, or ROCm depending on flag)
-    let torchIndexUrl = 'https://download.pytorch.org/whl/cpu'
-    let torchVariant = 'CPU'
+
+    // There is no torch in any of these builds: every shipped model runs
+    // through ONNX Runtime, and torch is only in `requirements-train.txt`.
+    // Installing it here would add two gigabytes and a second copy of the
+    // CUDA libraries, at versions the sidecar did not ask for.
     let requirements = 'requirements-sidecar.txt'
     if (withCuda) {
-      torchIndexUrl = 'https://download.pytorch.org/whl/cu121'
-      torchVariant = 'CUDA'
       requirements = 'requirements-sidecar-cuda.txt'
     } else if (withRocm) {
-      torchIndexUrl = 'https://download.pytorch.org/whl/rocm6.1'
-      torchVariant = 'ROCm'
       requirements = 'requirements-sidecar-rocm.txt'
     }
-    console.log(`Installing torch (${torchVariant})...`)
     run(python, ['-m', 'pip', 'install', '--upgrade', 'pip'], PYTHON_DIR)
-    run(python, ['-m', 'pip', 'install', 'torch', 'torchvision', 'torchaudio', '--index-url', torchIndexUrl], PYTHON_DIR)
-    
-    // Install remaining requirements (the ONNX Runtime flavour matches the
-    // GPU backend: CPU, CUDA or ROCm execution provider).
+
+    // Install the requirements of the chosen backend (the ONNX Runtime
+    // flavour matches it: CPU, CUDA or ROCm execution provider).
     run(python, ['-m', 'pip', 'install', '-r', requirements], PYTHON_DIR)
     
     run(python, ['-m', 'PyInstaller', '--clean', '-y', 'sidecar.spec'], PYTHON_DIR)
