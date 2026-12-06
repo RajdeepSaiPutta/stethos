@@ -191,6 +191,22 @@ The commercial distribution refuses the panels whose weights carry a
 licence that forbids it, at run time and at package time. The refusal is
 a 403 with a reason, not a silent blank.
 
+### 2.8 The third-party runtime inside the installer
+
+The installer carries the runtime the app needs, so that a machine does
+not need Python, a package index or a network connection. ONNX Runtime
+(MIT), the Python runtime (PSF), NumPy (BSD) and the reference tables
+transcribed from `pyspiro` (MIT) travel in every build, and the CUDA
+builds add the NVIDIA CUDA 12 runtime, cuBLAS, cuFFT, cuRAND, NVRTC and
+cuDNN 9. The NVIDIA libraries are redistributed unmodified, as the CUDA
+Toolkit EULA permits for the files in its Attachment A, and the app links
+against them without patching them. The sidecar also carries the model
+weights; their licences are separate and are recorded in
+`python/compliance/licences.py` and in `docs/LICENSING.md`.
+
+The GPU is optional in every build. A machine without an NVIDIA card, or
+with a driver older than CUDA 12, runs the same models on the CPU.
+
 ---
 
 ## 3. What the software cannot do

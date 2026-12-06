@@ -140,8 +140,9 @@ impl SidecarManager {
         }
 
         // Wait for sidecar to be ready. Model loading happens during startup
-        // and can take a while on slow disk / cold cache — the bundled
-        // one-file build unpacks PyTorch first, so allow 120s.
+        // and can take a while on a slow disk or a cold cache: the one-file
+        // build unpacks the runtime to a temporary directory on every
+        // launch, and the CUDA build is about two gigabytes, so allow 120s.
         for _ in 0..240 {
             tokio::time::sleep(tokio::time::Duration::from_millis(500)).await;
             if Self::healthy_wait(1).await {

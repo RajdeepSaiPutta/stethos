@@ -208,6 +208,13 @@ The arithmetic of a published scale is not copyrightable. The wording and the la
 - **Licence.** MIT Licence, Copyright (c) 2024 OnlineArts
 - **What has to happen.** Nothing is owed beyond shipping the notice of the licence. The package carries it in python/clinical/data/pft/LICENSE-pyspiro.
 
+### The NVIDIA CUDA runtime of the GPU builds
+
+- **Identifier.** `nvidia_cuda_runtime`
+- **Source.** the `nvidia-*-cu12` wheels: the CUDA 12 runtime, cuBLAS, cuFFT, cuRAND, NVRTC and cuDNN 9
+- **Licence.** the NVIDIA CUDA Toolkit EULA, which permits the redistribution of the files in its Attachment A when they are redistributed unmodified and as part of an application
+- **What has to happen.** Nothing is owed for the bundled files beyond shipping them unmodified and keeping this notice. The app does not patch them, does not ship the toolkit (compiler, headers, samples) and does not require a system-wide CUDA installation. The GPU is optional: every build runs on the CPU without them.
+
 ### Inter (SIL Open Font License) and the fonts of the interface
 
 - **Identifier.** `sil_font`

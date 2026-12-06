@@ -433,6 +433,17 @@ jobs:
           if [ -f "dist/stethos-sidecar.exe" ]; then exe="dist/stethos-sidecar.exe"; fi
           python scripts/check_cuda_bundle.py "$exe"
 
+      # The archive check proves the names are in the bundle. This proves
+      # the imports resolve: the provider is loaded, without a GPU and
+      # without initialising a device, against the libraries the sidecar
+      # preloads. A cuBLAS of the wrong version passes the name check and
+      # fails here.
+      - name: The provider loads against the CUDA libraries
+        if: matrix.cuda
+        shell: bash
+        working-directory: python
+        run: python scripts/check_cuda_provider.py
+
       # The runner has ~14 GB of free disk. The AppImage bundling stages a
       # second copy of the sidecar, so everything that is no longer needed
       # has to go before the installers are built.
@@ -440,6 +451,7 @@ jobs:
         shell: bash
         run: |
           python -m pip cache purge || true
+          rm -rf python/build || true
           rm -rf ~/.cache/pip || true
           rm -rf /var/cache/apt/archives/*.deb || true
           sudo apt-get clean || true
@@ -544,6 +556,18 @@ jobs:
         with:
           path: dist
           merge-multiple: true
+
+      - uses: actions/checkout@v4
+
+      # The licence audit and the terms travel with the download. A person
+      # who installs the package can read what it carries and what it does
+      # not promise without cloning the repository.
+      - name: The terms travel with the release
+        shell: bash
+        run: |
+          cp docs/LICENSING.md dist/LICENSING.md
+          cp docs/EULA.md dist/EULA.md
+          cp docs/COMPLIANCE.md dist/COMPLIANCE.md
 
       # GitHub rejects a release asset of 2 GiB or more. The CUDA
       # installers are 2.09-2.16 GiB, so each one is split into parts

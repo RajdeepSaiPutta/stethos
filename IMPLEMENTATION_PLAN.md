@@ -771,7 +771,7 @@ Every row carries the commit that landed it. `—` = not yet applicable.
 | ID | Task | Status | Commit | Date | Notes |
 |---|---|---|---|---|---|
 | W0-01 | Remove HuggingFace links from README; point installs at GitHub Releases | ✅ done | `0e478cf` | 2026-11-28 | test data → `test-data/` |
-| W0-02 | Release matrix: Linux CPU/CUDA/ROCm, Windows CPU, macOS arm64 | ✅ done | `7a4c8af` | 2026-11-28 | Windows CUDA removed (no CUDA toolkit on `windows-latest`) |
+| W0-02 | Release matrix: Linux CPU/CUDA/ROCm, Windows CPU/CUDA, macOS arm64 | ✅ done | `7a4c8af` | 2026-11-28 | Windows CUDA came back in 0.4.0: the runtime comes from the `nvidia-*-cu12` wheels, not from a toolkit on the runner |
 | W0-03 | Fix Windows x64 sidecar build failure in `build-installers` workflow | ✅ done | `4bffe75` | 2026-11-28 | run `46156370368` failed because the step used bash `if/fi` on the default PowerShell shell → step now pins `shell: bash`; **Windows leg verified green in run `46173705269`** |
 | W0-04 | Canonical implementation plan lives in repo, updated every task | ✅ done | `0e478cf` | 2026-11-28 | `IMPLEMENTATION_PLAN.md` at repo root |
 | W0-05 | `python/plugins/base.py` → `python/plugins/base/` package (unblocks `base/*` modules) | ✅ done | `c0e5eb0` | 2026-11-28 | `from plugins.base import ...` unchanged |
@@ -1293,8 +1293,8 @@ epoch sequence is not contiguous.
 | Linux x64 | CPU + AMD ROCm 6.1 in one executable | `.deb`, `.rpm`, `.AppImage` | ✅ workflow |
 | Windows x64 | CPU | `.msi`, `.exe` (NSIS) | ✅ workflow — run `46269937611` passed |
 | macOS arm64 | CPU | `.app`, `.dmg` | ✅ workflow |
-| Windows x64 | CUDA | — | ➖ dropped: no CUDA toolkit on `windows-latest` |
-| Windows x64 | ROCm | — | ➖ dropped: no official PyTorch ROCm wheels for Windows |
+| Windows x64 | CUDA | `.msi`, `.exe` (NSIS), `-cuda` in the name | ✅ workflow since 0.4.0; the runtime comes from the `nvidia-*-cu12` wheels and the frozen bundle is checked for cudart, cuBLAS, cuDNN and cuFFT |
+| Windows x64 | ROCm | — | ➖ dropped: AMD publishes no ROCm wheels for Windows |
 | macOS arm64 | Metal / MPS | — | ➖ dropped: no MPS execution provider in ONNX Runtime |
 
 ---
