@@ -27,7 +27,15 @@ from plugins.base.cuda_runtime import (  # noqa: E402
     cuda_library_directories,
     ensure_cuda_libraries_loaded,
     load_cuda_libraries,
+    nvidia_library_files,
 )
+
+
+def _touch(path: Path, name: str) -> Path:
+    path.mkdir(parents=True, exist_ok=True)
+    file = path / name
+    file.write_bytes(b"x")
+    return file
 
 
 def test_a_machine_without_the_wheels_has_no_directories(tmp_path):
@@ -36,8 +44,8 @@ def test_a_machine_without_the_wheels_has_no_directories(tmp_path):
 
 def test_the_directories_are_found_under_the_nvidia_directory(tmp_path):
     nvidia = tmp_path / "nvidia"
-    (nvidia / "cublas" / "lib").mkdir(parents=True)
-    (nvidia / "cudnn" / "lib").mkdir(parents=True)
+    _touch(nvidia / "cublas" / "lib", "libcublas.so.12")
+    _touch(nvidia / "cudnn" / "lib", "libcudnn.so.9")
 
     directories = cuda_library_directories(tmp_path)
 
@@ -53,25 +61,52 @@ def test_a_package_is_taken_from_one_directory_only(tmp_path):
     """
     first = tmp_path / "first" / "nvidia" / "cudnn" / "lib"
     second = tmp_path / "second" / "nvidia" / "cudnn" / "lib"
-    first.mkdir(parents=True)
-    second.mkdir(parents=True)
+    _touch(first, "libcudnn.so.9")
+    _touch(second, "libcudnn.so.9")
 
     # The bundle root is checked first, then the site-packages.
     directories = cuda_library_directories(tmp_path / "first")
 
-    assert directories == [] or all(path.parent.parent.parent != second for path in directories)
+    assert [path.parent.parent.parent for path in directories] == [tmp_path / "first"]
 
 
-def test_a_windows_layout_is_found_under_bin(tmp_path):
+def test_a_windows_layout_is_found_under_bin(tmp_path, monkeypatch):
     """The Windows wheels use ``bin`` where the Linux wheels use ``lib``."""
+    from plugins.base import cuda_runtime
+
+    monkeypatch.setattr(cuda_runtime, "_IS_WINDOWS", True)
     nvidia = tmp_path / "nvidia"
-    (nvidia / "cublas" / "bin").mkdir(parents=True)
-    (nvidia / "cudnn" / "bin").mkdir(parents=True)
+    _touch(nvidia / "cublas" / "bin", "cublas64_12.dll")
+    _touch(nvidia / "cudnn" / "bin", "cudnn64_9.dll")
 
     directories = cuda_library_directories(tmp_path)
 
     assert sorted(path.parent.name for path in directories) == ["cublas", "cudnn"]
     assert all(path.name == "bin" for path in directories)
+
+
+def test_a_windows_lib_folder_without_dlls_does_not_hide_the_bin_folder(
+    tmp_path, monkeypatch
+):
+    """The CUDA runtime wheel on Windows ships ``lib/x64/*.lib`` too.
+
+    ``cudart64_12.dll`` is in ``bin``. Taking the first folder that exists
+    puts the DLL nowhere, and the provider then falls back to the CPU on a
+    machine with a card.
+    """
+    from plugins.base import cuda_runtime
+
+    monkeypatch.setattr(cuda_runtime, "_IS_WINDOWS", True)
+    package = tmp_path / "nvidia" / "cuda_runtime"
+    _touch(package / "lib" / "x64", "cudart.lib")
+    dll = _touch(package / "bin", "cudart64_12.dll")
+
+    directories = cuda_library_directories(tmp_path)
+
+    assert directories == [package / "bin"]
+
+    pairs = nvidia_library_files([tmp_path])
+    assert pairs == [(dll, Path("nvidia") / "cuda_runtime" / "bin")]
 
 
 def test_the_windows_loader_loads_every_dll_by_full_path(tmp_path, monkeypatch):

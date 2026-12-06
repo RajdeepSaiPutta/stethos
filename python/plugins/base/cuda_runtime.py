@@ -53,12 +53,13 @@ import logging
 import os
 import sys
 from pathlib import Path
-from typing import Any, Iterable, List, Optional
+from typing import Any, Iterable, List, Optional, Tuple
 
 logger = logging.getLogger(__name__)
 
 __all__ = [
     "cuda_library_directories",
+    "nvidia_library_files",
     "load_cuda_libraries",
     "ensure_cuda_libraries_loaded",
 ]
@@ -137,6 +138,24 @@ def _site_packages() -> List[Path]:
     return directories
 
 
+def _library_folder(package: Path) -> Optional[Path]:
+    """The folder of a package that holds the libraries of this platform.
+
+    The wheels use ``lib`` on Linux and ``bin`` on Windows, but a Windows
+    wheel can also ship a ``lib`` folder with the import libraries
+    (``.lib``) of the compiler, and that folder has no DLL in it. The
+    folder is chosen by what is inside it, not by its name.
+    """
+    folders = ("bin", "lib") if _IS_WINDOWS else ("lib", "bin")
+    for folder in folders:
+        candidate = package / folder
+        if not candidate.is_dir():
+            continue
+        if _library_files(candidate):
+            return candidate
+    return None
+
+
 def cuda_library_directories(root: Optional[Path] = None) -> List[Path]:
     """Every directory that holds the CUDA libraries of the wheels.
 
@@ -164,17 +183,43 @@ def cuda_library_directories(root: Optional[Path] = None) -> List[Path]:
         if not nvidia.is_dir():
             continue
         for package in sorted(nvidia.iterdir()):
-            if package.name in by_package:
+            if package.name in by_package or not package.is_dir():
                 continue
-            # The wheel uses ``lib`` on Linux and ``bin`` on Windows. The
-            # first folder that exists wins, and a package is taken from
-            # one folder only.
-            for folder in ("lib", "bin"):
-                candidate_dir = package / folder
-                if candidate_dir.is_dir():
-                    by_package[package.name] = candidate_dir
-                    break
+            folder = _library_folder(package)
+            if folder is not None:
+                by_package[package.name] = folder
     return list(by_package.values())
+
+
+def nvidia_library_files(
+    site_dirs: Optional[Iterable[Path]] = None,
+) -> List[Tuple[Path, Path]]:
+    """Every library the ``nvidia`` wheels hold, and where it belongs.
+
+    The result is a list of ``(source, folder inside the bundle)`` pairs.
+    The build asks for it, so that ``sidecar.spec`` and the runtime look
+    for the libraries in the same folders: the spec used to take the
+    first of ``lib`` and ``bin`` that existed, and on Windows the
+    ``lib`` folder of the CUDA runtime wheel holds only ``.lib`` files,
+    so ``cudart64_12.dll`` never made it into the bundle.
+    """
+    roots = list(site_dirs) if site_dirs is not None else _site_packages()
+    seen: set[str] = set()
+    pairs: List[Tuple[Path, Path]] = []
+    for site_dir in roots:
+        nvidia = Path(site_dir) / "nvidia"
+        if not nvidia.is_dir():
+            continue
+        for package in sorted(nvidia.iterdir()):
+            if package.name in seen or not package.is_dir():
+                continue
+            folder = _library_folder(package)
+            if folder is None:
+                continue
+            seen.add(package.name)
+            for path in _library_files(folder):
+                pairs.append((path, Path("nvidia") / package.name / folder.name))
+    return pairs
 
 
 def _ordered(directories: Iterable[Path]) -> List[Path]:

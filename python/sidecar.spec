@@ -142,43 +142,33 @@ binaries = []
 # (`nvidia/cudnn/lib`, `nvidia/cublas/lib`, ...). The ONNX Runtime CUDA
 # provider loads them by name, so they have to travel with the bundle.
 #
-# A package is taken from **one** directory only: cuDNN is split into
-# several libraries, and a bundle that mixes two versions of them makes
-# the provider fail with "cuDNN sublibrary version mismatch".
+# The folders come from `plugins.base.cuda_runtime`, which is also what
+# the sidecar uses to find them at run time. The build and the runtime
+# have to agree: on Windows the CUDA runtime wheel has a `lib` folder
+# that holds only the `.lib` files of the compiler and a `bin` folder
+# with the DLL, and taking the first folder that exists puts the DLL
+# nowhere.
 try:
-    import site
+    if str(HERE) not in sys.path:
+        sys.path.insert(0, str(HERE))
 
-    site_dirs = list(site.getsitepackages())
-    if getattr(site, "ENABLE_USER_SITE", True):
-        site_dirs.append(site.getusersitepackages())
+    # The libraries are collected only when the build of ONNX Runtime
+    # carries the CUDA provider. A development machine can have an
+    # `nvidia` directory from another package (torch, for instance), and
+    # a CPU build that copies it is two gigabytes of runtime that no
+    # session will ever load.
+    import onnxruntime.capi as _ort_capi
 
-    seen_packages = set()
-    for site_dir in site_dirs:
-        nvidia = Path(site_dir) / "nvidia"
-        if not nvidia.is_dir():
-            continue
-        for package in sorted(nvidia.iterdir()):
-            if package.name in seen_packages:
-                continue
-            # The wheel lays the libraries out in ``lib`` on Linux and in
-            # ``bin`` on Windows. The folder is kept as it is, so that the
-            # runtime hook can add it to the search path of the process.
-            for folder in ("lib", "bin"):
-                lib = package / folder
-                if not lib.is_dir():
-                    continue
-                seen_packages.add(package.name)
-                for so in sorted(lib.iterdir()):
-                    if so.is_symlink() or not so.is_file():
-                        continue
-                    if ".so" not in so.name and ".dll" not in so.name:
-                        continue
-                    binaries.append(
-                        (str(so), str(Path("nvidia") / package.name / folder))
-                    )
-                break
-except Exception:  # pragma: no cover - build-time convenience only
-    pass
+    _capi_dir = Path(_ort_capi.__file__).resolve().parent
+    if any(_capi_dir.glob("*onnxruntime_providers_cuda.*")):
+        from plugins.base.cuda_runtime import nvidia_library_files
+
+        for _source, _destination in nvidia_library_files():
+            binaries.append((str(_source), str(_destination)))
+    else:
+        print("[sidecar] the CPU build of ONNX Runtime: no CUDA libraries collected")
+except Exception as exc:  # pragma: no cover - build-time convenience only
+    print(f"[sidecar] the nvidia directory could not be collected ({exc})")
 
 # Ship the AMD runtime that onnxruntime-rocm links against. The libraries
 # live under /opt/rocm-<version>/lib and have to travel with the sidecar so
