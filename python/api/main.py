@@ -1073,7 +1073,15 @@ async def run_fusion(request: FusionRequest):
 
 # Export report
 @app.post("/export")
-async def export_report(request: ExportRequest):
+async def export_report(request: ExportRequest, http_request: Request):
+    """Write a report to a file and say where it went.
+
+    The export carries the data of a patient out of the app and onto
+    the disk, in a file that the encryption of the record does not
+    cover.  It therefore asks for the operator the same way every other
+    write of patient data does: a locked workstation does not export.
+    """
+    require_operator(http_request)
     # Delegate to Python export utilities
     from plugins.export import export_report
     try:
@@ -1164,8 +1172,14 @@ class FHIRExportRequest(BaseModel):
 
 
 @app.post("/export/fhir")
-async def export_fhir(request: FHIRExportRequest):
-    """Export results as FHIR Bundle + CDS Hooks."""
+async def export_fhir(request: FHIRExportRequest, http_request: Request):
+    """Export results as FHIR Bundle + CDS Hooks.
+
+    The bundle carries the patient, the care plan, the scores and the
+    results, so it is an export of patient data and it asks for the
+    operator like every other write of patient data.
+    """
+    require_operator(http_request)
     try:
         # The demographics come from the record of the machine when the
         # caller does not send them: the bundle has to carry the patient
@@ -1388,7 +1402,7 @@ async def save_patient_visit_note(
 
 
 @app.post("/patients/{patient_id}/export/visit-note")
-async def export_patient_visit_note(patient_id: str):
+async def export_patient_visit_note(patient_id: str, http_request: Request):
     """The visit note of the patient as a printable PDF.
 
     The document carries the note as the clinician wrote it, and under
@@ -1396,8 +1410,12 @@ async def export_patient_visit_note(patient_id: str):
     in - in two separate blocks, so a reader can tell what the
     clinician said from what a device measured.
 
-    A POST, because the request writes a file and an audit row.
+    A POST, because the request writes a file and an audit row.  The
+    file leaves the encryption of the record, so the export asks for
+    the operator: a locked workstation does not export.
     """
+    require_operator(http_request)
+
     from plugins.patient_export import export_visit_note_pdf
 
     database = get_database()
@@ -1508,8 +1526,15 @@ async def save_patient_clinical_score(
 
 
 @app.delete("/patients/{patient_id}/clinical-scores/{record_id}")
-async def delete_patient_clinical_score(patient_id: str, record_id: str):
-    """Remove one stored score. The audit trail keeps the fact."""
+async def delete_patient_clinical_score(
+    patient_id: str, record_id: str, http_request: Request
+):
+    """Remove one stored score. The audit trail keeps the fact.
+
+    A removal is a write of the record of the patient, so it asks for
+    the operator the same way every other write does.
+    """
+    require_operator(http_request)
     database = get_database()
     record = database.get_clinical_score(record_id)
     if record is None or record.get("patient_id") != patient_id:
@@ -1585,7 +1610,7 @@ def _remember_export(patient_id: str, kind: str, path: str) -> None:
 
 
 @app.post("/patients/{patient_id}/export/csv")
-async def export_patient_csv(patient_id: str):
+async def export_patient_csv(patient_id: str, http_request: Request):
     """Every measurement of the patient as a CSV file.
 
     The verb is POST because the request has an effect: it writes a
@@ -1593,7 +1618,12 @@ async def export_patient_csv(patient_id: str):
     something a page in the user's browser can ask for by itself - by
     loading an image whose source is the address of the export - and
     the sidecar would carry it out.
+
+    The file leaves the encryption of the record, so the export asks
+    for the operator.
     """
+    require_operator(http_request)
+
     from plugins.patient_export import observations_csv
 
     _, _, observations, _, _, _ = _patient_records(patient_id)
@@ -1608,11 +1638,15 @@ async def export_patient_csv(patient_id: str):
 
 
 @app.post("/patients/{patient_id}/export/pdf")
-async def export_patient_pdf_endpoint(patient_id: str):
+async def export_patient_pdf_endpoint(patient_id: str, http_request: Request):
     """The longitudinal record of the patient as one PDF.
 
-    A POST, because the request writes a file and an audit row.
+    A POST, because the request writes a file and an audit row.  The
+    file leaves the encryption of the record, so the export asks for
+    the operator.
     """
+    require_operator(http_request)
+
     from plugins.patient_export import export_patient_pdf
 
     patient, studies, observations, care_plans, scores, notes = _patient_records(
@@ -1629,11 +1663,15 @@ async def export_patient_pdf_endpoint(patient_id: str):
 
 
 @app.post("/patients/{patient_id}/export/zip")
-async def export_patient_zip_endpoint(patient_id: str):
+async def export_patient_zip_endpoint(patient_id: str, http_request: Request):
     """The whole record as one ZIP: PDF, CSVs, JSON, FHIR and per-study reports.
 
-    A POST, because the request writes a file and an audit row.
+    A POST, because the request writes a file and an audit row.  The
+    file leaves the encryption of the record, so the export asks for
+    the operator.
     """
+    require_operator(http_request)
+
     from plugins.patient_export import export_patient_zip
 
     patient, studies, observations, care_plans, scores, notes = _patient_records(

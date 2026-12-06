@@ -135,11 +135,20 @@ def build_bundle(skip_slow: bool = False) -> Tuple[Dict[str, Any], Dict[str, Any
     """
     from fastapi.testclient import TestClient
 
+    from api.workspace import isolate
+
+    # The script writes patients and exports into the record store, so
+    # it gets a store of its own: a run of the script must never touch
+    # the record of the machine it runs on.  The workspace has no
+    # operator, so the workstation of the script is in the unattended
+    # state and the writes are allowed.
+    workspace = isolate()
+
     from api.main import app
 
     import e2e_offline_test as e2e
 
-    client = TestClient(app)
+    client = TestClient(app, headers=workspace.headers)
 
     patient = {
         "patient_id": "FHIR-VAL-001",
@@ -157,6 +166,7 @@ def build_bundle(skip_slow: bool = False) -> Tuple[Dict[str, Any], Dict[str, Any
         wav_path = e2e.synthetic_wav(tmpdir / "inhaler.wav")
         spiro_path = e2e.synthetic_spirometry(tmpdir / "spirometry.json")
         png_path = REPO_ROOT / "test-data" / "cxr-high-risk.png"
+        chest_path = REPO_ROOT / "test-data" / "ct" / "nsclc" / "LUNG1-001-chest.nii.gz"
 
         runs = [
             ("breath", wav_path, {}),
@@ -164,12 +174,31 @@ def build_bundle(skip_slow: bool = False) -> Tuple[Dict[str, Any], Dict[str, Any
             ("spirometry", spiro_path, {}),
             ("sleep_staging", edf_path, {}),
             ("adherence", wav_path, {}),
-            ("classical_cv", ct_path, {"analysis": "nodule"}),
-            ("prognostication", ct_path, {"age": 68, "gender": "male", "stage": "III"}),
+            # The models that measure a structure need the size of the
+            # voxel.  The synthetic volume is 1 mm isotropic and says so;
+            # the quantitative CT model reads the real chest CT that
+            # ships with the repository, because the model needs the
+            # chest wall around the lung and a phantom does not have
+            # one.
+            (
+                "classical_cv",
+                ct_path,
+                {"analysis": "nodule", "voxel_size_mm": [1.0, 1.0, 1.0]},
+            ),
+            (
+                "prognostication",
+                ct_path,
+                {
+                    "age": 68,
+                    "gender": "male",
+                    "stage": "III",
+                    "voxel_size_mm": [1.0, 1.0, 1.0],
+                },
+            ),
         ]
         if not skip_slow:
             runs.append(("ct_emphysema", ct_path, {}))
-            runs.append(("ct_quant", ct_path, {}))
+            runs.append(("ct_quant", str(chest_path), {}))
 
         for modality, path, options in runs:
             if not Path(path).exists():

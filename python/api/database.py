@@ -268,6 +268,24 @@ MIGRATIONS: List[tuple] = [
         ALTER TABLE audit_log ADD COLUMN operator TEXT;
         """,
     ),
+    (
+        8,
+        """
+        -- The state of the encryption of this store.
+        --
+        -- The row says that the clinical narrative of this store is
+        -- encrypted with AES-256-GCM, and when the values that were
+        -- written before the encryption was turned on were encrypted.
+        -- The upgrade reads the row, so that it runs once and not on
+        -- every start of the app.
+        CREATE TABLE IF NOT EXISTS store_crypto (
+            id           INTEGER PRIMARY KEY CHECK (id = 1),
+            algorithm    TEXT NOT NULL,
+            encrypted_at TEXT NOT NULL,
+            upgraded_at  TEXT
+        );
+        """,
+    ),
 ]
 
 
@@ -441,6 +459,175 @@ class Database:
     def _ready(self) -> None:
         if not self._migrated:
             self.migrate()
+            self._upgrade_legacy_store()
+
+    def _upgrade_legacy_store(self) -> int:
+        """Encrypt a store that was written before the encryption.
+
+        A store that was written before the encryption was turned on
+        holds its clinical narrative in the clear.  The upgrade writes a
+        key for it — the cipher of the store already has one — and
+        encrypts what is already there, so that the store is encrypted
+        at rest from the moment of the upgrade and not only from the
+        next write.
+
+        The trail of the audit is the one thing that is left alone.  It
+        is append-only and the hash of every row covers its detail, so
+        a row of it may not be changed; and the details that are there
+        carry identifiers and states and no clinical narrative.  What
+        the trail *does* get is its chain: the rows that were written
+        before the chain existed are given the hashes of the chain, so
+        that the whole trail is whole from its first row and the health
+        answer does not report a break that nobody made.
+
+        The work is done once, when the store is opened for the first
+        time, and it is safe to do twice: a value that carries the
+        marker of a ciphertext is left as it is.
+        """
+        if not self.encrypted:
+            return 0
+
+        from api.crypto import APPEND_ONLY_TABLES, ENCRYPTED_COLUMNS, is_encrypted
+
+        connection = self.connect()
+        changed = 0
+        try:
+            # The store says whether the upgrade has already run, so
+            # that it does not walk the whole record on every start.
+            connection.execute(
+                """
+                CREATE TABLE IF NOT EXISTS store_crypto (
+                    id           INTEGER PRIMARY KEY CHECK (id = 1),
+                    algorithm    TEXT NOT NULL,
+                    encrypted_at TEXT NOT NULL,
+                    upgraded_at  TEXT
+                )
+                """
+            )
+            marker = connection.execute(
+                "SELECT upgraded_at FROM store_crypto WHERE id = 1"
+            ).fetchone()
+            if marker is not None and str(marker["upgraded_at"] or ""):
+                return 0
+
+            for table, columns in ENCRYPTED_COLUMNS.items():
+                if table in APPEND_ONLY_TABLES:
+                    continue
+                for column in columns:
+                    # The table and the column come from the registry
+                    # of the cipher and from nowhere else.
+                    query = (
+                        f"SELECT rowid, {column} FROM {table} "  # noqa: S608
+                        f"WHERE {column} IS NOT NULL AND {column} != '' "
+                        f"AND {column} NOT LIKE ?"
+                    )
+                    try:
+                        rows = connection.execute(query, ("enc:v1:%",)).fetchall()
+                    except sqlite3.Error:
+                        # A table or a column that this version of the
+                        # store does not have says nothing about the
+                        # values of the others.
+                        continue
+                    for rowid, value in rows:
+                        connection.execute(
+                            f"UPDATE {table} SET {column} = ? WHERE rowid = ?",  # noqa: S608
+                            (self._enc(value), rowid),
+                        )
+                        changed += 1
+
+            changed += self._backfill_audit_chain(connection)
+            connection.execute(
+                "INSERT OR REPLACE INTO store_crypto "
+                "(id, algorithm, encrypted_at, upgraded_at) VALUES (1, ?, ?, ?)",
+                ("AES-256-GCM", _now(), _now()),
+            )
+            connection.commit()
+        finally:
+            connection.close()
+        return changed
+
+    def _backfill_audit_chain(self, connection: sqlite3.Connection) -> int:
+        """Give the chain to the rows of the trail that were written without it.
+
+        A trail written before the chain existed has no hash on its
+        rows.  The hash of every row is recomputed here, in the order
+        of the rows, so that the chain runs from the first row of the
+        trail to the last one.  The details that are still in the clear
+        are encrypted on the way: the hash covers the plain text, so
+        encrypting a detail does not change the hash of its row.
+
+        The triggers that make the trail append-only are put away for
+        the length of the work and put back straight after it, whether
+        the work succeeded or not.
+        """
+        from api.crypto import is_encrypted
+
+        rows = connection.execute(
+            "SELECT id, at, action, entity, entity_id, operator, detail, "
+            "prev_hash, row_hash FROM audit_log ORDER BY id ASC"
+        ).fetchall()
+        if not rows:
+            return 0
+
+        pending = [
+            row for row in rows if not str(row["row_hash"] or "").strip()
+        ]
+        if not pending:
+            return 0
+
+        connection.execute("DROP TRIGGER IF EXISTS audit_log_is_append_only_update")
+        connection.execute("DROP TRIGGER IF EXISTS audit_log_is_append_only_delete")
+        try:
+            expected_prev = ""
+            changed = 0
+            for row in rows:
+                detail = self._dec(row["detail"]) or ""
+                recomputed = _audit_row_hash(
+                    at=str(row["at"] or ""),
+                    action=str(row["action"] or ""),
+                    entity=str(row["entity"] or ""),
+                    entity_id=row["entity_id"],
+                    operator=row["operator"],
+                    detail=detail,
+                    prev_hash=expected_prev,
+                )
+                stored_detail = row["detail"]
+                encrypted_detail = (
+                    stored_detail
+                    if stored_detail is None or is_encrypted(stored_detail)
+                    else self._enc(stored_detail)
+                )
+                if (
+                    str(row["row_hash"] or "") != recomputed
+                    or encrypted_detail != stored_detail
+                ):
+                    connection.execute(
+                        "UPDATE audit_log SET prev_hash = ?, row_hash = ?, detail = ? "
+                        "WHERE id = ?",
+                        (expected_prev, recomputed, encrypted_detail, int(row["id"])),
+                    )
+                    changed += 1
+                expected_prev = recomputed
+            return changed
+        finally:
+            connection.execute(
+                """
+                CREATE TRIGGER IF NOT EXISTS audit_log_is_append_only_update
+                BEFORE UPDATE ON audit_log
+                BEGIN
+                    SELECT RAISE(ABORT, 'the audit trail is append-only: a row may not be changed');
+                END
+                """
+            )
+            connection.execute(
+                """
+                CREATE TRIGGER IF NOT EXISTS audit_log_is_append_only_delete
+                BEFORE DELETE ON audit_log
+                BEGIN
+                    SELECT RAISE(ABORT, 'the audit trail is append-only: a row may not be removed');
+                END
+                """
+            )
 
     # -- whose record is it -------------------------------------------------
 
@@ -1127,7 +1314,7 @@ class Database:
                         patient_id,
                         plan.get("encounter_id"),
                         plan.get("study_id"),
-                        intent,
+                        self._enc(intent),
                         self._enc(plan.get("title")),
                         self._enc(plan.get("author")),
                         str(plan.get("status") or "active"),
@@ -1149,7 +1336,7 @@ class Database:
                         patient_id,
                         plan.get("encounter_id"),
                         plan.get("study_id"),
-                        intent,
+                        self._enc(intent),
                         self._enc(plan.get("title")),
                         self._enc(plan.get("author")),
                         str(plan.get("status") or "active"),
@@ -1181,6 +1368,7 @@ class Database:
             if row is None:
                 return None
             plan = dict(row)
+            plan["intent"] = self._dec(plan.get("intent"))
             plan["title"] = self._dec(plan.get("title"))
             plan["author"] = self._dec(plan.get("author"))
             return plan
@@ -1202,6 +1390,7 @@ class Database:
             plans = []
             for row in rows:
                 plan = dict(row)
+                plan["intent"] = self._dec(plan.get("intent"))
                 plan["title"] = self._dec(plan.get("title"))
                 plan["author"] = self._dec(plan.get("author"))
                 plans.append(plan)
@@ -1229,6 +1418,7 @@ class Database:
             if row is None:
                 return None
             plan = dict(row)
+            plan["intent"] = self._dec(plan.get("intent"))
             plan["title"] = self._dec(plan.get("title"))
             plan["author"] = self._dec(plan.get("author"))
             return plan

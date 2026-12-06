@@ -15,7 +15,15 @@
  * origin in its CORS list, so the browser may talk to it.
  *
  * Nothing here leaves the machine: the address is always the loopback.
+ *
+ * The two ways are kept in one place on purpose.  Inside the shell the
+ * Rust side carries the token of the session; outside it the front end
+ * carries it itself, because the browser preview has no shell to carry
+ * it.  A call that goes by the wrong way is refused by the sidecar,
+ * and the refusal is a puzzle for the developer.
  */
+
+import { operatorToken } from './operatorSession.ts'
 
 /** The sidecar of the developer machine. */
 export const SIDECAR_URL = 'http://127.0.0.1:8765'
@@ -30,6 +38,12 @@ export const SIDECAR_URL = 'http://127.0.0.1:8765'
  * that does not carry the token: a loopback port is reachable by every
  * program on the machine and by every page of every browser, and a
  * patient record may not be handed to a page on the internet.
+ *
+ * The token is put into the bundle of the **dev server only**.  A
+ * bundle that ships carries no secret: the token of the session of the
+ * machine is read by the shell at run time, and a token baked into a
+ * file that is handed to every user would be a secret that every user
+ * has.
  */
 function readSessionToken(): string {
   try {
@@ -64,7 +78,50 @@ export function insideTauri(): boolean {
   )
 }
 
+/** The operator of the request, when somebody is signed in. */
+function operatorHeader(): Record<string, string> {
+  const token = operatorToken()
+  return token ? { 'X-Stethos-Operator': token } : {}
+}
+
+/** The body of a request, as the value the bridge expects. */
+function bodyOf(init?: RequestInit): unknown {
+  const raw = init?.body
+  if (typeof raw !== 'string' || raw.length === 0) return null
+  try {
+    return JSON.parse(raw)
+  } catch {
+    // The bridge carries JSON only. A body that is not JSON is a
+    // mistake of the caller, and it is caught by the sidecar.
+    return null
+  }
+}
+
+/** The reason of a failure, as a sentence. */
+function describe(error: unknown): string {
+  if (error instanceof Error) return error.message
+  if (typeof error === 'string') return error
+  return String(error)
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  if (insideTauri()) {
+    // Inside the shell the sidecar is reached through the Rust side,
+    // which carries the token of the session and the operator of the
+    // signed-in clinician.  The webview holds neither.
+    const { invoke } = await import('@tauri-apps/api/core')
+    try {
+      return (await invoke('sidecar_request', {
+        method: (init?.method ?? 'GET').toUpperCase(),
+        path,
+        body: bodyOf(init),
+        operator: operatorToken() || null,
+      })) as T
+    } catch (error) {
+      throw new Error(`the sidecar refused the request: ${describe(error)}`)
+    }
+  }
+
   let response: Response
   try {
     response = await fetch(`${SIDECAR_URL}${path}`, {
@@ -72,13 +129,14 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       headers: {
         'Content-Type': 'application/json',
         ...sessionHeaders(),
+        ...operatorHeader(),
         ...(init?.headers ?? {}),
       },
     })
   } catch (error) {
     throw new Error(
       `the sidecar on ${SIDECAR_URL} did not answer — is it running? ` +
-        `(${error instanceof Error ? error.message : String(error)})`,
+        `(${describe(error)})`,
     )
   }
   if (!response.ok) {

@@ -18,9 +18,7 @@ for path in (str(REPO_ROOT / "python"), str(REPO_ROOT)):
     if path not in sys.path:
         sys.path.insert(0, path)
 
-from fastapi.testclient import TestClient  # noqa: E402
-
-from api.main import app  # noqa: E402
+from api.workspace import isolate  # noqa: E402
 
 FIXTURE = REPO_ROOT / "src" / "lib" / "fixtures" / "sidecar_spirometry.json"
 
@@ -32,7 +30,17 @@ RECORD = {
 
 
 def main() -> int:
-    with TestClient(app) as client:
+    from fastapi.testclient import TestClient
+
+    # The script asks the sidecar for its answer, and the sidecar only
+    # answers a request that carries the token of the session.  It gets
+    # a workspace of its own, so that a run of the script never touches
+    # the record of the machine it runs on.
+    workspace = isolate()
+
+    from api.main import app
+
+    with TestClient(app, headers=workspace.headers) as client:
         response = client.post("/inference", json=RECORD)
     if response.status_code != 200:
         print(f"the sidecar answered {response.status_code}: {response.text[:400]}")

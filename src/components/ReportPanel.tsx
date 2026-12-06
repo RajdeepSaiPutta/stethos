@@ -58,6 +58,7 @@ export function ReportPanel({ patientContext, modalityResults, fusionResult, onE
   const completed = Object.entries(modalityResults).filter(([, r]) => r.success)
   const failed = Object.entries(modalityResults).filter(([, r]) => !r.success)
   const [exporting, setExportingName] = useState<ExportFormat | null>(null)
+  const [exportNote, setExportNote] = useState('')
   const [patientExporting, setPatientExporting] = useState<PatientExportKind | null>(null)
   const [patientExportNote, setPatientExportNote] = useState('')
 
@@ -173,8 +174,15 @@ export function ReportPanel({ patientContext, modalityResults, fusionResult, onE
 
   const handleExport = async (format: ExportFormat) => {
     setExportingName(format)
+    setExportNote('')
     try {
       await onExport(format)
+    } catch (error) {
+      // A refused export has to say why. The export carries the data of
+      // a patient out of the app, so a locked workstation refuses it,
+      // and the clinician has to be told that rather than shown a
+      // button that did nothing.
+      setExportNote(error instanceof Error ? error.message : String(error))
     } finally {
       setExportingName(null)
     }
@@ -562,6 +570,9 @@ export function ReportPanel({ patientContext, modalityResults, fusionResult, onE
               {exporting === fmt ? 'Saving…' : FORMAT_LABELS[fmt]}
             </button>
           ))}
+          {exportNote && (
+            <p className="text-[10.5px] text-[var(--bad)] break-all w-full">{exportNote}</p>
+          )}
         </div>
       </div>
     </div>

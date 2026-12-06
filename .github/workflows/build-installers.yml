@@ -91,6 +91,65 @@ jobs:
       - name: Validate the FHIR export with the official validator
         run: python scripts/validate_fhir.py
 
+      # The matrix of the features. Every feature of the app is run
+      # against its placeholder and against its expected result, and a
+      # failure in any of them stops the release. The script writes
+      # `docs/FEATURE_MATRIX.md`, which is what the checklist below
+      # reads.
+      - name: Verify every feature against its test data
+        run: python scripts/verify_all_features.py
+
+      # The release gate. A research release has to pass: the versions
+      # have to agree, the matrix has to have no failure in it, and every
+      # instrument has to have its placeholder and its expected result.
+      - name: The release checklist (research)
+        run: python scripts/release_checklist.py
+
+      # The same gate for a commercial build. It has to **fail** while a
+      # blocker is on the list: the licences of ACT, CAT, Epworth and
+      # CCQ are not ours to give, the corpora of two models do not allow
+      # a commercial use, and nine of the features are devices that are
+      # cleared in no jurisdiction. A gate that cannot say no is not a
+      # gate, so the build proves here that it says no.
+      - name: The commercial release has to be refused
+        shell: bash
+        run: |
+          set +e
+          python scripts/release_checklist.py --distribution commercial
+          code=$?
+          set -e
+          if [ "$code" -eq 0 ]; then
+            echo "::error::the commercial release was allowed. The blockers on the list have to stop it."
+            exit 1
+          fi
+          echo "the commercial release is refused, as it has to be"
+
+      # The air-gapped end-to-end test. It runs the whole clinical flow
+      # with the network switched off at the socket level, so a single
+      # accidental call anywhere in the stack fails the run with the URL
+      # it tried to reach. This is the test that backs the claim that
+      # Stethos is a local product.
+      - name: The end-to-end test, with the network switched off
+        run: python scripts/e2e_offline_test.py
+
+      # The shipped bundle must carry no secret. The token of the
+      # session is read by the shell of the app at run time; a bundle
+      # that carried it would hand the secret to every user of the
+      # product. The build is checked: a token is put in place, the
+      # bundle is built, and the bundle must not hold it.
+      - name: The shipped bundle carries no secret
+        shell: bash
+        run: |
+          TOKEN_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/com.rajdeepputta.stethos"
+          mkdir -p "$TOKEN_DIR"
+          printf 'ci-session-token-must-not-ship' > "$TOKEN_DIR/session-token"
+          npx vite build
+          if grep -R -F 'ci-session-token-must-not-ship' dist/ >/dev/null 2>&1; then
+            echo "::error::the built bundle carries the token of the session"
+            exit 1
+          fi
+          echo "the bundle carries no token of the session"
+
   build:
     name: ${{ matrix.label }}
     runs-on: ${{ matrix.os }}

@@ -130,6 +130,20 @@ pass "the sidecar is at ${SIDECAR}"
 echo "==> starting the sidecar"
 
 LOG="$(mktemp)"
+# The sidecar refuses a request that does not carry the token of the
+# session: the token is the secret that binds the loopback port to the
+# process that owns it.  This script starts the sidecar itself, so it
+# gives it a token of its own and carries it on every request.  A token
+# that is already in the environment is used as it is, because that is
+# the token the sidecar of an installed app runs with.  The token is
+# never written to the file of the app: the sidecar takes the token of
+# the environment and leaves the file of the user alone.
+TOKEN="${STETHOS_SESSION_TOKEN:-}"
+if [ -z "$TOKEN" ]; then
+  TOKEN="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))' 2>/dev/null || echo 'stethos-smoke-test-token')"
+fi
+export STETHOS_SESSION_TOKEN="$TOKEN"
+
 # The sidecar reads its port from --port or from STETHOS_PORT; the
 # environment variable is used because a binary built before the
 # argument existed ignores an argument it does not know, while every
@@ -147,7 +161,7 @@ trap cleanup EXIT
 
 READY=0
 for _ in $(seq 1 60); do
-  if curl -fsS --max-time 2 "http://127.0.0.1:${PORT}/health" >/dev/null 2>&1; then
+  if curl -fsS --max-time 2 -H "x-stethos-session: $TOKEN" "http://127.0.0.1:${PORT}/health" >/dev/null 2>&1; then
     READY=1
     break
   fi
@@ -167,7 +181,7 @@ if [ "$READY" -eq 0 ]; then
 fi
 pass "the sidecar answers /health"
 
-HEALTH="$(curl -fsS --max-time 5 "http://127.0.0.1:${PORT}/health")"
+HEALTH="$(curl -fsS --max-time 5 -H "x-stethos-session: $TOKEN" "http://127.0.0.1:${PORT}/health")"
 note "health: $(printf '%s' "$HEALTH" | head -c 400)"
 
 # --------------------------------------------------------------------------
@@ -176,7 +190,7 @@ note "health: $(printf '%s' "$HEALTH" | head -c 400)"
 
 echo "==> checking the models"
 
-MODELS="$(curl -fsS --max-time 10 "http://127.0.0.1:${PORT}/models" || echo '{}')"
+MODELS="$(curl -fsS --max-time 10 -H "x-stethos-session: $TOKEN" "http://127.0.0.1:${PORT}/models" || echo '{}')"
 MODEL_COUNT="$(printf '%s' "$MODELS" | python3 -c 'import json,sys; print(len(json.load(sys.stdin).get("plugins", [])))' 2>/dev/null || echo 0)"
 
 if [ "$MODEL_COUNT" -gt 0 ]; then
@@ -200,6 +214,7 @@ if [ "$RUN_SIDECAR" -eq 1 ]; then
   echo "==> running one inference"
 
   RESPONSE="$(curl -fsS --max-time 120 -X POST "http://127.0.0.1:${PORT}/inference" \
+    -H "x-stethos-session: $TOKEN" \
     -H 'Content-Type: application/json' \
     -d '{"modality":"spirometry","data":{"parameters":{"fvc_l":6.64,"fev1_l":4.51}}}' 2>&1)"
 

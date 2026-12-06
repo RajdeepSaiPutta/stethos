@@ -51,16 +51,21 @@ import hashlib
 import hmac
 import os
 import secrets
+import sqlite3
 import stat
 from pathlib import Path
-from typing import Optional
+from typing import Dict, Optional, Tuple
 
 __all__ = [
     "KEY_ENV",
     "KEY_FILE_NAME",
+    "ENCRYPTED_COLUMNS",
+    "APPEND_ONLY_TABLES",
     "RecordCipher",
     "cipher_for",
     "encryption_state",
+    "is_encrypted",
+    "store_holds_encrypted_values",
 ]
 
 
@@ -72,6 +77,34 @@ KEY_FILE_NAME = "stethos.key"
 
 #: The marker of an encrypted value.
 _PREFIX = "enc:v1:"
+
+
+#: The columns that carry the clinical narrative.
+#:
+#: The list is here and not in the store because it is a property of the
+#: cipher: these are the columns whose values are encrypted before they
+#: are written.  The upgrade that encrypts a store which was written
+#: before the encryption was turned on reads the same list, so the two
+#: can never disagree about what is encrypted.
+ENCRYPTED_COLUMNS: Dict[str, Tuple[str, ...]] = {
+    "patient": ("medications", "allergies", "comorbidities"),
+    "study": ("source", "summary", "result"),
+    "observation": ("display", "interpretation"),
+    "report": ("path",),
+    "care_plan": ("intent", "title", "author"),
+    "visit_note": ("title", "body", "author"),
+    "clinical_score": ("inputs", "result", "provenance"),
+    "audit_log": ("detail",),
+}
+
+
+#: The tables whose rows may not be changed once they are written.
+#:
+#: The trail of the audit is one of them: it is append-only and the
+#: hash of every row covers its detail, so the upgrade of a store
+#: written before the encryption was turned on may not rewrite it
+#: without breaking the chain it carries.
+APPEND_ONLY_TABLES = frozenset({"audit_log"})
 
 #: The context the ciphertext is bound to.  A value of one table may
 #: not be moved into another one.
@@ -206,14 +239,71 @@ class RecordCipher:
         return self._aesgcm(self._key).decrypt(nonce, ciphertext, _AAD).decode("utf-8")
 
 
+def is_encrypted(value) -> bool:
+    """Does this value carry the marker of a ciphertext?"""
+    return isinstance(value, str) and value.startswith(_PREFIX)
+
+
+def store_holds_encrypted_values(database_path: Path) -> bool:
+    """Does the store hold values that were written with a key?
+
+    A store written **before** the encryption was turned on holds its
+    clinical narrative in the clear, and a key can be made for it: the
+    values that are there stay readable and everything written from now
+    on is encrypted.  A store that holds an encrypted value needs the
+    key that wrote it, and the app refuses to open it without that key.
+
+    The answer is found by looking for the marker of a ciphertext, which
+    every encrypted value carries.  A store that cannot be read at all
+    is treated as one that holds encrypted values: the app refuses it,
+    which is the safe answer.
+    """
+    store = Path(database_path)
+    if not store.exists() or store.stat().st_size == 0:
+        return False
+
+    try:
+        connection = sqlite3.connect(store.resolve().as_uri() + "?mode=ro", uri=True)
+    except (sqlite3.Error, ValueError):
+        return True
+
+    try:
+        tables = {
+            str(row[0])
+            for row in connection.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table'"
+            )
+        }
+        for table, columns in ENCRYPTED_COLUMNS.items():
+            if table not in tables:
+                continue
+            for column in columns:
+                # The table and the column come from the list above and
+                # from nowhere else, so the name in the statement is
+                # ours and not the input of a caller.
+                query = f"SELECT 1 FROM {table} WHERE {column} LIKE ? LIMIT 1"  # noqa: S608
+                try:
+                    found = connection.execute(query, (f"{_PREFIX}%",)).fetchone()
+                except sqlite3.Error:
+                    # A column that this version of the store does not
+                    # have says nothing about the values of the others.
+                    continue
+                if found:
+                    return True
+        return False
+    finally:
+        connection.close()
+
+
 def cipher_for(database_path: Path, key: Optional[bytes] = None) -> RecordCipher:
     """The cipher of a store.
 
     The key of the environment wins.  Then the file of the key next to
-    the store.  Then a new key, but only when the store is new: a store
-    that holds records and whose key is gone is not opened with a new
-    key, because that would write over records that cannot be read
-    again.
+    the store.  Then a new key, but only when the store is new **or**
+    when it was written before the encryption was turned on: a store
+    that holds encrypted values and whose key is gone is not opened with
+    a new key, because that would write over records that cannot be
+    read again.
     """
     if key is not None:
         return RecordCipher(key)
@@ -230,6 +320,16 @@ def cipher_for(database_path: Path, key: Optional[bytes] = None) -> RecordCipher
     # The store holds records and its key is gone.
     store = Path(database_path)
     if store.exists() and store.stat().st_size > 0:
+        if not store_holds_encrypted_values(store):
+            # A store from before the encryption was turned on.  Its
+            # values are in the clear and they stay readable, so a key
+            # can be made for it: everything written from now on is
+            # encrypted, and the upgrade encrypts what is already
+            # there.  Refusing to open this store would take the
+            # record of every installation that upgrades away.
+            fresh = secrets.token_bytes(32)
+            _write_key_file(key_path, fresh)
+            return RecordCipher(fresh)
         raise ValueError(
             f"the record store {store} holds records and the key of "
             f"{key_path} is not there. The records cannot be read without "

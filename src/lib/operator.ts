@@ -23,6 +23,13 @@
  */
 
 import { insideTauri, SIDECAR_URL, sessionHeaders } from './sidecar.ts'
+import {
+  clearOperatorToken,
+  operatorToken,
+  setOperatorToken,
+} from './operatorSession.ts'
+
+export { operatorToken } from './operatorSession.ts'
 
 /** One person who may use the workstation. */
 export interface Operator {
@@ -43,19 +50,11 @@ export const OPERATOR_HEADER = 'x-stethos-operator'
 /** The event the interface listens to when a write needs an operator. */
 export const OPERATOR_REQUIRED_EVENT = 'stethos:operator-required'
 
-/** The token of the operator session, or an empty string. */
-let token = ''
-
 /** The last state the sidecar reported. */
 let state: LockState = 'unattended'
 
 /** The operator that is signed in, if anybody. */
 let current: Operator | null = null
-
-/** The token of the operator session. */
-export function operatorToken(): string {
-  return token
-}
 
 /** The operator that is signed in, if anybody. */
 export function currentOperator(): Operator | null {
@@ -94,12 +93,12 @@ export function canWrite(currentState: LockState = state): boolean {
 export function setLockState(next: LockState, operator: Operator | null): void {
   state = next
   current = operator
-  if (!operator) token = ''
+  if (!operator) clearOperatorToken()
 }
 
 /** Forget the session: the workstation is locked again. */
 export function lock(): void {
-  token = ''
+  clearOperatorToken()
   current = null
   state = state === 'unattended' ? 'unattended' : 'locked'
 }
@@ -124,9 +123,10 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
       method,
       path,
       body: body ?? null,
-      operator: token || null,
+      operator: operatorToken() || null,
     })) as T
   }
+  const token = operatorToken()
   const response = await fetch(`${SIDECAR_URL}${path}`, {
     method,
     headers: {
@@ -172,18 +172,18 @@ export async function refreshLock(): Promise<LockState> {
     '/session/operators',
   )
   let operator: Operator | null = null
-  if (token) {
+  if (operatorToken()) {
     try {
       const who = await call<{ operator: Operator | null; locked: boolean }>(
         'GET',
         '/session/whoami',
       )
       operator = who.operator ?? null
-      if (!operator) token = ''
+      if (!operator) clearOperatorToken()
     } catch {
       // The sidecar is not reachable or the session is not valid any
       // more: the workstation counts as locked when it has operators.
-      token = ''
+      clearOperatorToken()
     }
   }
   const next = lockStateOf(Boolean(answer?.locked), operator)
@@ -197,7 +197,7 @@ export async function login(operatorId: string, pin: string): Promise<Operator> 
     operator_id: operatorId,
     pin,
   })
-  token = answer.token
+  setOperatorToken(answer.token)
   setLockState('unlocked', answer.operator)
   return answer.operator
 }
@@ -213,7 +213,7 @@ export async function setupOperator(
     pin,
     role,
   })
-  token = answer.token
+  setOperatorToken(answer.token)
   setLockState('unlocked', answer.operator)
   return answer.operator
 }

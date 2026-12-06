@@ -28,6 +28,7 @@ import { ReportPanel } from '../components/ReportPanel'
 import { ModalityPreview } from '../App'
 import type { StudyRecord } from '../lib/studies'
 import { modalityCondition, modalityMarker } from '../lib/provenance'
+import { sessionHeaders } from '../lib/sidecar'
 import { Activity } from 'lucide-react'
 
 /**
@@ -435,7 +436,7 @@ function RealResult({ path }: { path: string }) {
     let cancelled = false
     fetch('http://127.0.0.1:8765/inference', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...sessionHeaders() },
       body: JSON.stringify({ modality: 'sleep_staging', input_path: path }),
     })
       .then((response) => response.json())
@@ -487,7 +488,7 @@ function RealFusion({
         for (const [modality, path] of Object.entries(paths)) {
           const response = await fetch('http://127.0.0.1:8765/inference', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: { 'Content-Type': 'application/json', ...sessionHeaders() },
             body: JSON.stringify({ modality, input_path: path }),
           })
           const body = await response.json()
@@ -496,7 +497,7 @@ function RealFusion({
         }
         const response = await fetch('http://127.0.0.1:8765/fusion', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', ...sessionHeaders() },
           body: JSON.stringify({
             modalities: results,
             patient_context: null,

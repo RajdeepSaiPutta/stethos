@@ -279,21 +279,64 @@ async fn export_report(
     format: String,
     data: serde_json::Value,
     output_path: String,
+    operator: Option<String>,
 ) -> Result<String, String> {
     let client = session::client().map_err(|e| e.to_string())?;
-    let resp = client
+    let mut request = client
         .post("http://127.0.0.1:8765/export")
         .json(&serde_json::json!({
             "format": format,
             "data": data,
             "output_path": output_path
         }))
-        .timeout(std::time::Duration::from_secs(60))
-        .send()
-        .await
-        .map_err(|e| e.to_string())?;
+        .timeout(std::time::Duration::from_secs(60));
+    // The export carries the data of a patient out of the app, so it
+    // asks for the operator the same way every other write of patient
+    // data does.
+    if let Some(token) = operator.filter(|value| !value.is_empty()) {
+        request = request.header("x-stethos-operator", token);
+    }
+    let resp = request.send().await.map_err(|e| e.to_string())?;
     let json: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
     Ok(json.get("path").and_then(|v| v.as_str()).unwrap_or("").to_string())
+}
+
+/// Download a file from the sidecar and write it to a path.
+///
+/// The exports of a patient come back as a PDF, a CSV or a ZIP.  The
+/// answer of the sidecar is therefore binary, and the webview has no
+/// download manager: the shell does the download and writes the file
+/// the user picked.
+///
+/// The path is checked, so a caller cannot use the sidecar as a way
+/// into the machine.
+#[command]
+async fn sidecar_download(
+    path: String,
+    destination: String,
+    operator: Option<String>,
+) -> Result<String, String> {
+    if !path.starts_with('/') || path.contains("..") {
+        return Err(format!("refusing the path {path}"));
+    }
+    let url = format!("http://127.0.0.1:8765{path}");
+    let client = session::client().map_err(|e| e.to_string())?;
+    let mut request = client
+        .post(&url)
+        .timeout(std::time::Duration::from_secs(120));
+    if let Some(token) = operator.filter(|value| !value.is_empty()) {
+        request = request.header("x-stethos-operator", token);
+    }
+    let resp = request.send().await.map_err(|e| e.to_string())?;
+    let status = resp.status();
+    if !status.is_success() {
+        let text = resp.text().await.unwrap_or_default();
+        return Err(format!("the sidecar answered {status}: {text}"));
+    }
+    let bytes = resp.bytes().await.map_err(|e| e.to_string())?;
+    std::fs::write(&destination, &bytes)
+        .map_err(|e| format!("the file was not written: {e}"))?;
+    Ok(destination)
 }
 
 #[command]
@@ -428,7 +471,8 @@ fn main() {
             spirometry_start,
             spirometry_stream,
             spirometry_stop,
-            sidecar_request
+            sidecar_request,
+            sidecar_download
         ])
         .setup(|app| {
             let handle = app.handle().clone();

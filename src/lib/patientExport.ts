@@ -4,15 +4,19 @@
  * The two long exports (the longitudinal PDF and the ZIP) are built by
  * the sidecar from the record store and come back as binary. The browser
  * preview downloads them through an object URL; inside the Tauri shell
- * the file is fetched from the same loopback address and written to the
- * path the user picked, because the webview has no download manager.
+ * the shell downloads them and writes them to the path the user picked,
+ * because the webview has no download manager.
  *
  * Nothing leaves the machine: both paths are the loopback.
+ *
+ * The export is an export of patient data. It leaves the encryption of
+ * the record, and it writes a row into the audit trail, so it asks for
+ * the operator: a locked workstation does not export.
  */
 
 import { save as saveDialog } from '@tauri-apps/plugin-dialog'
-import { writeFile } from '@tauri-apps/plugin-fs'
-import { insideTauri, SIDECAR_URL } from './sidecar'
+import { insideTauri, SIDECAR_URL, sessionHeaders } from './sidecar'
+import { operatorToken } from './operatorSession'
 
 export type PatientExportKind = 'pdf' | 'csv' | 'zip' | 'visit-note'
 
@@ -75,16 +79,26 @@ export async function exportPatientRecord(
       filters: [{ name: LABEL[kind], extensions: [EXTENSION[kind]] }],
     })
     if (!destination) return null
-    const response = await fetch(`${SIDECAR_URL}${path}`, { method: 'POST' })
-    if (!response.ok) {
-      throw new Error(`the sidecar refused the export: ${response.status}`)
-    }
-    const bytes = new Uint8Array(await response.arrayBuffer())
-    await writeFile(destination, bytes)
-    return destination
+    // Inside the shell the sidecar is reached through the Rust side,
+    // which carries the token of the session. The webview holds no
+    // token of its own and must never have one.
+    const { invoke } = await import('@tauri-apps/api/core')
+    return (await invoke('sidecar_download', {
+      path,
+      destination,
+      operator: operatorToken() || null,
+    })) as string
   }
 
-  const response = await fetch(`${SIDECAR_URL}${path}`, { method: 'POST' })
+  const token = operatorToken()
+  const response = await fetch(`${SIDECAR_URL}${path}`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...sessionHeaders(),
+      ...(token ? { 'X-Stethos-Operator': token } : {}),
+    },
+  })
   if (!response.ok) {
     let detail = `${response.status} ${response.statusText}`
     try {

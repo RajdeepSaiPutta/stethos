@@ -19,6 +19,13 @@ import crypto from 'crypto'
  * server all find the same file, and the one that finds it missing
  * makes it: the create is exclusive, so there is never more than one
  * token.
+ *
+ * The token goes into the bundle of the **dev server only**.  A bundle
+ * that ships must carry no secret: the token of the session of the
+ * machine is read by the shell at run time, and a token baked into a
+ * file that is handed to every user is a secret that every user has.
+ * The packaged app reaches the sidecar through the Rust shell, which
+ * carries the token itself.
  */
 
 const APP_IDENTIFIER = 'com.rajdeepputta.stethos'
@@ -56,22 +63,30 @@ function sessionToken(): string {
   }
 }
 
-export default defineConfig({
-  plugins: [react()],
-  resolve: {
-    alias: {
-      '@': path.resolve(__dirname, './src'),
+export default defineConfig(({ command }) => {
+  // The dev server speaks to the sidecar over HTTP and has to carry
+  // the token.  A build does not: the shell of the packaged app carries
+  // it at run time, and a shipped bundle must hold no secret.
+  const define =
+    command === 'serve'
+      ? { 'import.meta.env.VITE_STETHOS_SESSION_TOKEN': JSON.stringify(sessionToken()) }
+      : {}
+
+  return {
+    plugins: [react()],
+    resolve: {
+      alias: {
+        '@': path.resolve(__dirname, './src'),
+      },
     },
-  },
-  define: {
-    'import.meta.env.VITE_STETHOS_SESSION_TOKEN': JSON.stringify(sessionToken()),
-  },
-  server: {
-    port: 1420,
-    strictPort: true,
-  },
-  build: {
-    target: 'esnext',
-    minify: 'esbuild',
-  },
+    define,
+    server: {
+      port: 1420,
+      strictPort: true,
+    },
+    build: {
+      target: 'esnext',
+      minify: 'esbuild',
+    },
+  }
 })

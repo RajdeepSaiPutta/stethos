@@ -23,6 +23,7 @@ import { OperatorLock } from './components/OperatorLock'
 import { addStudy, basename, summarizeResult } from './lib/studies'
 import { extractProbabilities } from './lib/confidence'
 import * as sidecar from './lib/sidecar'
+import { operatorToken } from './lib/operatorSession'
 import { spirometryValue } from './lib/format'
 import { fusionAvailable, fusionInputModalities, FUSION_INPUT_MODALITIES } from './lib/fusion'
 import { prognosticationAvailable, prognosticationPercentileLabel } from './lib/prognostication'
@@ -776,7 +777,12 @@ export function App() {
         ...(carePlan ? { care_plan: carePlan } : {}),
       }
       if (insideTauri) {
-        await invoke('export_report', { format, data, outputPath: filePath })
+        await invoke('export_report', {
+          format,
+          data,
+          outputPath: filePath,
+          operator: operatorToken() || null,
+        })
       } else {
         await sidecar.exportReport(format, data, filePath)
       }

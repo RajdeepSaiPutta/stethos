@@ -361,9 +361,18 @@ def run(skip_slow: bool = False) -> Report:
     # the network either.
     from fastapi.testclient import TestClient
 
+    from api.workspace import isolate
+
+    # The script writes patients, studies and exports into the record
+    # store, so it gets a store of its own: a run of the script must
+    # never touch the record of the machine it runs on.  The workspace
+    # has no operator, so the workstation of the script is in the
+    # unattended state and the writes are allowed.
+    workspace = isolate()
+
     from api.main import app
 
-    client = TestClient(app)
+    client = TestClient(app, headers=workspace.headers)
 
     # -- 1. the sidecar starts ------------------------------------------------
     health = client.get("/health")
