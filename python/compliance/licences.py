@@ -465,6 +465,35 @@ LICENCES: Dict[str, LicenceRecord] = {
             "after."
         ),
     ),
+    "nvidia_cuda_runtime": LicenceRecord(
+        id="nvidia_cuda_runtime",
+        name="The NVIDIA CUDA runtime of the GPU builds",
+        kind="software",
+        source=(
+            "the nvidia-*-cu12 wheels: the CUDA 12 runtime, cuBLAS, cuFFT, "
+            "cuRAND, NVRTC and cuDNN 9"
+        ),
+        licence="NVIDIA CUDA Toolkit EULA",
+        licence_text=(
+            "NVIDIA CUDA Toolkit EULA, Attachment A (the redistributable files)"
+        ),
+        redistribution="permitted",
+        commercial_use="permitted",
+        attribution=True,
+        action=(
+            "Nothing is owed for the bundled files beyond shipping them "
+            "unmodified and keeping this notice. The app does not patch them, "
+            "does not ship the toolkit, and the GPU is optional: every build "
+            "runs on the CPU without them."
+        ),
+        notes=(
+            "The Linux and the Windows CUDA installers carry these libraries "
+            "in the sidecar. The CPU and ROCm builds do not. The grant is "
+            "section 1.2 of the EULA: the application has functionality "
+            "beyond the bundled files, and only that application accesses "
+            "them."
+        ),
+    ),
     "sil_font": LicenceRecord(
         id="sil_font",
         name="Inter (SIL Open Font License) and the fonts of the interface",

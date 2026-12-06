@@ -201,19 +201,19 @@ The arithmetic of a published scale is not copyrightable. The wording and the la
 
 ## The other third-party material
 
+### The NVIDIA CUDA runtime of the GPU builds
+
+- **Identifier.** `nvidia_cuda_runtime`
+- **Source.** the nvidia-*-cu12 wheels: the CUDA 12 runtime, cuBLAS, cuFFT, cuRAND, NVRTC and cuDNN 9
+- **Licence.** NVIDIA CUDA Toolkit EULA, Attachment A (the redistributable files)
+- **What has to happen.** Nothing is owed for the bundled files beyond shipping them unmodified and keeping this notice. The app does not patch them, does not ship the toolkit, and the GPU is optional: every build runs on the CPU without them.
+
 ### The GLI and the NHANES look-up tables of the lung function reference equations, transcribed from pyspiro
 
 - **Identifier.** `pyspiro_tables`
 - **Source.** the pyspiro package (Pott H, Schmeck B, Heider D, Martin R), version 1.0.0
 - **Licence.** MIT Licence, Copyright (c) 2024 OnlineArts
 - **What has to happen.** Nothing is owed beyond shipping the notice of the licence. The package carries it in python/clinical/data/pft/LICENSE-pyspiro.
-
-### The NVIDIA CUDA runtime of the GPU builds
-
-- **Identifier.** `nvidia_cuda_runtime`
-- **Source.** the `nvidia-*-cu12` wheels: the CUDA 12 runtime, cuBLAS, cuFFT, cuRAND, NVRTC and cuDNN 9
-- **Licence.** the NVIDIA CUDA Toolkit EULA, which permits the redistribution of the files in its Attachment A when they are redistributed unmodified and as part of an application
-- **What has to happen.** Nothing is owed for the bundled files beyond shipping them unmodified and keeping this notice. The app does not patch them, does not ship the toolkit (compiler, headers, samples) and does not require a system-wide CUDA installation. The GPU is optional: every build runs on the CPU without them.
 
 ### Inter (SIL Open Font License) and the fonts of the interface
 
@@ -340,6 +340,10 @@ Instruments whose form is owned by somebody else
 
 Software, fonts and look-up tables
 ----------------------------------
+
+- The NVIDIA CUDA runtime of the GPU builds
+  licence: NVIDIA CUDA Toolkit EULA
+  source: the nvidia-*-cu12 wheels: the CUDA 12 runtime, cuBLAS, cuFFT, cuRAND, NVRTC and cuDNN 9
 
 - The GLI and the NHANES look-up tables of the lung function reference equations, transcribed from pyspiro
   licence: MIT
