@@ -36,7 +36,7 @@ certutil -hashfile <file> SHA256         # windows cuda, against SHA256SUMS-wind
 | --- | --- | --- | --- |
 | **cpu + cuda** | linux x64 | ~2.1 GiB | one executable with the cpu runtime and the nvidia cuda runtime in it. runs the models on an nvidia gpu when the machine has one and on the cpu when it does not. requires a driver that supports **cuda 12.9** (575.51.03 or newer) for the gpu path. |
 | **cpu + rocm** | linux x64 | ~2.0 GiB | one executable with the cpu runtime and the amd rocm runtime in it. runs the models on an amd gpu when the machine has one and on the cpu when it does not. requires an amd gpu supported by **ROCm 6.1** and the amdgpu kernel driver for the gpu path. |
-| **cpu + cuda** | windows x64 | ~1.5 GiB | one executable with the cpu runtime and the nvidia cuda runtime in it. runs the models on an nvidia gpu when the machine has a driver that supports cuda 12 (527.41 or newer), and on the cpu when it does not. |
+| **cpu + cuda** | windows x64 | ~2.0 GiB | one executable with the cpu runtime and the nvidia cuda runtime in it. runs the models on an nvidia gpu when the machine has a driver that supports cuda 12 (527.41 or newer), and on the cpu when it does not. |
 | **cpu** | windows, macos arm64 | ~190–340 MiB | runs everywhere. the sidecar reports the provider it selected on `/health`. |
 
 every linux package installs the same program: `/usr/bin/stethos` and
@@ -100,7 +100,7 @@ build:
 - **cpu + cuda build** (linux x64 and windows x64): ships the cuda 12 runtime,
   cublas and the cudnn libraries next to the cpu provider, so `/health`
   reports `"device": "cuda"` when an nvidia gpu and a driver that supports it
-  are there. the linux packages are ~2.1 GiB; the windows one is ~1.5 GiB.
+  are there. the linux packages are ~2.1 GiB; the windows one is ~2.0 GiB.
 - **cpu + rocm build** (linux x64): ships the ROCm runtime libraries (hip,
   miopen, rocm-smi, roctracer) next to the cpu provider, so onnx runtime
   can register its `ROCMExecutionProvider`. these packages are ~2.0 GiB.
