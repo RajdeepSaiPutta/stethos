@@ -552,12 +552,15 @@ jobs:
     needs: [build, quality, compile]
     runs-on: ubuntu-latest
     steps:
+      # The checkout comes before the download: `actions/checkout` cleans
+      # the workspace, and a clean workspace is a workspace without the
+      # artifacts that were just fetched.
+      - uses: actions/checkout@v4
+
       - uses: actions/download-artifact@v4
         with:
           path: dist
           merge-multiple: true
-
-      - uses: actions/checkout@v4
 
       # The licence audit and the terms travel with the download. A person
       # who installs the package can read what it carries and what it does
