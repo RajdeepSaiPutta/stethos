@@ -130,6 +130,15 @@ pass "the sidecar is at ${SIDECAR}"
 echo "==> starting the sidecar"
 
 LOG="$(mktemp)"
+# The smoke test runs on the machine of a user, and it must not touch
+# the record of that user: a test that writes into the store of a
+# clinician is a test that can damage the record of a clinician.  The
+# sidecar is pointed at a store of its own, in a directory that is
+# removed when the test is over.
+WORK="$(mktemp -d)"
+export STETHOS_DB_PATH="$WORK/stethos.db"
+export STETHOS_OPERATOR_FILE="$WORK/operators.json"
+
 # The sidecar refuses a request that does not carry the token of the
 # session: the token is the secret that binds the loopback port to the
 # process that owns it.  This script starts the sidecar itself, so it
@@ -156,6 +165,7 @@ cleanup() {
     wait "$SIDECAR_PID" 2>/dev/null || true
   fi
   rm -f "$LOG"
+  rm -rf "$WORK"
 }
 trap cleanup EXIT
 
