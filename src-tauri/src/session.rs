@@ -115,6 +115,13 @@ fn create_private(path: &Path, contents: &str) -> Result<()> {
 
 #[cfg(not(unix))]
 fn create_private(path: &Path, contents: &str) -> Result<()> {
+    // `write_all` is a method of the trait `std::io::Write`, and the
+    // trait has to be in scope on every platform.  The branch for
+    // Windows and the branch for Unix are compiled on different
+    // machines, and a trait that one of them forgets is a build that
+    // fails on the platform nobody built on.
+    use std::io::Write;
+
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }

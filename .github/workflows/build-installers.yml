@@ -2,6 +2,12 @@ name: Build installers
 
 on:
   push:
+    # Every push to the main branch runs the fast checks: the test
+    # suite, the release gate and the compile of the shell for the
+    # platforms that are not the one the runner is.  The heavy legs,
+    # which build the installers, run on a tag.
+    branches:
+      - main
     tags:
       - "v*"
   # Manual trigger: build the installers without publishing a release, which
@@ -150,8 +156,56 @@ jobs:
           fi
           echo "the bundle carries no token of the session"
 
+  # The shell is compiled for three platforms, and a branch of the code
+  # behind a `#[cfg]` is compiled on one of them only.  A trait that the
+  # branch for Windows forgets is a build that fails on the platform
+  # nobody built on — which is what happened to the file of the session
+  # token: it was broken on Windows for a whole release cycle, because
+  # the Windows leg only runs on a tag.
+  #
+  # This job compiles the shell for Windows and for macOS and does
+  # nothing else, so that the mistake is found on a push and not on the
+  # evening of a tag.
+  compile:
+    name: Compile the shell (${{ matrix.label }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            label: Windows x64
+          - os: macos-latest
+            label: macOS arm64
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Install the npm dependencies
+        run: npm ci
+
+      # The build of the shell reads the configuration of the bundle, and
+      # the configuration names the folder of the web bundle.  The bundle
+      # is built here so that the folder is there.
+      - name: Build the web bundle
+        run: npm run build
+
+      - name: Compile the shell
+        working-directory: src-tauri
+        run: cargo check --release
+
   build:
     name: ${{ matrix.label }}
+    # The installers are built for a tag, and on demand.  A push to the
+    # main branch runs the quality gate and the compile check only: the
+    # five legs take half an hour and they produce gigabytes.
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -447,7 +501,10 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v')
     # The release waits for the tests as well. A clinical workstation that
     # ships with a failing test suite is a workstation nobody should run.
-    needs: [build, quality]
+    # It waits for the compile of the shell on the platforms that are not
+    # the one the runner is: a build that fails on Windows must not reach
+    # the release.
+    needs: [build, quality, compile]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
