@@ -207,6 +207,45 @@ export function fuse(
   })
 }
 
+/**
+ * Read a radiograph for the viewer.
+ *
+ * No model runs on the image: the sidecar reads the pixels and applies
+ * a window to them, and the answer says which window it applied and
+ * where that window came from.
+ */
+export function radiograph(
+  inputPath: string,
+  window?: { center: number; width: number },
+): Promise<any> {
+  return request('/image/radiograph', {
+    method: 'POST',
+    body: JSON.stringify({ input_path: inputPath, window: window ?? null }),
+  })
+}
+
+/**
+ * Read a radiograph that the front end holds as bytes.
+ *
+ * The browser preview of the app has no path to a file: a file that is
+ * dropped on it is a file in the browser, and the sidecar is the one
+ * that can read it.
+ */
+export function radiographBytes(
+  bytes: string,
+  fileName: string,
+  window?: { center: number; width: number },
+): Promise<any> {
+  return request('/image/radiograph', {
+    method: 'POST',
+    body: JSON.stringify({
+      input_base64: bytes,
+      file_name: fileName,
+      window: window ?? null,
+    }),
+  })
+}
+
 /** Write a report (PDF, DICOM SR or JSON) and return where it went. */
 export function exportReport(
   format: string,

@@ -35,6 +35,7 @@ import {
   type ChangeBlock,
 } from '../lib/spirometry/change'
 import { evidenceLabel, type PanelEvidence } from '../lib/evidence'
+import { VOLUME_IS_NOT_A_RECONSTRUCTION } from '../lib/radiograph'
 
 interface ModalityPanelProps {
   modality: string
@@ -403,7 +404,17 @@ export function ModalityPanel({ modality, icon: Icon, title, description, result
               </div>
             )}
             {r.xray_image && show3D && (
-              <Xray3DViewer src={r.xray_image} maskSrc={r.segmentation_mask} height={520} />
+              <>
+                <Xray3DViewer src={r.xray_image} maskSrc={r.segmentation_mask} height={520} />
+                {/* The 3-D view is a rendering of the pixels of the film
+                    and not a reconstruction of the chest, and the meshes
+                    of the lungs come from a segmenter that was trained
+                    on synthetic radiographs.  The panel says so, because
+                    a picture of a chest reads like a chest. */}
+                <p className="text-[10px] leading-relaxed text-[var(--text-faint)] mt-1.5">
+                  {VOLUME_IS_NOT_A_RECONSTRUCTION}
+                </p>
+              </>
             )}
             {r.xray_image && (
               <button

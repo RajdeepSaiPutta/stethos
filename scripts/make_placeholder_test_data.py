@@ -605,6 +605,16 @@ PANELS = [
         ),
     },
     {
+        "panel": "radiograph",
+        "title": "X-Ray Imaging",
+        "file": "test-data/radiograph/chest.dcm",
+        "options": {},
+        "note": (
+            "A synthetic 12-bit chest radiograph. The viewer reads and windows "
+            "the pixels with no model, so it is not behind the research switch."
+        ),
+    },
+    {
         "panel": "cxr",
         "title": "Chest X-Ray",
         "file": "test-data/cxr-high-risk.png",

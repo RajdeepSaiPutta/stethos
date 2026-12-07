@@ -16,6 +16,7 @@ from pathlib import Path
 import tempfile
 import shutil
 import json
+import base64
 import hashlib
 import uuid
 from datetime import datetime, timezone
@@ -26,6 +27,7 @@ from plugins.base.accelerator import cuda_device_available, rocm_device_availabl
 from plugins.base.model_manager import ModelManager
 from plugins.breath import register_breath_plugin
 from plugins.cxr import register_cxr_plugin
+from plugins.radiograph import read_radiograph
 from plugins.spirometry import register_spirometry_plugin
 from plugins.spirometry.device import (
     CaptureSettings,
@@ -392,6 +394,24 @@ class ExportRequest(BaseModel):
 
 class ModelDownloadRequest(BaseModel):
     model: str
+
+
+class RadiographRequest(BaseModel):
+    #: A radiograph on this machine.  The viewer reads it; it does not
+    #: run a model on it.
+    input_path: str = ""
+    #: The bytes of the radiograph, for the caller that holds the file
+    #: and not a path to it.  The browser preview of the app is that
+    #: caller.
+    input_base64: str = ""
+    #: The name of the file, so that the sidecar knows what it is
+    #: looking at.  A DICOM file says so in its own header, and a
+    #: picture does not.
+    file_name: str = ""
+    #: The window the reader chose.  Absent means the window of the
+    #: DICOM header, or the whole range of the pixels of a file that is
+    #: not a DICOM.
+    window: Optional[Dict[str, float]] = None
 
 # ---------------------------------------------------------------------------
 # The patient record store (W2-01, W2-02, W2-03)
@@ -1040,6 +1060,45 @@ async def run_inference_upload(
         return output.model_dump()
     finally:
         Path(tmp_path).unlink(missing_ok=True)
+
+# The radiograph viewer
+#
+# The viewer reads a radiograph and shows its pixels.  No model runs
+# here, so this route is not a panel and the research switch does not
+# gate it: there is nothing in the answer that was inferred from the
+# image.
+@app.post("/image/radiograph")
+async def read_radiograph_image(request: RadiographRequest):
+    """Read a radiograph for the viewer and return it windowed.
+
+    The answer carries the window that was applied and where it came
+    from, so the panel never shows a picture without saying how it was
+    made.
+    """
+    try:
+        if request.input_base64:
+            try:
+                raw = base64.b64decode(request.input_base64, validate=True)
+            except Exception as error:
+                raise ValueError(f"the file did not arrive intact: {error}") from error
+            return read_radiograph(
+                data=raw,
+                name=request.file_name,
+                window=request.window,
+            )
+        if not request.input_path:
+            raise ValueError("the request carries neither a path nor the bytes of a file")
+        return read_radiograph(request.input_path, window=request.window)
+    except FileNotFoundError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+    except Exception as error:
+        logger.warning("the radiograph could not be read: %s", error)
+        raise HTTPException(
+            status_code=500,
+            detail=f"the radiograph could not be read: {error}",
+        ) from error
 
 # Fusion inference
 @app.post("/fusion", response_model=Dict[str, Any])

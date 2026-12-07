@@ -25,7 +25,7 @@ installed on — no account, no API key, no network call at inference time.
 | modality | what it does | validated |
 |---|---|---|
 | **Breath sounds** | 4-class lung-sound classifier (normal / crackle / wheeze / both) | **no** — trained on **SPRSound**, a corpus of **paediatric** respiratory recordings, with a split by patient (macro-F1 0.561 on the held-out patients). Its performance on **adults is unknown**, and the "both" class is not learnable at the 36 windows the corpus holds |
-| **Chest X-ray** | 14-pathology DenseNet121 + MobileNetV3 U-Net segmenter (lungs, heart, trachea) | **no** — trained on synthetic radiographs |
+| **Chest X-ray** | 14-pathology DenseNet121 + MobileNetV3 U-Net segmenter (lungs, heart, trachea) | **no** — trained on synthetic radiographs. The **image viewer** in the X-Ray Imaging section is separate: it reads and windows the pixels with no model, and it is not behind the research switch |
 | **Spirometry** | obstruction pattern, and the GOLD stage of the measured FEV₁ against the GLI-2012 reference value | **no** — the pattern is trained on synthetic flow-volume curves. The **GOLD stage** is not the model's: it is the measured FEV₁ as a fraction of the reference value of the published equations, and without the age, the sex and the height of the patient there is **no stage** |
 | **Fusion** | cross-attention fusion of breath + X-ray + spirometry | **no** — the head was **never trained**: it carries the initial weights of its architecture, so it reports **no finding**. The graph runs so that the workstation path stays exercised, but no risk level, probability or contribution is shown, exported or written into a report |
 
@@ -392,14 +392,48 @@ The *Report* view exports the record of the patient, not only the window:
   the only export that carries no number of a model and no value the
   clinician did not write: the sheet holds the note and nothing else.
 
+### X-ray imaging
+
+The **X-Ray Imaging** section of the rail is a radiograph viewer, and it
+is separate from the chest X-ray **analysis** on purpose.
+
+- It reads a DICOM, PNG, JPEG, TIFF or BMP file and shows the pixels of
+  it. **No model runs**, so the viewer is not behind the research switch
+  and the viewer produces no finding.
+- The **window** is the pair of numbers of the DICOM standard: the
+  centre and the width. The viewer opens with the window of the header
+  when the file carries one, and the reader may move it. The sidecar
+  applies it and sends the picture back, so the picture on the screen
+  and the numbers under it always agree.
+- The **3-D view** extrudes the single projection into a volume so that
+  it can be turned around. That is a rendering of the pixels of the film
+  and **not a reconstruction**: the depth of the body is not in a
+  radiograph, and the viewer says so under the picture.
+- The **header of the file** is shown with the modality, the study, the
+  position, the kVp and the exposure. The identifiers of the patient are
+  **not** shown: the workstation keeps its patients in a registry of its
+  own, and a second identifier read from a file that may belong to
+  another study is a way to mix two patients up.
+
+The chest X-ray **analysis** — the 14-pathology classifier, the
+segmenter, the cardiothoracic ratio and the lung meshes — is a different
+panel, it runs two models that were trained on synthetic radiographs,
+and it is behind the research switch. The viewer does not read the film;
+the models do, and they are not clinically validated.
+
 ### The 3D viewer
 
 - **quad MPR**: axial / sagittal / coronal / 3D volume
 - **volume rendering**: 72 additive slices, window/level presets (lung, mediastinum, bone, soft tissue)
-- **lung meshes**: built from the segmentation mask (distance transform → bulge heightfield → alpha-mapped surface)
+- **lung meshes**: built from the segmentation mask (distance transform → bulge heightfield → alpha-mapped surface). The meshes come from a segmenter trained on synthetic radiographs, so they appear only in the research panel
 - **render modes**: surface, wireframe, points, volume, **lungs** (anatomical lobes)
 - **measurements**: distance (mm), angle (°), ROI
 - **colormaps**: radiograph, bone, thermal, hot-iron, mammography, inverted
+
+The viewer works on a single radiograph, and a single projection carries
+no depth: the volume the 3-D view builds is the projection extruded with
+a small variation. It is a picture of the pixels and not an anatomy, and
+the panel says so wherever the view is shown.
 
 ## Install
 

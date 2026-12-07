@@ -6,9 +6,10 @@ import {
   Mic2, Image, Activity, FileText,
   Layers, Settings2, PanelLeftOpen, PanelLeftClose, History,
   Users, LayoutDashboard, Scan, Boxes, Moon, Pill, TrendingUp, Ruler,
-  Calculator,
+  Calculator, Aperture,
 } from 'lucide-react'
 import { ModalityPanel } from './components/ModalityPanel'
+import { RadiographViewer } from './components/RadiographViewer'
 import { FusionPanel } from './components/FusionPanel'
 import { PatientContextPanel } from './components/PatientContextPanel'
 import { ReportPanel } from './components/ReportPanel'
@@ -62,6 +63,7 @@ type View =
   | 'dashboard'
   | 'breath'
   | 'cxr'
+  | 'cxr_viewer'
   | 'spirometry'
   | 'ct_emphysema'
   | 'ct_quant'
@@ -80,6 +82,7 @@ const VIEW_TITLES: Record<View, string> = {
   dashboard: 'Session',
   breath: 'Breath Sounds',
   cxr: 'Chest X-Ray',
+  cxr_viewer: 'X-Ray Imaging',
   spirometry: 'Spirometry',
   ct_emphysema: 'CT Emphysema',
   ct_quant: 'CT Quantification',
@@ -111,6 +114,17 @@ const CLINICAL_MODALITIES = [
   { id: 'adherence', label: 'Inhaler Adherence', icon: Pill, hint: 'wav · mp3 · flac' },
   { id: 'prognostication', label: 'Survival Prognosis', icon: TrendingUp, hint: 'nii · dcm · zip' },
   { id: 'classical_cv', label: 'CT Measurements', icon: Ruler, hint: 'nii · npy' },
+] as const
+
+// The imaging section.
+//
+// The viewer reads the pixels of a radiograph and shows them.  It runs
+// no model, so it is not behind the research switch and it produces no
+// finding.  The chest X-ray **analysis** is in the modalities above,
+// and it is behind the switch, because its weights were trained on
+// synthetic radiographs.
+const IMAGING_VIEWS = [
+  { id: 'cxr_viewer', label: 'X-Ray Imaging', icon: Aperture, hint: 'dcm · png · jpg' },
 ] as const
 
 // The three modalities the fusion head reads. The clinical workstations
@@ -923,6 +937,19 @@ export function App() {
             />
           ))}
 
+          {sidebarOpen && <p className="px-2 pt-3 pb-1 text-[9.5px] uppercase tracking-widest text-[var(--text-faint)]">Imaging</p>}
+          {IMAGING_VIEWS.map(item => (
+            <RailItem
+              key={item.id}
+              icon={<item.icon className="w-3.5 h-3.5" />}
+              label={item.label}
+              hint={item.hint}
+              active={view === item.id}
+              expanded={sidebarOpen}
+              onClick={() => setView(item.id as View)}
+            />
+          ))}
+
           {sidebarOpen && <p className="px-2 pt-3 pb-1 text-[9.5px] uppercase tracking-widest text-[var(--text-faint)]">Clinical</p>}
           {CLINICAL_MODALITIES.map(mod => (
             <RailItem
@@ -1111,6 +1138,18 @@ export function App() {
               onRun={handleFileSelect}
               onRunData={handleDataSelect}
               isProcessing={isProcessing}
+            />
+          )}
+
+          {view === 'cxr_viewer' && (
+            <RadiographViewer
+              patientLabel={
+                patientContext.patient_id
+                  ? `${patientContext.patient_id}${
+                      patientContext.age ? `, ${patientContext.age}y` : ''
+                    }${patientContext.sex ? `, ${patientContext.sex}` : ''}`
+                  : undefined
+              }
             />
           )}
 
