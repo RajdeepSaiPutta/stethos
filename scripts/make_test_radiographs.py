@@ -28,38 +28,39 @@ def _chest() -> np.ndarray:
 
     # the body: a soft bright oval
     body = (((xx - cx) / (SIZE * 0.36)) ** 2 + ((yy - cy * 0.98) / (SIZE * 0.46)) ** 2) < 1.0
-    image = np.full((SIZE, SIZE), 700.0)
+    image = np.full((SIZE, SIZE), 320.0)
+    image[body] = 1500.0
 
     # the lungs: two dark fields
     for offset in (-0.135, 0.135):
         lung = (((xx - cx - SIZE * offset) / (SIZE * 0.135)) ** 2 + ((yy - cy) / (SIZE * 0.29)) ** 2) < 1.0
-        image[lung] = 120.0
+        image[lung] = 520.0
 
     # the heart: a bright oval on the left of the chest
     heart = (((xx - cx - SIZE * 0.075) / (SIZE * 0.115)) ** 2 + ((yy - cy + SIZE * 0.10) / (SIZE * 0.135)) ** 2) < 1.0
-    image[heart] = 2100.0
+    image[heart] = 2450.0
 
     # the trachea: a bright column above the heart
     trachea = (np.abs(xx - cx) < SIZE * 0.022) & (yy < cy - SIZE * 0.22)
-    image[trachea] = 3200.0
+    image[trachea] = 3000.0
 
     # the spine: a bright column down the middle
     spine = (np.abs(xx - cx) < SIZE * 0.028) & (yy > cy - SIZE * 0.18)
-    image[spine] = 2700.0
+    image[spine] = 2850.0
 
     # the ribs: arcs across the lung fields
     for row in range(6):
         offset = SIZE * (0.16 + row * 0.052)
         arc = (np.abs(((yy - (cy - offset)) / (SIZE * 0.33)) ** 2 + ((xx - cx) / (SIZE * 0.30)) ** 2 - 1.0) < 0.02)
         arc = arc & (yy > cy - offset)
-        image[arc & body] = 2600.0
+        image[arc & body] = 2750.0
 
     # the skin edge and the noise of a real exposure
     edge = body & ~(
         (((xx - cx) / (SIZE * 0.36)) ** 2 + ((yy - cy * 0.98) / (SIZE * 0.46)) ** 2) < 0.94
     )
-    image[edge] = 3300.0
-    image += np.random.default_rng(7).normal(0, 18, image.shape)
+    image[edge] = 2150.0
+    image += np.random.default_rng(7).normal(0, 40, image.shape)
     return np.clip(image, 0, 4095).astype(np.uint16)
 
 
