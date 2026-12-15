@@ -41,6 +41,7 @@ const bundles = option('--bundles', DEFAULT_BUNDLES[PLATFORM])
 const withSidecar = !flag('--no-sidecar')
 const withCuda = flag('--cuda')
 const withRocm = flag('--rocm')
+const withGpu = flag('--gpu')
 
 function run(command, cmdArgs, cwd = ROOT) {
   console.log(`\n$ ${command} ${cmdArgs.join(' ')}`)
@@ -72,7 +73,9 @@ function buildSidecar(triple) {
     // Installing it here would add two gigabytes and a second copy of the
     // CUDA libraries, at versions the sidecar did not ask for.
     let requirements = 'requirements-sidecar.txt'
-    if (withCuda) {
+    if (withGpu) {
+      requirements = 'requirements-sidecar-gpu.txt'
+    } else if (withCuda) {
       requirements = 'requirements-sidecar-cuda.txt'
     } else if (withRocm) {
       requirements = 'requirements-sidecar-rocm.txt'
@@ -80,7 +83,7 @@ function buildSidecar(triple) {
     run(python, ['-m', 'pip', 'install', '--upgrade', 'pip'], PYTHON_DIR)
 
     // Install the requirements of the chosen backend (the ONNX Runtime
-    // flavour matches it: CPU, CUDA or ROCm execution provider).
+    // flavour matches it: CPU, CUDA, ROCm, or combined GPU execution provider).
     run(python, ['-m', 'pip', 'install', '-r', requirements], PYTHON_DIR)
     
     run(python, ['-m', 'PyInstaller', '--clean', '-y', 'sidecar.spec'], PYTHON_DIR)

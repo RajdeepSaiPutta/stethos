@@ -211,29 +211,20 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # The Linux build carries the CPU runtime and the NVIDIA CUDA
-          # runtime in ONE sidecar binary. The `onnxruntime-gpu` wheel is
-          # a superset of the CPU wheel: it holds the CPU execution
-          # provider as well, and ONNX Runtime falls back to it when
-          # there is no CUDA device. The sidecar asks the driver whether
-          # a GPU is really there and only asks for the CUDA provider
-          # when it is, so the same installer runs the models on the GPU
-          # on a machine with an NVIDIA card and on the CPU on a machine
-          # without one. The AMD build does the same with ROCm.
+          # The Linux build carries the CPU runtime, NVIDIA CUDA runtime,
+          # and AMD ROCm runtime in ONE sidecar binary. ONNX Runtime loads
+          # the appropriate provider based on the hardware detected at runtime.
+          # The sidecar asks the driver whether a GPU is really there and only
+          # asks for the matching GPU provider when it is, so the same installer
+          # runs the models on NVIDIA GPU, AMD GPU, or CPU.
           - os: ubuntu-22.04
-            label: Linux x64 (CPU + NVIDIA CUDA)
-            platform: linux
-            bundles: deb,rpm,appimage
-            cuda: true
-            rocm: false
-            suffix: ""
-          - os: ubuntu-22.04
-            label: Linux x64 (CPU + AMD ROCm)
+            label: Linux x64 (CPU + NVIDIA CUDA + AMD ROCm)
             platform: linux
             bundles: deb,rpm,appimage
             cuda: false
-            rocm: true
-            suffix: "-rocm"
+            rocm: false
+            gpu: true
+            suffix: ""
           - os: windows-latest
             label: Windows x64 (CPU)
             platform: windows
@@ -329,11 +320,11 @@ jobs:
           # extras of the `onnxruntime-gpu` wheel (the `nvidia` directory
           # of site-packages, bundled by sidecar.spec), so the 7 GB
           # toolkit would only eat the runner's disk.
-          # Install ROCm for ROCm builds. The repo serves one suite per
+          # Install ROCm for ROCm or combined GPU builds. The repo serves one suite per
           # Ubuntu release - the generic "ubuntu" alias points at focal
           # (20.04) and breaks the versioned dependencies, so the codename
           # has to match the runner (jammy on ubuntu-22.04).
-          if [ "${{ matrix.rocm }}" = "true" ]; then
+          if [ "${{ matrix.rocm }}" = "true" ] || [ "${{ matrix.gpu }}" = "true" ]; then
             sudo apt-get update && sudo apt-get install -y wget gnupg2
             wget -qO - https://repo.radeon.com/rocm/rocm.gpg.key | sudo gpg --dearmor -o /usr/share/keyrings/rocm.gpg
             echo "deb [arch=amd64 signed-by=/usr/share/keyrings/rocm.gpg] https://repo.radeon.com/rocm/apt/6.1 jammy main" | sudo tee /etc/apt/sources.list.d/rocm.list
@@ -395,16 +386,20 @@ jobs:
       # There is no torch anywhere in here: every shipped model runs through
       # ONNX Runtime. The CUDA build gets the CUDA 12 runtime and cuDNN 9
       # from the extras of `onnxruntime-gpu`, the ROCm build gets the AMD
-      # runtime from the packages installed above.
+      # runtime from the packages installed above. The combined GPU build
+      # includes both CUDA and ROCm providers.
       - name: Build inference sidecar
         shell: bash
         working-directory: python
         env:
-          CUDA_BUILD: ${{ matrix.cuda }}
-          ROCM_BUILD: ${{ matrix.rocm }}
+          CUDA_BUILD: ${{ matrix.cuda || matrix.gpu }}
+          ROCM_BUILD: ${{ matrix.rocm || matrix.gpu }}
         run: |
           python -m pip install --upgrade pip
-          if [ "${{ matrix.cuda }}" = "true" ]; then
+          if [ "${{ matrix.gpu }}" = "true" ]; then
+            echo "Installing the combined GPU build of ONNX Runtime (CUDA + ROCm)..."
+            REQ="requirements-sidecar-gpu.txt"
+          elif [ "${{ matrix.cuda }}" = "true" ]; then
             echo "Installing the CUDA build of ONNX Runtime..."
             REQ="requirements-sidecar-cuda.txt"
           elif [ "${{ matrix.rocm }}" = "true" ]; then
@@ -425,7 +420,7 @@ jobs:
       # installer is packaged, so that a build that lost cuBLAS stops the
       # release instead of shipping as a slow CPU build twice the size.
       - name: The CUDA libraries travel with the sidecar
-        if: matrix.cuda
+        if: matrix.cuda || matrix.gpu
         shell: bash
         working-directory: python
         run: |
@@ -439,7 +434,7 @@ jobs:
       # preloads. A cuBLAS of the wrong version passes the name check and
       # fails here.
       - name: The provider loads against the CUDA libraries
-        if: matrix.cuda
+        if: matrix.cuda || matrix.gpu
         shell: bash
         working-directory: python
         run: python scripts/check_cuda_provider.py
@@ -470,7 +465,7 @@ jobs:
           fi
           FREE_MB=$(df -m "$TARGET" | awk 'NR==2 {gsub(/[^0-9]/,"",$4); print $4}')
           echo "free disk on ${TARGET}: ${FREE_MB} MB"
-          REQUIRED_MB=${{ matrix.platform == 'linux' && '6000' || (matrix.platform == 'windows' && matrix.cuda && '7000' || '4000') }}
+          REQUIRED_MB=${{ matrix.platform == 'linux' && (matrix.gpu && '8000' || '6000') || (matrix.platform == 'windows' && (matrix.cuda || matrix.gpu) && '7000' || '4000') }}
           if [ -z "$FREE_MB" ] || [ "$FREE_MB" -lt "$REQUIRED_MB" ]; then
             echo "::error::only ${FREE_MB} MB free after the sidecar build, ${REQUIRED_MB} MB are needed for the installers."
             exit 1
@@ -478,7 +473,7 @@ jobs:
 
       # ---- desktop shell -----------------------------------------------------
       - name: Build installers
-        run: node scripts/build-installers.mjs --bundles ${{ matrix.bundles }}${{ matrix.cuda && ' --cuda' || '' }}${{ matrix.rocm && ' --rocm' || '' }}
+        run: node scripts/build-installers.mjs --bundles ${{ matrix.bundles }}${{ matrix.cuda && ' --cuda' || '' }}${{ matrix.rocm && ' --rocm' || '' }}${{ matrix.gpu && ' --gpu' || '' }}
 
       # The publish job merges all artifact folders into one directory,
       # so the per-platform files need unique names. Without this the CPU,
@@ -490,8 +485,8 @@ jobs:
       # file that names files which no longer exist is worse than none.
       #
       # The suffix comes from the matrix and not from the flags: the Linux
-      # build that carries the CUDA runtime is the main Linux build and
-      # keeps the plain name, and the AMD build keeps the `-rocm` suffix.
+      # build that carries the combined GPU runtime is the main Linux build
+      # and keeps the plain name.
       - name: Give artifacts unique names
         shell: bash
         working-directory: release/${{ matrix.platform }}
@@ -513,13 +508,14 @@ jobs:
             done
           fi
           if [ -f SHA256SUMS.txt ]; then rm -f SHA256SUMS.txt; fi
-          # Each variant carries its own instructions. The README of the
-          # main Linux build would tell an AMD user to install the CUDA
-          # build.
+          # Each variant carries its own instructions.
           readme=""
           if [ "${{ matrix.rocm }}" = "true" ]; then readme="../cuda/rocm/README.md"; fi
           if [ "${{ matrix.cuda }}" = "true" ] && [ "${{ matrix.platform }}" = "windows" ]; then
             readme="../cuda/windows/README.md"
+          fi
+          if [ "${{ matrix.gpu }}" = "true" ] && [ "${{ matrix.platform }}" = "linux" ]; then
+            readme="README.md"
           fi
           if [ -n "$readme" ] && [ -f "$readme" ]; then cp "$readme" README.md; fi
           if [ -f README.md ]; then mv README.md "README-${{ matrix.platform }}${suffix}.md"; fi

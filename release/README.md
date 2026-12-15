@@ -11,8 +11,7 @@ the binaries are also in the folders below on a machine that built them.
 
 ```
 release/
-├── linux/            cpu + cuda  .deb  .rpm  .AppImage  (+ install-linux.sh, README)
-├── cuda/rocm/        cpu + rocm  .deb  .rpm  .AppImage  (README)
+├── linux/            cpu + cuda + rocm  .deb  .rpm  .AppImage  (+ install-linux.sh, README)
 ├── cuda/windows/     cpu + cuda  .exe (nsis)  .msi  (README)
 ├── windows/          cpu  .exe (nsis)  .msi
 └── macos/            cpu  .dmg
@@ -20,7 +19,7 @@ release/
 
 every platform folder gets a checksum file next to the installers. the file
 is named after the platform and the variant — `SHA256SUMS-linux.txt`,
-`SHA256SUMS-linux-rocm.txt`, `SHA256SUMS-windows.txt`,
+`SHA256SUMS-windows.txt`,
 `SHA256SUMS-windows-cuda.txt`, `SHA256SUMS-macos.txt`. verify with:
 
 ```bash
@@ -34,8 +33,7 @@ certutil -hashfile <file> SHA256         # windows cuda, against SHA256SUMS-wind
 
 | build | platforms | size | notes |
 | --- | --- | --- | --- |
-| **cpu + cuda** | linux x64 | ~2.1 GiB | one executable with the cpu runtime and the nvidia cuda runtime in it. runs the models on an nvidia gpu when the machine has one and on the cpu when it does not. requires a driver that supports **cuda 12.9** (575.51.03 or newer) for the gpu path. |
-| **cpu + rocm** | linux x64 | ~2.0 GiB | one executable with the cpu runtime and the amd rocm runtime in it. runs the models on an amd gpu when the machine has one and on the cpu when it does not. requires an amd gpu supported by **ROCm 6.1** and the amdgpu kernel driver for the gpu path. |
+| **cpu + cuda + rocm** | linux x64 | ~2.5 GiB | one executable with the cpu runtime, the nvidia cuda 12 runtime, and the amd rocm 6.1 runtime in it. runs the models on an nvidia gpu when the machine has one (requires driver 575.51.03+), on an amd gpu when the machine has one (requires ROCm 6.1 + amdgpu), and on the cpu otherwise. |
 | **cpu + cuda** | windows x64 | ~2.0 GiB | one executable with the cpu runtime and the nvidia cuda runtime in it. runs the models on an nvidia gpu when the machine has a driver that supports cuda 12 (527.41 or newer), and on the cpu when it does not. |
 | **cpu** | windows, macos arm64 | ~190–340 MiB | runs everywhere. the sidecar reports the provider it selected on `/health`. |
 
@@ -43,12 +41,6 @@ every linux package installs the same program: `/usr/bin/stethos` and
 `/usr/bin/stethos-sidecar`. the gpu is used when the machine has one, and
 the cpu runs the models when it does not, so a single install covers both
 cases.
-
-the linux packages of the two builds have different names — the nvidia one
-is `Stethos_0.4.0_amd64.deb` and the amd one
-`Stethos_0.4.0_amd64-rocm.deb` — so they can sit in the same download
-folder without overwriting each other. install **one or the other**, not
-both.
 
 ## assets larger than 2 GiB
 
@@ -97,13 +89,16 @@ stethos uses the gpu when the machine can provide it and falls back to the
 cpu otherwise. the installer bundles the inference engine that matches its
 build:
 
-- **cpu + cuda build** (linux x64 and windows x64): ships the cuda 12 runtime,
-  cublas and the cudnn libraries next to the cpu provider, so `/health`
-  reports `"device": "cuda"` when an nvidia gpu and a driver that supports it
-  are there. the linux packages are ~2.1 GiB; the windows one is ~2.0 GiB.
-- **cpu + rocm build** (linux x64): ships the ROCm runtime libraries (hip,
-  miopen, rocm-smi, roctracer) next to the cpu provider, so onnx runtime
-  can register its `ROCMExecutionProvider`. these packages are ~2.0 GiB.
+- **cpu + cuda + rocm build** (linux x64): ships the cuda 12 runtime,
+  cublas, cudnn libraries, and ROCm runtime libraries (hip, miopen,
+  rocm-smi, roctracer) next to the cpu provider. `/health` reports
+  `"device": "cuda"` when an nvidia gpu and a driver that supports cuda 12.9
+  are there, `"device": "rocm"` when an amd gpu supported by ROCm 6.1 is
+  there, and `"device": "cpu"` otherwise. the linux packages are ~2.5 GiB.
+- **cpu + cuda build** (windows x64): ships the cuda 12 runtime, cublas and
+  the cudnn libraries next to the cpu provider, so `/health` reports
+  `"device": "cuda"` when an nvidia gpu and a driver that supports it are
+  there. the windows package is ~2.0 GiB.
 - **cpu build** (windows, macos arm64): ~190–340 MiB. it runs on the cpu
   and reports the providers it selected.
 
@@ -132,6 +127,7 @@ from a clean checkout:
 npm ci
 node scripts/build-installers.mjs                  # cpu build, host platform
 node scripts/build-installers.mjs --no-sidecar     # shell-only, fast
+node scripts/build-installers.mjs --gpu            # cpu + cuda + rocm build (linux only, local only)
 PYTHON=/path/to/cuda/python node scripts/build-installers.mjs --cuda   # cpu + cuda build (local only)
 PYTHON=/path/to/rocm/python node scripts/build-installers.mjs --rocm   # cpu + rocm build (local only)
 ```
@@ -147,4 +143,4 @@ github rejects tracked files over 100 mb and the gpu installers are ~2 gb, so in
 - **linux runtime**: `libwebkit2gtk-4.1`, `libgtk-3-0` (declared as deb dependencies; the rpm packages use the equivalent names).
 - **macos**: apple silicon (arm64) only. no intel build is shipped.
 - **windows**: windows 10/11 x64. the nsis installer installs per-user, so it does not need an administrator account.
-- **gpu builds are linux only**: cuda and ROCm are shipped for linux x64. the windows and macos builds run on the cpu, and no claim is made about a gpu there.
+- **gpu builds**: the combined CUDA+ROCm build is linux x64 only. the windows cuda build is windows x64 only. macos builds run on the cpu only.

@@ -437,43 +437,47 @@ the panel says so wherever the view is shown.
 
 ## Install
 
-### Linux
+### Linux (auto-detects GPU and installs the correct build)
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/RajdeepSaiPutta/stethos/main/install.sh | bash
 ```
 
-or download the package for your distribution from
-[GitHub Releases](https://github.com/RajdeepSaiPutta/stethos/releases).
+The script detects your distribution (deb, rpm, Arch, or generic AppImage),
+detects your GPU (NVIDIA, AMD, or CPU-only), downloads the combined GPU build
+(which includes CUDA and ROCm runtimes), verifies the checksum, and installs it.
 
-### Windows and macOS
+The combined GPU build is a single package (~2.5 GiB) that contains the CPU
+runtime, the NVIDIA CUDA 12 runtime, and the AMD ROCm 6.1 runtime. It runs
+on whichever GPU is present, or on the CPU if no supported GPU is found.
 
-Download the installer from
+You can also download the package for your distribution manually from
 [GitHub Releases](https://github.com/RajdeepSaiPutta/stethos/releases):
 
 | platform | packages | GPU |
 |---|---|---|
-| Linux x64 | `.deb`, `.rpm`, `.AppImage` | CPU and NVIDIA CUDA in one package; a separate package for CPU and AMD ROCm |
+| Linux x64 | `.deb`, `.rpm`, `.AppImage` | CPU, NVIDIA CUDA 12, and AMD ROCm 6.1 in one package |
 | Windows x64 | `.msi`, `-setup.exe` (NSIS) | CPU, and a separate `-cuda` package for CPU and NVIDIA CUDA |
 | macOS arm64 | `.dmg` | CPU (Apple Silicon) |
 
 Every Linux package installs the same program, `/usr/bin/stethos`. The
-NVIDIA package carries the CPU runtime **and** the CUDA 12 runtime in
-one executable, so the models run on an NVIDIA GPU when the machine has
-one and on the CPU when it does not; the AMD package does the same with
-ROCm 6.1. The sidecar asks the driver whether a GPU is really there
-before it asks ONNX Runtime for a GPU provider, so the device it reports
-is the device that runs the models.
+combined package carries the CPU runtime, the CUDA 12 runtime, and the
+ROCm 6.1 runtime in one executable. The models run on an NVIDIA GPU when
+the machine has one and the driver supports CUDA 12.9 (575.51.03 or newer),
+on an AMD GPU when the machine has one supported by ROCm 6.1 with the
+amdgpu kernel driver, and on the CPU otherwise. The sidecar asks the
+driver whether a GPU is really there before it asks ONNX Runtime for a GPU
+provider, so the device it reports is the device that runs the models.
 
-The Windows `-cuda` package carries the same two runtimes: the CUDA 12
-runtime, cuBLAS and cuDNN 9 come from the `nvidia-*-cu12` wheels inside
-the installer, and the sidecar asks `nvcuda.dll` whether a card is there.
-The build carries the libraries the provider links, and the release gate
-reads the frozen sidecar and refuses a CUDA build that lost one of them.
-The GPU path of the Windows build has **not** been run on Windows
-hardware in this release: the CPU fallback is the path that every Windows
-machine takes today, and `/health` reports `"device"` so the machine says
-which one it is on.
+The Windows `-cuda` package carries the CPU runtime and the CUDA 12
+runtime. The CUDA 12 runtime, cuBLAS and cuDNN 9 come from the
+`nvidia-*-cu12` wheels inside the installer, and the sidecar asks
+`nvcuda.dll` whether a card is there. The build carries the libraries the
+provider links, and the release gate reads the frozen sidecar and refuses
+a CUDA build that lost one of them. The GPU path of the Windows build has
+**not** been run on Windows hardware in this release: the CPU fallback is
+the path that every Windows machine takes today, and `/health` reports
+`"device"` so the machine says which one it is on.
 
 Windows ROCm is **not** built: AMD publishes no ROCm wheels for Windows.
 macOS ships a CPU build only, with no Metal/MPS path.

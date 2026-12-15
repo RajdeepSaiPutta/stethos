@@ -1,0 +1,15 @@
+# Combined GPU build of the inference sidecar (Linux only).
+#
+#   python -m pip install -r requirements-sidecar-gpu.txt
+#
+# This installs BOTH the CUDA and ROCm execution providers alongside the
+# CPU provider. ONNX Runtime will load the appropriate provider based on
+# the hardware detected at runtime. The sidecar asks the driver whether
+# a GPU is really there before asking ONNX Runtime for a GPU provider.
+#
+# The CUDA provider needs the CUDA 12 runtime libraries and cuDNN 9.
+# The ROCm provider needs the ROCm runtime libraries (hip, miopen, etc).
+-r requirements-sidecar-base.txt
+onnxruntime-gpu[cuda,cudnn]==1.23.*
+onnxruntime-rocm
+nvidia-cublas-cu12<12.9.3

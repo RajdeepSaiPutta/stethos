@@ -5,9 +5,6 @@
 
 set -euo pipefail
 
-# The installers live on the GitHub Releases page — there is no model hub and
-# no other download location. The release tag is resolved through the API so
-# the script keeps working when the version changes.
 REPO="RajdeepSaiPutta/stethos"
 RELEASE_API="https://api.github.com/repos/$REPO/releases/latest"
 INSTALL_DIR="$HOME/.local/bin"
@@ -18,39 +15,69 @@ echo "Installing Stethos..."
 
 mkdir -p "$INSTALL_DIR" "$DESKTOP_DIR" "$ICON_DIR"
 
-# Detect distro for package preference. The Linux installer carries the CPU
-# runtime and the NVIDIA CUDA runtime in one executable, so the same file is
-# right for a machine with an NVIDIA card and for a machine without one.
-if command -v dpkg >/dev/null 2>&1; then
-    PKG="deb"
-    PKG_PATTERN="*_amd64.deb"
-elif command -v rpm >/dev/null 2>&1; then
-    PKG="rpm"
-    PKG_PATTERN="*.x86_64.rpm"
-elif command -v pacman >/dev/null 2>&1; then
-    PKG="arch"
-    PKG_PATTERN="*.pkg.tar.zst"
+# Detect platform
+case "$(uname -s)" in
+    Linux)
+        PLATFORM="linux"
+        # Detect GPU type
+        if command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi >/dev/null 2>&1; then
+            GPU_TYPE="nvidia"
+        elif command -v rocm-smi >/dev/null 2>&1 && rocm-smi >/dev/null 2>&1; then
+            GPU_TYPE="amd"
+        else
+            GPU_TYPE="none"
+        fi
+        echo "Detected platform: Linux, GPU: $GPU_TYPE"
+        ;;
+    Darwin)
+        PLATFORM="macos"
+        echo "Detected platform: macOS"
+        ;;
+    CYGWIN*|MINGW*|MSYS*)
+        PLATFORM="windows"
+        echo "Detected platform: Windows"
+        ;;
+    *)
+        echo "Unsupported platform: $(uname -s)" >&2
+        exit 1
+        ;;
+esac
+
+# Detect package format for Linux
+if [ "$PLATFORM" = "linux" ]; then
+    if command -v dpkg >/dev/null 2>&1; then
+        PKG="deb"
+        PKG_PATTERN="*_amd64.deb"
+    elif command -v rpm >/dev/null 2>&1; then
+        PKG="rpm"
+        PKG_PATTERN="*.x86_64.rpm"
+    elif command -v pacman >/dev/null 2>&1; then
+        PKG="arch"
+        PKG_PATTERN="*.pkg.tar.zst"
+    else
+        PKG="appimage"
+        PKG_PATTERN="*_amd64.AppImage"
+    fi
+    # For the combined GPU build, the asset name doesn't have -rocm or -cuda suffix
+    # It's the main Linux build with both GPU runtimes
+    ASSET_SUFFIX=""
 else
-    PKG="appimage"
-    PKG_PATTERN="*_amd64.AppImage"
+    # Windows/macOS - just use the platform-specific installer
+    echo "Windows and macOS installs are not yet supported via this script."
+    echo "Please download the installer manually from: https://github.com/$REPO/releases"
+    exit 1
 fi
 
 echo "Looking up the latest release..."
 RELEASE_JSON="$(curl -fsSL "$RELEASE_API")"
 
-# The assets of this platform. The download URL of the installer comes out
-# of the JSON here; jq is not guaranteed to be installed, so the JSON is
-# parsed with python.
-#
-# GitHub rejects a release asset of 2 GiB or more, and the Linux installer
-# carries the CUDA runtime, so it is attached as numbered parts. The parts
-# are listed in order and joined after the download.
+# Find the asset URL for the combined GPU build (no suffix)
 ASSET_URLS="$(printf '%s' "$RELEASE_JSON" | python3 -c '
 import json, re, sys
 
 pattern = sys.argv[1]
 release = json.load(sys.stdin)
-assets = [a for a in release.get("assets", []) if "rocm" not in a.get("name", "")]
+assets = release.get("assets", [])
 
 def matches(name):
     return re.match(pattern.replace("*", ".*") + "$", name) is not None or name.endswith(pattern[1:])
@@ -113,7 +140,7 @@ import json, sys
 release = json.load(sys.stdin)
 for asset in release.get("assets", []):
     name = asset.get("name", "")
-    if name == "SHA256SUMS-linux.txt" or name == "SHA256SUMS-windows.txt" or name == "SHA256SUMS-macos.txt":
+    if name == "SHA256SUMS-linux.txt":
         print(asset["browser_download_url"])
         break
 ')"
