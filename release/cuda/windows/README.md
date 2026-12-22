@@ -1,5 +1,13 @@
 # windows installers — cpu + nvidia cuda
 
+## one-command install
+
+copy-paste this one command in powershell: it detects the nvidia card and driver, downloads this `-cuda` build from the latest release (the cpu build when no supported card is found), verifies the sha-256, installs silently, and puts the stethos test data in `%USERPROFILE%\Downloads\stethos-test-data\`:
+
+```powershell
+irm https://raw.githubusercontent.com/RajdeepSaiPutta/stethos/main/install.ps1 | iex
+```
+
 | file | notes |
 | --- | --- |
 | `Stethos_<version>_x64-setup-cuda.exe` | nsis installer, per-user, recommended |

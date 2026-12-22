@@ -1,5 +1,13 @@
 # macos installers — cpu
 
+## one-command install
+
+copy-paste this one command: it checks for apple silicon, downloads the `.dmg` from the latest release, verifies the sha-256, copies stethos into `/Applications` (clearing the quarantine flag the ad-hoc signature would otherwise trip), and puts the stethos test data in `~/Downloads/stethos-test-data/`:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/RajdeepSaiPutta/stethos/main/install.sh | bash
+```
+
 | file | notes |
 | --- | --- |
 | `Stethos_<version>_aarch64.dmg` | apple silicon (m1/m2/m3/m4) |

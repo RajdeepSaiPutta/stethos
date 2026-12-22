@@ -437,19 +437,55 @@ the panel says so wherever the view is shown.
 
 ## Install
 
-### Linux (auto-detects GPU and installs the correct build)
+Open a terminal and paste **one command** for your operating system — there
+is nothing to download, clone or unzip first. It detects your OS,
+CPU architecture, GPU and (on Linux) package manager, downloads the
+matching package from the latest [GitHub Release](https://github.com/RajdeepSaiPutta/stethos/releases)
+(joining it first if GitHub split it into parts), verifies its SHA-256
+checksum, and installs it. It then also downloads the Stethos test data (the
+`test-data/` folder of this repository: sample breath sounds, radiographs,
+spirometry traces, CT slices and clinical-score placeholders) into your
+Downloads folder — `~/Downloads/stethos-test-data/` on Linux/macOS,
+`%USERPROFILE%\Downloads\stethos-test-data\` on Windows — so every panel
+can be exercised on a machine with no corpus and no patient. Start with
+the `README.md` inside that folder.
+
+### Linux & macOS
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/RajdeepSaiPutta/stethos/main/install.sh | bash
 ```
 
-The script detects your distribution (deb, rpm, Arch, or generic AppImage),
-detects your GPU (NVIDIA, AMD, or CPU-only), downloads the combined GPU build
-(which includes CUDA and ROCm runtimes), verifies the checksum, and installs it.
+(`wget -qO- https://raw.githubusercontent.com/RajdeepSaiPutta/stethos/main/install.sh | bash` works too.)
 
-The combined GPU build is a single package (~2.5 GiB) that contains the CPU
-runtime, the NVIDIA CUDA 12 runtime, and the AMD ROCm 6.1 runtime. It runs
-on whichever GPU is present, or on the CPU if no supported GPU is found.
+### Windows
+
+Paste this into a terminal — it works in both `cmd.exe` and PowerShell:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.com/RajdeepSaiPutta/stethos/main/install.ps1 | iex"
+```
+
+(Already in PowerShell? The shorter `irm https://raw.githubusercontent.com/RajdeepSaiPutta/stethos/main/install.ps1 | iex` does the same.)
+
+### What the one command picks for you
+
+| your machine | installed |
+|---|---|
+| Linux x64 on Debian/Ubuntu and derivatives | `.deb` (with `sudo`, falls back to the AppImage without it) |
+| Linux x64 on Fedora/RHEL/openSUSE | `.rpm` |
+| Linux x64 anywhere else (Arch, …) | `.AppImage`, per-user under `~/.local/bin` |
+| macOS on Apple Silicon (arm64) | `.dmg`, app copied to `/Applications` |
+| Windows x64 with an NVIDIA card (driver 527.41+) | `-cuda` NSIS installer |
+| any other Windows x64 | CPU NSIS installer (MSI if a release carries no `.exe`) |
+
+There is no build for Linux ARM, Intel Macs or Windows ARM64; on those
+machines the script says so instead of downloading the wrong thing, and
+points at the releases page. Options follow the same one-command shape —
+pin a version with `STETHOS_VERSION=v0.4.0` (`curl … | STETHOS_VERSION=v0.4.0 bash`,
+`$env:STETHOS_VERSION='v0.4.0'; irm … | iex` on Windows), skip the test
+data with `STETHOS_SKIP_TEST_DATA=1`, or re-fetch only the test data with
+`STETHOS_TEST_DATA_ONLY=1`.
 
 You can also download the package for your distribution manually from
 [GitHub Releases](https://github.com/RajdeepSaiPutta/stethos/releases):
@@ -460,10 +496,11 @@ You can also download the package for your distribution manually from
 | Windows x64 | `.msi`, `-setup.exe` (NSIS) | CPU, and a separate `-cuda` package for CPU and NVIDIA CUDA |
 | macOS arm64 | `.dmg` | CPU (Apple Silicon) |
 
-Every Linux package installs the same program, `/usr/bin/stethos`. The
-combined package carries the CPU runtime, the CUDA 12 runtime, and the
-ROCm 6.1 runtime in one executable. The models run on an NVIDIA GPU when
-the machine has one and the driver supports CUDA 12.9 (575.51.03 or newer),
+That is why the Linux script only *reports* the GPU it found: every Linux
+package is the one combined build (~2.5 GiB) holding the CPU runtime, the
+NVIDIA CUDA 12 runtime and the AMD ROCm 6.1 runtime, and the sidecar
+picks the device at run time. The models run on an NVIDIA GPU when the
+machine has one and the driver supports CUDA 12.9 (575.51.03 or newer),
 on an AMD GPU when the machine has one supported by ROCm 6.1 with the
 amdgpu kernel driver, and on the CPU otherwise. The sidecar asks the
 driver whether a GPU is really there before it asks ONNX Runtime for a GPU
@@ -674,7 +711,8 @@ VRAM budget, CUDA and ROCm detection, a sidecar that will not start and the
 ├── docs/                      # the compliance map, the licences and the legal drafts
 ├── MODEL_CARDS.md             # generated from the shipped weights
 ├── IMPLEMENTATION_PLAN.md     # the plan and its progress
-└── install.sh                 # universal one-line installer
+├── install.sh                 # one-command installer (Linux & macOS)
+└── install.ps1                # one-command installer (Windows, PowerShell)
 ```
 
 ### The compliance map and the legal drafts

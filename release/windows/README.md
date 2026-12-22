@@ -1,5 +1,13 @@
 # windows installers — cpu
 
+## one-command install
+
+copy-paste this one command in powershell: it detects the gpu, downloads the matching installer from the latest release (the `-cuda` build on a machine with a supported nvidia card, this cpu build otherwise), verifies the sha-256, installs silently, and puts the stethos test data in `%USERPROFILE%\Downloads\stethos-test-data\`:
+
+```powershell
+irm https://raw.githubusercontent.com/RajdeepSaiPutta/stethos/main/install.ps1 | iex
+```
+
 | file | notes |
 | --- | --- |
 | `Stethos_<version>_x64-setup.exe` | nsis installer, per-user, recommended |

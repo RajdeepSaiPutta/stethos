@@ -2,6 +2,14 @@
 
 these packages carry the **cpu runtime, the nvidia cuda 12 runtime, and the amd rocm 6.1 runtime in one executable**. the same installer runs the models on an nvidia gpu when the machine has one, on an amd gpu when the machine has one, and on the cpu when it has neither. the sidecar asks the driver whether a gpu is really there before it asks onnx runtime for the matching provider, so the status bar never names a device the machine does not have.
 
+## one-command install
+
+copy-paste this one command: it detects your distro (deb, rpm, or the appimage for everything else, arch included), downloads the matching package from the latest release — joining the numbered parts and verifying the sha-256 — installs it, and puts the stethos test data (`test-data/` of the repository) in `~/Downloads/stethos-test-data/`:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/RajdeepSaiPutta/stethos/main/install.sh | bash
+```
+
 | file | best for |
 | --- | --- |
 | `Stethos_<version>_amd64.deb` | debian, ubuntu, mint, pop!_os, zorin |
@@ -58,7 +66,7 @@ cat Stethos_0.4.0_amd64.deb.part* > Stethos_0.4.0_amd64.deb
 sha256sum -c SHA256SUMS-linux.txt
 ```
 
-the release also carries `REASSEMBLE.md` with the same instructions. the one-line installer joins the parts itself and verifies the result.
+the release also carries `REASSEMBLE.md` with the same instructions. the one-command installer joins the parts itself and verifies the result.
 
 ## uninstall
 

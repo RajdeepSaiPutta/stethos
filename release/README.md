@@ -2,6 +2,35 @@
 
 ready-to-run installers for **linux**, **windows** and **macos**. each one is a normal desktop install: double-click it, follow the wizard, and stethos appears in the app drawer / start menu / applications folder. no terminal, no python, no separate model download — the inference engine and model weights are inside the package.
 
+## one-command install (recommended)
+
+open a terminal and paste **one command** for your operating system — nothing to download, clone or unzip first. it detects your OS, cpu architecture, gpu and (on linux) package manager, downloads the matching installer from the latest github release above — joining the numbered parts first when a file was split over github's 2 gib asset limit — verifies its sha-256 checksum, and installs it. it then also downloads the stethos test data (the `test-data/` folder of the repository, attached to every release as `stethos-test-data.zip`) into your downloads folder: `~/Downloads/stethos-test-data/` on linux/macos, `%USERPROFILE%\Downloads\stethos-test-data\` on windows. the `README.md` inside that folder says what each file is for.
+
+**linux & macos:**
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/RajdeepSaiPutta/stethos/main/install.sh | bash
+```
+
+**windows** (paste into `cmd.exe` or powershell):
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.com/RajdeepSaiPutta/stethos/main/install.ps1 | iex"
+```
+
+(already in powershell? the shorter `irm https://raw.githubusercontent.com/RajdeepSaiPutta/stethos/main/install.ps1 | iex` does the same.)
+
+| your machine | what the one command installs |
+| --- | --- |
+| linux x64, debian/ubuntu family | `.deb` (appimage instead when there is no `sudo`) |
+| linux x64, fedora/rhel/opensuse | `.rpm` |
+| linux x64, any other distro (arch, …) | `.AppImage`, per-user under `~/.local/bin` |
+| macos, apple silicon (arm64) | `.dmg`, app copied to `/Applications` |
+| windows x64 with an nvidia card, driver 527.41+ | the `-cuda` nsis installer |
+| any other windows x64 | the cpu nsis installer (msi if a release carries no `.exe`) |
+
+there is no build for linux arm, intel macs or windows arm64; the scripts say so instead of downloading the wrong file. to pin a release add `STETHOS_VERSION=v0.4.0` (`curl … | STETHOS_VERSION=v0.4.0 bash`; `$env:STETHOS_VERSION='v0.4.0'; irm … | iex` on windows), to skip the test data set `STETHOS_SKIP_TEST_DATA=1`, and to re-fetch only the test data set `STETHOS_TEST_DATA_ONLY=1`.
+
 ## download
 
 - **github releases (all platforms and both GPU variants):**
@@ -20,7 +49,10 @@ release/
 every platform folder gets a checksum file next to the installers. the file
 is named after the platform and the variant — `SHA256SUMS-linux.txt`,
 `SHA256SUMS-windows.txt`,
-`SHA256SUMS-windows-cuda.txt`, `SHA256SUMS-macos.txt`. verify with:
+`SHA256SUMS-windows-cuda.txt`, `SHA256SUMS-macos.txt`. the test data
+(`stethos-test-data.zip`, unpacked to `stethos-test-data/` in the downloads
+folder by the one-command installers) has its own `SHA256SUMS-test-data.txt`.
+verify with:
 
 ```bash
 sha256sum -c SHA256SUMS-linux.txt        # linux
@@ -56,7 +88,7 @@ sha256sum -c SHA256SUMS-linux.txt
 ```
 
 the same instructions are attached to the release as `REASSEMBLE.md`. the
-one-line installer joins the parts itself and verifies the result.
+one-command installers above join the parts themselves and verify the result.
 
 ## install
 

@@ -568,6 +568,19 @@ jobs:
           cp docs/EULA.md dist/EULA.md
           cp docs/COMPLIANCE.md dist/COMPLIANCE.md
 
+      # The test data travel with the release as one zip, so the
+      # one-command installers (install.sh / install.ps1) can put them in
+      # the Downloads folder without unpacking a whole source archive. The
+      # zip has its own checksum file: the per-platform
+      # SHA256SUMS-<platform>.txt files list only that platform's
+      # installers, because they are verified with `sha256sum -c` on
+      # machines that may not have the test data.
+      - name: Package the test data
+        shell: bash
+        run: |
+          python3 scripts/package-test-data.py --output dist/stethos-test-data.zip
+          ls -lh dist/stethos-test-data.zip dist/SHA256SUMS-test-data.txt
+
       # GitHub rejects a release asset of 2 GiB or more. The CUDA
       # installers are 2.09-2.16 GiB, so each one is split into parts
       # below 2 GiB. The user joins them with `cat` and verifies the
